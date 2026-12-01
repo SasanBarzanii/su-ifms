@@ -1,69 +1,258 @@
-import Image from "next/image";
+
+"use client";
+
+import { useState } from "react";
+
+const modules = [
+  { name: "Executive Dashboard", icon: "◫", group: "OVERVIEW" },
+  { name: "General Ledger", icon: "▤", group: "FINANCE" },
+  { name: "Journal Entries", icon: "≡", group: "FINANCE" },
+  { name: "Chart of Accounts", icon: "▦", group: "FINANCE" },
+  { name: "Student Finance", icon: "♙", group: "UNIVERSITY" },
+  { name: "Tuition & Installments", icon: "▣", group: "UNIVERSITY" },
+  { name: "Scholarships", icon: "◇", group: "UNIVERSITY" },
+  { name: "Human Resources", icon: "♧", group: "WORKFORCE" },
+  { name: "Attendance & Scheduling", icon: "◷", group: "WORKFORCE" },
+  { name: "Payroll", icon: "＄", group: "WORKFORCE" },
+  { name: "Procurement", icon: "▱", group: "OPERATIONS" },
+  { name: "Expenses & Suppliers", icon: "▧", group: "OPERATIONS" },
+  { name: "Budgets & Assets", icon: "◈", group: "OPERATIONS" },
+  { name: "Financial Reports", icon: "▥", group: "REPORTING" },
+  { name: "Audit & Compliance", icon: "✓", group: "REPORTING" },
+  { name: "Settings & Users", icon: "⚙", group: "SYSTEM" },
+];
+
+const translations: Record<string, { title: string; subtitle: string }> = {
+  EN: {
+    title: "Executive Dashboard",
+    subtitle: "Soran University Integrated Financial Management System",
+  },
+  KU: {
+    title: "داشبۆردی بەڕێوەبەرایەتی",
+    subtitle: "سیستەمی یەکگرتووی بەڕێوەبردنی دارایی زانکۆی سۆران",
+  },
+  AR: {
+    title: "لوحة المعلومات التنفيذية",
+    subtitle: "نظام الإدارة المالية المتكامل لجامعة سوران",
+  },
+};
 
 export default function Home() {
+  const [active, setActive] = useState("Executive Dashboard");
+  const [language, setLanguage] = useState("EN");
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const current = translations[language];
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+    <main className="min-h-screen bg-slate-100 text-slate-800">
+      <div className="flex min-h-screen">
+        {menuOpen && (
+          <button
+            aria-label="Close navigation"
+            onClick={() => setMenuOpen(false)}
+            className="fixed inset-0 z-20 bg-black/40 lg:hidden"
+          />
+        )}
+
+        <aside
+          className={`fixed inset-y-0 left-0 z-30 flex w-72 flex-col bg-[#10294b] text-white transition-transform lg:static lg:translate-x-0 ${
+            menuOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
+        >
+          <div className="border-b border-white/10 px-6 py-6">
+            <div className="flex items-center gap-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#d6b45a] text-xl font-bold text-[#e4c66e]">
+                SU
+              </div>
+              <div>
+                <h1 className="text-lg font-bold">SORAN UNIVERSITY</h1>
+                <p className="text-xs tracking-widest text-blue-200">
+                  FINANCIAL MANAGEMENT
+                </p>
+              </div>
+            </div>
+            <p className="mt-5 text-xs italic text-blue-200">
+              From Human Building towards Nation Building
+            </p>
+          </div>
+
+          <nav className="flex-1 space-y-5 overflow-y-auto px-4 py-6">
+            {Array.from(new Set(modules.map((item) => item.group))).map(
+              (group) => (
+                <div key={group}>
+                  <p className="mb-2 px-3 text-[10px] font-bold tracking-[0.2em] text-blue-300">
+                    {group}
+                  </p>
+                  <div className="space-y-1">
+                    {modules
+                      .filter((item) => item.group === group)
+                      .map((item) => (
+                        <button
+                          key={item.name}
+                          onClick={() => {
+                            setActive(item.name);
+                            setMenuOpen(false);
+                          }}
+                          className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition ${
+                            active === item.name
+                              ? "bg-[#d6b45a] font-semibold text-[#10294b]"
+                              : "text-blue-100 hover:bg-white/10"
+                          }`}
+                        >
+                          <span className="w-5 text-center text-lg">
+                            {item.icon}
+                          </span>
+                          {item.name}
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )
+            )}
+          </nav>
+
+          <div className="border-t border-white/10 p-5">
+            <p className="text-xs text-blue-200">SU-IFMS</p>
+            <p className="mt-1 text-[10px] text-blue-300">
+              Development Preview · Not for live transactions
+            </p>
+          </div>
+        </aside>
+
+        <section className="min-w-0 flex-1">
+          <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 md:px-8">
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setMenuOpen(true)}
+                className="rounded-lg border px-3 py-2 text-xl lg:hidden"
+                aria-label="Open navigation"
+              >
+                ☰
+              </button>
+              <div>
+                <p className="text-xs text-slate-500">SORAN UNIVERSITY / SU-IFMS</p>
+                <p className="text-sm font-semibold text-[#10294b]">
+                  Financial Management Portal
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {["EN", "KU", "AR"].map((lang) => (
+                <button
+                  key={lang}
+                  onClick={() => setLanguage(lang)}
+                  className={`rounded-md px-3 py-2 text-xs font-bold ${
+                    language === lang
+                      ? "bg-[#10294b] text-white"
+                      : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {lang}
+                </button>
+              ))}
+              <div className="ml-2 hidden h-9 w-9 items-center justify-center rounded-full bg-[#10294b] text-sm font-bold text-white sm:flex">
+                SU
+              </div>
+            </div>
+          </header>
+
+          <div className="p-5 md:p-8">
+            <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-[#a17d27]">
+                  UNIVERSITY FINANCE
+                </p>
+                <h2 className="text-2xl font-bold text-[#10294b] md:text-3xl">
+                  {active === "Executive Dashboard" ? current.title : active}
+                </h2>
+                <p className="mt-2 text-sm text-slate-500">
+                  {current.subtitle}
+                </p>
+              </div>
+              <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                DEVELOPMENT PREVIEW
+              </span>
+            </div>
+
+            <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {[
+                ["Total University Revenue", "—", "Awaiting financial data"],
+                ["Total University Expenses", "—", "Awaiting financial data"],
+                ["Available Budget", "—", "Awaiting budget records"],
+                ["Pending Approvals", "—", "Awaiting workflow setup"],
+              ].map(([label, value, note]) => (
+                <div
+                  key={label}
+                  className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+                >
+                  <p className="text-sm text-slate-500">{label}</p>
+                  <p className="my-3 text-3xl font-bold text-[#10294b]">
+                    {value}
+                  </p>
+                  <p className="text-xs text-slate-400">{note}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid gap-5 xl:grid-cols-3">
+              <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm xl:col-span-2">
+                <div className="mb-5 flex items-center justify-between">
+                  <h3 className="font-bold text-[#10294b]">
+                    Financial Overview
+                  </h3>
+                  <span className="text-xs text-slate-400">No data connected</span>
+                </div>
+                <div className="flex min-h-64 flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
+                  <span className="mb-3 text-4xl text-slate-300">▥</span>
+                  <p className="font-semibold text-slate-600">
+                    Financial reports will appear here
+                  </p>
+                  <p className="mt-2 max-w-sm text-sm text-slate-400">
+                    Connect the accounting database and record verified
+                    transactions to display financial information.
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+                <h3 className="mb-5 font-bold text-[#10294b]">
+                  System Information
+                </h3>
+                <div className="space-y-4 text-sm">
+                  <div className="flex justify-between gap-2 border-b pb-3">
+                    <span className="text-slate-500">System</span>
+                    <span className="font-semibold">SU-IFMS</span>
+                  </div>
+                  <div className="flex justify-between gap-2 border-b pb-3">
+                    <span className="text-slate-500">Institution</span>
+                    <span className="font-semibold">Soran University</span>
+                  </div>
+                  <div className="flex justify-between gap-2 border-b pb-3">
+                    <span className="text-slate-500">Languages</span>
+                    <span className="font-semibold">EN / KU / AR</span>
+                  </div>
+                  <div className="flex justify-between gap-2 border-b pb-3">
+                    <span className="text-slate-500">Database</span>
+                    <span className="text-amber-700">Not connected</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Environment</span>
+                    <span className="font-semibold">Development</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <footer className="mt-8 border-t border-slate-200 pt-5 text-center text-xs text-slate-400">
+              Soran University · SU-IFMS · Development Preview
+              <br />
+              From Human Building towards Nation Building
+            </footer>
+          </div>
+        </section>
+      </div>
+    </main>
   );
 }
