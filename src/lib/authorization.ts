@@ -1,0 +1,88 @@
+
+import { createClient } from "@/src/lib/supabase-server";
+
+export type UserAuthorization = {
+  userId: string;
+  email: string | undefined;
+  fullName: string;
+  roles: string[];
+  permissions: string[];
+};
+
+export async function getUserAuthorization(): Promise<UserAuthorization | null> {
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return null;
+  }
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("full_name")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  const { data: assignments, error: roleError } = await supabase
+    .from("user_roles")
+    .select(`
+      roles (
+        name,
+        role_permissions (
+          permissions (
+            module,
+            action
+          )
+        )
+      )
+    `)
+    .eq("user_id", user.id);
+
+  if (roleError) {
+    throw new Error("Unable to load user permissions.");
+  }
+
+  const roles: string[] = [];
+  const permissions = new Set<string>();
+
+  for (const assignment of assignments ?? []) {
+    const role = assignment.roles as any;
+
+    if (!role) continue;
+
+    roles.push(role.name);
+
+    for (const mapping of role.role_permissions ?? []) {
+      const permission = mapping.permissions;
+
+      if (permission) {
+        permissions.add(
+          `${permission.module}.${permission.action}`
+        );
+      }
+    }
+  }
+
+  return {
+    userId: user.id,
+    email: user.email,
+    fullName: profile?.full_name ?? user.email ?? "User",
+    roles,
+    permissions: Array.from(permissions),
+  };
+}
+
+export async function userHasPermission(
+  module: string,
+  action: string
+): Promise<boolean> {
+  const authorization = await getUserAuthorization();
+
+  if (!authorization) return false;
+
+  return authorization.permissions.includes(`${module}.${action}`);
+}
