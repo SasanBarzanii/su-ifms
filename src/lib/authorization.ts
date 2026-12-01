@@ -86,3 +86,9 @@ export async function userHasPermission(
 
   return authorization.permissions.includes(`${module}.${action}`);
 }
+export async function requirePermission(
+  module: string,
+  action: string
+): Promise<boolean> {
+  return await userHasPermission(module, action);
+}

@@ -1,0 +1,32 @@
+
+export const modulePermissions: Record<string, string[]> = {
+  "Executive Dashboard": ["dashboard.view"],
+  "General Ledger": ["accounting.view"],
+  "Journal Entries": ["accounting.view"],
+  "Chart of Accounts": ["accounting.view"],
+  "Student Finance": ["student_finance.view"],
+  "Tuition & Installments": ["student_finance.view"],
+  "Scholarships": ["student_finance.view"],
+  "Human Resources": ["hr.view"],
+  "Attendance & Scheduling": ["hr.manage_attendance"],
+  "Payroll": ["payroll.view"],
+  "Procurement": ["procurement.view"],
+  "Expenses & Suppliers": ["expenses.view"],
+  "Budgets & Assets": ["budget.view", "assets.view"],
+  "Financial Reports": ["reports.view"],
+  "Audit & Compliance": ["audit.view"],
+  "Settings & Users": ["users.view", "roles.view", "settings.manage"],
+};
+
+export function canAccessModule(
+  moduleName: string,
+  permissions: string[]
+): boolean {
+  const required = modulePermissions[moduleName];
+
+  if (!required) return false;
+
+  return required.some((permission) =>
+    permissions.includes(permission)
+  );
+}

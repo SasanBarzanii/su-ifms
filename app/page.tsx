@@ -1,9 +1,10 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import LogoutButton from "@/components/logout-button";
 import UserProfile from "@/components/user-profile";
+import { canAccessModule } from "@/src/lib/module-permissions";
 
 const modules = [
   { name: "Executive Dashboard", icon: "◫", group: "OVERVIEW" },
@@ -43,8 +44,46 @@ export default function Home() {
   const [active, setActive] = useState("Executive Dashboard");
   const [language, setLanguage] = useState("EN");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [permissions, setPermissions] = useState<string[] | null>(null);
+
+  useEffect(() => {
+    async function loadPermissions() {
+      try {
+        const response = await fetch("/api/me", {
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          throw new Error("Unable to load permissions");
+        }
+
+        const data = await response.json();
+        setPermissions(data.permissions ?? []);
+      } catch (error) {
+        console.error("Permission loading failed:", error);
+        setPermissions([]);
+      }
+    }
+
+    loadPermissions();
+  }, []);
 
   const current = translations[language];
+
+  const visibleModules =
+    permissions === null
+      ? []
+      : modules.filter((item) =>
+          canAccessModule(item.name, permissions)
+        );
+
+  const activeModuleIsVisible = visibleModules.some(
+    (item) => item.name === active
+  );
+
+  const displayedActive = activeModuleIsVisible
+    ? active
+    : visibleModules[0]?.name ?? "Executive Dashboard";
 
   return (
     <main className="min-h-screen bg-slate-100 text-slate-800">
@@ -80,14 +119,25 @@ export default function Home() {
           </div>
 
           <nav className="flex-1 space-y-5 overflow-y-auto px-4 py-6">
-            {Array.from(new Set(modules.map((item) => item.group))).map(
-              (group) => (
+            {permissions === null ? (
+              <p className="px-3 text-sm text-blue-200">
+                Loading permissions...
+              </p>
+            ) : visibleModules.length === 0 ? (
+              <p className="px-3 text-sm text-blue-200">
+                No modules are assigned to this account.
+              </p>
+            ) : (
+              Array.from(
+                new Set(visibleModules.map((item) => item.group))
+              ).map((group) => (
                 <div key={group}>
                   <p className="mb-2 px-3 text-[10px] font-bold tracking-[0.2em] text-blue-300">
                     {group}
                   </p>
+
                   <div className="space-y-1">
-                    {modules
+                    {visibleModules
                       .filter((item) => item.group === group)
                       .map((item) => (
                         <button
@@ -97,7 +147,7 @@ export default function Home() {
                             setMenuOpen(false);
                           }}
                           className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition ${
-                            active === item.name
+                            displayedActive === item.name
                               ? "bg-[#d6b45a] font-semibold text-[#10294b]"
                               : "text-blue-100 hover:bg-white/10"
                           }`}
@@ -110,7 +160,7 @@ export default function Home() {
                       ))}
                   </div>
                 </div>
-              )
+              ))
             )}
           </nav>
 
@@ -132,6 +182,7 @@ export default function Home() {
               >
                 ☰
               </button>
+
               <div>
                 <p className="text-xs text-slate-500">
                   SORAN UNIVERSITY / SU-IFMS
@@ -175,88 +226,115 @@ export default function Home() {
                 <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-[#a17d27]">
                   UNIVERSITY FINANCE
                 </p>
+
                 <h2 className="text-2xl font-bold text-[#10294b] md:text-3xl">
-                  {active === "Executive Dashboard" ? current.title : active}
+                  {displayedActive === "Executive Dashboard"
+                    ? current.title
+                    : displayedActive}
                 </h2>
+
                 <p className="mt-2 text-sm text-slate-500">
                   {current.subtitle}
                 </p>
               </div>
+
               <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
                 DEVELOPMENT PREVIEW
               </span>
             </div>
 
-            <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {[
-                ["Total University Revenue", "—", "Awaiting financial data"],
-                ["Total University Expenses", "—", "Awaiting financial data"],
-                ["Available Budget", "—", "Awaiting budget records"],
-                ["Pending Approvals", "—", "Awaiting workflow setup"],
-              ].map(([label, value, note]) => (
-                <div
-                  key={label}
-                  className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-                >
-                  <p className="text-sm text-slate-500">{label}</p>
-                  <p className="my-3 text-3xl font-bold text-[#10294b]">
-                    {value}
-                  </p>
-                  <p className="text-xs text-slate-400">{note}</p>
-                </div>
-              ))}
-            </div>
-
-            <div className="grid gap-5 xl:grid-cols-3">
-              <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm xl:col-span-2">
-                <div className="mb-5 flex items-center justify-between">
-                  <h3 className="font-bold text-[#10294b]">
-                    Financial Overview
-                  </h3>
-                  <span className="text-xs text-slate-400">
-                    No data connected
-                  </span>
-                </div>
-                <div className="flex min-h-64 flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
-                  <span className="mb-3 text-4xl text-slate-300">▥</span>
-                  <p className="font-semibold text-slate-600">
-                    Financial reports will appear here
-                  </p>
-                  <p className="mt-2 max-w-sm text-sm text-slate-400">
-                    Connect the accounting database and record verified
-                    transactions to display financial information.
-                  </p>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-                <h3 className="mb-5 font-bold text-[#10294b]">
-                  System Information
+            {permissions !== null && visibleModules.length === 0 ? (
+              <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+                <h3 className="font-bold text-[#10294b]">
+                  No module access
                 </h3>
-                <div className="space-y-4 text-sm">
-                  <div className="flex justify-between gap-2 border-b pb-3">
-                    <span className="text-slate-500">System</span>
-                    <span className="font-semibold">SU-IFMS</span>
+                <p className="mt-2 text-sm text-slate-500">
+                  Your account has no module permissions. Contact your system
+                  administrator.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  {[
+                    ["Total University Revenue", "—", "Awaiting financial data"],
+                    ["Total University Expenses", "—", "Awaiting financial data"],
+                    ["Available Budget", "—", "Awaiting budget records"],
+                    ["Pending Approvals", "—", "Awaiting workflow setup"],
+                  ].map(([label, value, note]) => (
+                    <div
+                      key={label}
+                      className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+                    >
+                      <p className="text-sm text-slate-500">{label}</p>
+                      <p className="my-3 text-3xl font-bold text-[#10294b]">
+                        {value}
+                      </p>
+                      <p className="text-xs text-slate-400">{note}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid gap-5 xl:grid-cols-3">
+                  <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm xl:col-span-2">
+                    <div className="mb-5 flex items-center justify-between">
+                      <h3 className="font-bold text-[#10294b]">
+                        Financial Overview
+                      </h3>
+                      <span className="text-xs text-slate-400">
+                        No data connected
+                      </span>
+                    </div>
+
+                    <div className="flex min-h-64 flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
+                      <span className="mb-3 text-4xl text-slate-300">
+                        ▥
+                      </span>
+                      <p className="font-semibold text-slate-600">
+                        Financial reports will appear here
+                      </p>
+                      <p className="mt-2 max-w-sm text-sm text-slate-400">
+                        Connect the accounting database and record verified
+                        transactions to display financial information.
+                      </p>
+                    </div>
                   </div>
-                  <div className="flex justify-between gap-2 border-b pb-3">
-                    <span className="text-slate-500">Institution</span>
-                    <span className="font-semibold">Soran University</span>
-                  </div>
-                  <div className="flex justify-between gap-2 border-b pb-3">
-                    <span className="text-slate-500">Languages</span>
-                    <span className="font-semibold">EN / KU / AR</span>
-                  </div>
-                  <div className="flex justify-between gap-2 border-b pb-3">
-                    <span className="text-slate-500">Database</span>
-                    <span className="text-amber-700">Connected</span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Environment</span>
-                    <span className="font-semibold">Development</span>
+
+                  <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+                    <h3 className="mb-5 font-bold text-[#10294b]">
+                      System Information
+                    </h3>
+
+                    <div className="space-y-4 text-sm">
+                      <div className="flex justify-between gap-2 border-b pb-3">
+                        <span className="text-slate-500">System</span>
+                        <span className="font-semibold">SU-IFMS</span>
+                      </div>
+
+                      <div className="flex justify-between gap-2 border-b pb-3">
+                        <span className="text-slate-500">Institution</span>
+                        <span className="font-semibold">Soran University</span>
+                      </div>
+
+                      <div className="flex justify-between gap-2 border-b pb-3">
+                        <span className="text-slate-500">Languages</span>
+                        <span className="font-semibold">EN / KU / AR</span>
+                      </div>
+
+                      <div className="flex justify-between gap-2 border-b pb-3">
+                        <span className="text-slate-500">Database</span>
+                        <span className="text-amber-700">Connected</span>
+                      </div>
+
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500">Environment</span>
+                        <span className="font-semibold">Development</span>
+                      </div>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </div>
+              </>
+            )}
 
             <footer className="mt-8 border-t border-slate-200 pt-5 text-center text-xs text-slate-400">
               Soran University · SU-IFMS · Development Preview
