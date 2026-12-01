@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import LogoutButton from "@/components/logout-button";
+import UserProfile from "@/components/user-profile";
 
 const modules = [
   { name: "Executive Dashboard", icon: "◫", group: "OVERVIEW" },
@@ -132,14 +133,16 @@ export default function Home() {
                 ☰
               </button>
               <div>
-                <p className="text-xs text-slate-500">SORAN UNIVERSITY / SU-IFMS</p>
+                <p className="text-xs text-slate-500">
+                  SORAN UNIVERSITY / SU-IFMS
+                </p>
                 <p className="text-sm font-semibold text-[#10294b]">
                   Financial Management Portal
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-3">
               {["EN", "KU", "AR"].map((lang) => (
                 <button
                   key={lang}
@@ -154,11 +157,15 @@ export default function Home() {
                 </button>
               ))}
 
-              <div className="ml-2 hidden h-9 w-9 items-center justify-center rounded-full bg-[#10294b] text-sm font-bold text-white sm:flex">
-                SU
-              </div>
+              <div className="ml-2 flex items-center gap-3">
+                <UserProfile />
 
-              <LogoutButton />
+                <div className="hidden h-9 w-9 items-center justify-center rounded-full bg-[#10294b] text-sm font-bold text-white sm:flex">
+                  SU
+                </div>
+
+                <LogoutButton />
+              </div>
             </div>
           </header>
 
@@ -206,7 +213,9 @@ export default function Home() {
                   <h3 className="font-bold text-[#10294b]">
                     Financial Overview
                   </h3>
-                  <span className="text-xs text-slate-400">No data connected</span>
+                  <span className="text-xs text-slate-400">
+                    No data connected
+                  </span>
                 </div>
                 <div className="flex min-h-64 flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
                   <span className="mb-3 text-4xl text-slate-300">▥</span>
@@ -239,7 +248,7 @@ export default function Home() {
                   </div>
                   <div className="flex justify-between gap-2 border-b pb-3">
                     <span className="text-slate-500">Database</span>
-                    <span className="text-amber-700">Not connected</span>
+                    <span className="text-amber-700">Connected</span>
                   </div>
                   <div className="flex justify-between gap-2">
                     <span className="text-slate-500">Environment</span>
