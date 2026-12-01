@@ -2,6 +2,7 @@
 "use client";
 
 import { useState } from "react";
+import LogoutButton from "@/components/logout-button";
 
 const modules = [
   { name: "Executive Dashboard", icon: "◫", group: "OVERVIEW" },
@@ -138,7 +139,7 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {["EN", "KU", "AR"].map((lang) => (
                 <button
                   key={lang}
@@ -152,9 +153,12 @@ export default function Home() {
                   {lang}
                 </button>
               ))}
+
               <div className="ml-2 hidden h-9 w-9 items-center justify-center rounded-full bg-[#10294b] text-sm font-bold text-white sm:flex">
                 SU
               </div>
+
+              <LogoutButton />
             </div>
           </header>
 
