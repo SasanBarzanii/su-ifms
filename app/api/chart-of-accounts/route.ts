@@ -1,0 +1,418 @@
+
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@/src/lib/supabase-server";
+import { requirePermission } from "@/src/lib/authorization";
+
+const ACCOUNT_TYPES = [
+  "asset",
+  "liability",
+  "equity",
+  "revenue",
+  "expense",
+] as const;
+
+const NORMAL_BALANCES = ["debit", "credit"] as const;
+
+type AccountType = (typeof ACCOUNT_TYPES)[number];
+type NormalBalance = (typeof NORMAL_BALANCES)[number];
+
+type AccountInput = {
+  account_code?: unknown;
+  account_name?: unknown;
+  account_name_ku?: unknown;
+  account_name_ar?: unknown;
+  account_type?: unknown;
+  normal_balance?: unknown;
+  parent_id?: unknown;
+  description?: unknown;
+  is_postable?: unknown;
+  is_active?: unknown;
+};
+
+function validateAccountInput(
+  body: AccountInput,
+  partial = false
+): { data?: Record<string, unknown>; error?: string } {
+  const allowedFields = [
+    "account_code",
+    "account_name",
+    "account_name_ku",
+    "account_name_ar",
+    "account_type",
+    "normal_balance",
+    "parent_id",
+    "description",
+    "is_postable",
+    "is_active",
+  ];
+
+  for (const key of Object.keys(body)) {
+    if (!allowedFields.includes(key)) {
+      return { error: `Unsupported account field: ${key}` };
+    }
+  }
+
+  const data: Record<string, unknown> = {};
+
+  if (!partial || "account_code" in body) {
+    if (
+      typeof body.account_code !== "string" ||
+      !body.account_code.trim() ||
+      body.account_code.trim().length > 50
+    ) {
+      return { error: "A valid account code is required (maximum 50 characters)." };
+    }
+    data.account_code = body.account_code.trim();
+  }
+
+  if (!partial || "account_name" in body) {
+    if (
+      typeof body.account_name !== "string" ||
+      !body.account_name.trim() ||
+      body.account_name.trim().length > 200
+    ) {
+      return { error: "A valid account name is required (maximum 200 characters)." };
+    }
+    data.account_name = body.account_name.trim();
+  }
+
+  for (const field of ["account_name_ku", "account_name_ar"] as const) {
+    if (field in body) {
+      const value = body[field];
+
+      if (
+        value !== null &&
+        (typeof value !== "string" || value.length > 200)
+      ) {
+        return { error: `${field} must be text or null, with a maximum of 200 characters.` };
+      }
+
+      data[field] = typeof value === "string" ? value.trim() || null : null;
+    }
+  }
+
+  if (!partial || "account_type" in body) {
+    if (
+      typeof body.account_type !== "string" ||
+      !ACCOUNT_TYPES.includes(body.account_type as AccountType)
+    ) {
+      return { error: "Select a valid account type." };
+    }
+    data.account_type = body.account_type;
+  }
+
+  if (!partial || "normal_balance" in body) {
+    if (
+      typeof body.normal_balance !== "string" ||
+      !NORMAL_BALANCES.includes(body.normal_balance as NormalBalance)
+    ) {
+      return { error: "Select a valid normal balance." };
+    }
+    data.normal_balance = body.normal_balance;
+  }
+
+  if ("parent_id" in body || !partial) {
+    const value = body.parent_id ?? null;
+
+    if (
+      value !== null &&
+      (typeof value !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))
+    ) {
+      return { error: "The selected parent account is invalid." };
+    }
+
+    data.parent_id = value;
+  }
+
+  if ("description" in body || !partial) {
+    const value = body.description ?? null;
+
+    if (
+      value !== null &&
+      (typeof value !== "string" || value.length > 2000)
+    ) {
+      return { error: "Description must be text or null, with a maximum of 2000 characters." };
+    }
+
+    data.description = typeof value === "string" ? value.trim() || null : null;
+  }
+
+  for (const field of ["is_postable", "is_active"] as const) {
+    if (field in body) {
+      if (typeof body[field] !== "boolean") {
+        return { error: `${field} must be true or false.` };
+      }
+      data[field] = body[field];
+    }
+  }
+
+  if (!partial) {
+    data.is_postable =
+      typeof body.is_postable === "boolean" ? body.is_postable : true;
+
+    data.is_active =
+      typeof body.is_active === "boolean" ? body.is_active : true;
+  }
+
+  return { data };
+}
+
+async function readBody(request: NextRequest): Promise<AccountInput | null> {
+  try {
+    const body: unknown = await request.json();
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return null;
+    }
+
+    return body as AccountInput;
+  } catch {
+    return null;
+  }
+}
+
+// GET: List and filter accounts.
+export async function GET(request: NextRequest) {
+  try {
+    const allowed = await requirePermission("accounting", "view");
+
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "You do not have permission to view accounts." },
+        { status: 403 }
+      );
+    }
+
+    const supabase = await createClient();
+    const params = request.nextUrl.searchParams;
+
+    const search = (params.get("q") ?? "")
+      .trim()
+      .replace(/[,%()]/g, " ")
+      .slice(0, 100);
+
+    const type = params.get("type");
+    const status = params.get("status");
+
+    let query = supabase
+      .from("chart_of_accounts")
+      .select(`
+        id,
+        account_code,
+        account_name,
+        account_name_ku,
+        account_name_ar,
+        account_type,
+        normal_balance,
+        parent_id,
+        description,
+        is_postable,
+        is_active,
+        created_at,
+        updated_at
+      `)
+      .order("account_code", { ascending: true })
+      .limit(500);
+
+    if (search) {
+      query = query.or(
+        `account_code.ilike.%${search}%,account_name.ilike.%${search}%`
+      );
+    }
+
+    if (type && ACCOUNT_TYPES.includes(type as AccountType)) {
+      query = query.eq("account_type", type);
+    }
+
+    if (status === "active") {
+      query = query.eq("is_active", true);
+    } else if (status === "inactive") {
+      query = query.eq("is_active", false);
+    }
+
+    const { data, error } = await query;
+
+    if (error) {
+      console.error("Chart of Accounts GET error:", error);
+
+      return NextResponse.json(
+        { error: "Unable to retrieve accounts." },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      count: data?.length ?? 0,
+      accounts: data ?? [],
+    });
+  } catch (error) {
+    console.error("Chart of Accounts GET API error:", error);
+
+    return NextResponse.json(
+      { error: "Unable to load accounts." },
+      { status: 500 }
+    );
+  }
+}
+
+// POST: Create an account.
+export async function POST(request: NextRequest) {
+  try {
+    const allowed = await requirePermission("accounting", "create");
+
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "You do not have permission to create accounts." },
+        { status: 403 }
+      );
+    }
+
+    const body = await readBody(request);
+
+    if (!body) {
+      return NextResponse.json(
+        { error: "Invalid request body." },
+        { status: 400 }
+      );
+    }
+
+    const validation = validateAccountInput(body);
+
+    if (validation.error || !validation.data) {
+      return NextResponse.json(
+        { error: validation.error ?? "Invalid account information." },
+        { status: 400 }
+      );
+    }
+
+    const supabase = await createClient();
+
+    const { data, error } = await supabase
+      .from("chart_of_accounts")
+      .insert(validation.data)
+      .select()
+      .single();
+
+    if (error) {
+      console.error("Chart of Accounts POST error:", error);
+
+      return NextResponse.json(
+        {
+          error: error.code === "23505"
+            ? "This account code already exists."
+            : "Unable to create the account. Check the account details and hierarchy rules.",
+        },
+        { status: error.code === "23505" ? 409 : 400 }
+      );
+    }
+
+    return NextResponse.json(
+      { success: true, account: data },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error("Chart of Accounts POST API error:", error);
+
+    return NextResponse.json(
+      { error: "Unable to create the account." },
+      { status: 500 }
+    );
+  }
+}
+
+// PATCH: Edit an account or change its active status.
+export async function PATCH(request: NextRequest) {
+  try {
+    const allowed = await requirePermission("accounting", "edit");
+
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "You do not have permission to edit accounts." },
+        { status: 403 }
+      );
+    }
+
+    const body = await readBody(request);
+
+    if (
+      !body ||
+      typeof (body as Record<string, unknown>).id !== "string"
+    ) {
+      return NextResponse.json(
+        { error: "A valid account ID is required." },
+        { status: 400 }
+      );
+    }
+
+    const id = (body as Record<string, unknown>).id as string;
+
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+    ) {
+      return NextResponse.json(
+        { error: "Invalid account ID." },
+        { status: 400 }
+      );
+    }
+
+    const { id: _ignored, ...accountFields } =
+      body as Record<string, unknown>;
+
+    if (Object.keys(accountFields).length === 0) {
+      return NextResponse.json(
+        { error: "No account changes were provided." },
+        { status: 400 }
+      );
+    }
+
+    const validation = validateAccountInput(accountFields, true);
+
+    if (validation.error || !validation.data) {
+      return NextResponse.json(
+        { error: validation.error ?? "Invalid account information." },
+        { status: 400 }
+      );
+    }
+
+    const supabase = await createClient();
+
+    const { data, error } = await supabase
+      .from("chart_of_accounts")
+      .update(validation.data)
+      .eq("id", id)
+      .select()
+      .maybeSingle();
+
+    if (error) {
+      console.error("Chart of Accounts PATCH error:", error);
+
+      return NextResponse.json(
+        {
+          error: "Unable to update the account. Check the account details and hierarchy rules.",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (!data) {
+      return NextResponse.json(
+        { error: "Account not found or you do not have permission to update it." },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      account: data,
+    });
+  } catch (error) {
+    console.error("Chart of Accounts PATCH API error:", error);
+
+    return NextResponse.json(
+      { error: "Unable to update the account." },
+      { status: 500 }
+    );
+  }
+}
