@@ -58,6 +58,9 @@ export default function ChartOfAccountsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [summaryAccounts, setSummaryAccounts] = useState<Account[]>([]);
   const [parentOptions, setParentOptions] = useState<Account[]>([]);
+  const [permissions, setPermissions] = useState<string[]>([]);
+  const [permissionsLoaded, setPermissionsLoaded] = useState(false);
+
   const [search, setSearch] = useState("");
   const [type, setType] = useState("");
   const [status, setStatus] = useState("");
@@ -69,6 +72,52 @@ export default function ChartOfAccountsPage() {
   const [form, setForm] = useState<AccountForm>(initialForm);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  const canView = permissions.includes("accounting.view");
+  const canCreate = permissions.includes("accounting.create");
+  const canEdit = permissions.includes("accounting.edit");
+  const canDelete = permissions.includes("accounting.delete");
+
+  // Load the current user's permissions.
+  useEffect(() => {
+    let active = true;
+
+    async function loadPermissions() {
+      try {
+        const response = await fetch("/api/me", {
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          throw new Error("Unable to load user permissions.");
+        }
+
+        const data = await response.json();
+
+        if (active) {
+          setPermissions(
+            Array.isArray(data.permissions) ? data.permissions : []
+          );
+        }
+      } catch (err) {
+        console.error("Permission loading error:", err);
+
+        if (active) {
+          setPermissions([]);
+        }
+      } finally {
+        if (active) {
+          setPermissionsLoaded(true);
+        }
+      }
+    }
+
+    loadPermissions();
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const loadAccounts = useCallback(async () => {
     setLoading(true);
@@ -129,8 +178,12 @@ export default function ChartOfAccountsPage() {
   }, [search, type, status]);
 
   useEffect(() => {
-    loadAccounts();
-  }, [loadAccounts]);
+    if (permissionsLoaded && canView) {
+      loadAccounts();
+    } else if (permissionsLoaded && !canView) {
+      setLoading(false);
+    }
+  }, [permissionsLoaded, canView, loadAccounts]);
 
   const activeCount = summaryAccounts.filter(
     (account) => account.is_active
@@ -172,6 +225,8 @@ export default function ChartOfAccountsPage() {
   }
 
   function openCreateForm() {
+    if (!canCreate) return;
+
     setError("");
     setSuccess("");
     setEditingAccountId(null);
@@ -180,6 +235,8 @@ export default function ChartOfAccountsPage() {
   }
 
   function openEditForm(account: Account) {
+    if (!canEdit) return;
+
     setError("");
     setSuccess("");
     setEditingAccountId(account.id);
@@ -214,6 +271,11 @@ export default function ChartOfAccountsPage() {
     event.preventDefault();
     setError("");
     setSuccess("");
+
+    if (editingAccountId ? !canEdit : !canCreate) {
+      setError("You do not have permission to perform this action.");
+      return;
+    }
 
     if (!form.account_code.trim() || !form.account_name.trim()) {
       setError("Account code and account name are required.");
@@ -284,6 +346,11 @@ export default function ChartOfAccountsPage() {
   }
 
   async function deleteAccount(account: Account) {
+    if (!canDelete) {
+      setError("You do not have permission to delete accounts.");
+      return;
+    }
+
     if (saving || deletingAccountId !== null) return;
 
     const confirmed = window.confirm(
@@ -341,6 +408,37 @@ export default function ChartOfAccountsPage() {
     return parent
       ? `${parent.account_code} — ${parent.account_name}`
       : "Parent account";
+  }
+
+  if (!permissionsLoaded) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-100">
+        <p className="text-sm font-medium text-slate-600">
+          Checking your permissions...
+        </p>
+      </main>
+    );
+  }
+
+  if (!canView) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-100 p-5">
+        <div className="w-full max-w-md rounded-xl border border-red-200 bg-white p-8 text-center shadow-sm">
+          <h1 className="text-xl font-bold text-red-700">
+            Access Denied
+          </h1>
+          <p className="mt-3 text-sm text-slate-600">
+            You do not have permission to view the Chart of Accounts.
+          </p>
+          <Link
+            href="/"
+            className="mt-6 inline-block rounded-lg bg-[#10294b] px-5 py-3 text-sm font-semibold text-white"
+          >
+            Back to Dashboard
+          </Link>
+        </div>
+      </main>
+    );
   }
 
   return (
@@ -413,241 +511,257 @@ export default function ChartOfAccountsPage() {
                 Refresh
               </button>
 
-              <button
-                type="button"
-                onClick={showForm ? closeForm : openCreateForm}
-                disabled={deletingAccountId !== null}
-                className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#193b66] disabled:opacity-50"
-              >
-                {showForm ? "Close Form" : "+ Create Account"}
-              </button>
-            </div>
-          </div>
+              {canCreate && (
+                <button
+                  type="button"
+                  onClick={showForm ? closeForm : openCreateForm}
+                  disabled={deletingAccountId !== null}
+                  className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#193b66] disabled:opacity-50"
+                >
+                  {showForm ? "Close Form" : "+ Create Account"}
+                </button>
+              )}
 
-          {showForm && (
-            <form
-              onSubmit={saveAccount}
-              className="mt-6 space-y-5 rounded-xl border border-blue-200 bg-blue-50/50 p-5"
-            >
-              <div>
-                <h3 className="text-lg font-bold text-[#10294b]">
-                  {editingAccountId
-                    ? "Edit Account"
-                    : "Register New Account"}
-                </h3>
-                <p className="mt-1 text-sm text-slate-600">
-                  {editingAccountId
-                    ? "Update the account details. Changes are subject to the account hierarchy rules."
-                    : "Enter the account details from the institution's approved Chart of Accounts."}
-                </p>
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="block">
-                  <span className="mb-2 block text-sm font-semibold">
-                    Account Code *
-                  </span>
-                  <input
-                    required
-                    maxLength={50}
-                    value={form.account_code}
-                    onChange={(e) =>
-                      updateForm("account_code", e.target.value)
-                    }
-                    placeholder="Official account code"
-                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="mb-2 block text-sm font-semibold">
-                    Account Type *
-                  </span>
-                  <select
-                    required
-                    value={form.account_type}
-                    onChange={(e) => changeAccountType(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
-                  >
-                    {accountTypes.map((item) => (
-                      <option key={item} value={item}>
-                        {item.charAt(0).toUpperCase() + item.slice(1)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="block md:col-span-2">
-                  <span className="mb-2 block text-sm font-semibold">
-                    English Account Name *
-                  </span>
-                  <input
-                    required
-                    maxLength={200}
-                    value={form.account_name}
-                    onChange={(e) =>
-                      updateForm("account_name", e.target.value)
-                    }
-                    placeholder="Official English account name"
-                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="mb-2 block text-sm font-semibold">
-                    Kurdish Sorani Name
-                  </span>
-                  <input
-                    dir="rtl"
-                    maxLength={200}
-                    value={form.account_name_ku}
-                    onChange={(e) =>
-                      updateForm("account_name_ku", e.target.value)
-                    }
-                    placeholder="ناوی کوردی"
-                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="mb-2 block text-sm font-semibold">
-                    Arabic Account Name
-                  </span>
-                  <input
-                    dir="rtl"
-                    maxLength={200}
-                    value={form.account_name_ar}
-                    onChange={(e) =>
-                      updateForm("account_name_ar", e.target.value)
-                    }
-                    placeholder="اسم الحساب بالعربية"
-                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="mb-2 block text-sm font-semibold">
-                    Normal Balance *
-                  </span>
-                  <select
-                    value={form.normal_balance}
-                    onChange={(e) =>
-                      updateForm("normal_balance", e.target.value)
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
-                  >
-                    <option value="debit">Debit</option>
-                    <option value="credit">Credit</option>
-                  </select>
-                </label>
-
-                <label className="block">
-                  <span className="mb-2 block text-sm font-semibold">
-                    Parent Account
-                  </span>
-                  <select
-                    value={form.parent_id}
-                    onChange={(e) =>
-                      updateForm("parent_id", e.target.value)
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
-                  >
-                    <option value="">No parent (top-level)</option>
-                    {availableParents.map((account) => (
-                      <option key={account.id} value={account.id}>
-                        {account.account_code} — {account.account_name}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Only active, non-postable parent accounts of the same type
-                    are listed. The current account cannot be its own parent.
-                  </p>
-                </label>
-
-                <label className="block md:col-span-2">
-                  <span className="mb-2 block text-sm font-semibold">
-                    Description
-                  </span>
-                  <textarea
-                    rows={3}
-                    maxLength={2000}
-                    value={form.description}
-                    onChange={(e) =>
-                      updateForm("description", e.target.value)
-                    }
-                    placeholder="Optional account description"
-                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
-                  />
-                </label>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-4">
-                  <input
-                    type="checkbox"
-                    checked={form.is_postable}
-                    onChange={(e) =>
-                      updateForm("is_postable", e.target.checked)
-                    }
-                    className="h-4 w-4"
-                  />
-                  <span>
-                    <span className="block text-sm font-semibold">
-                      Postable Account
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      Can receive journal entry postings.
-                    </span>
-                  </span>
-                </label>
-
-                <label className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-4">
-                  <input
-                    type="checkbox"
-                    checked={form.is_active}
-                    onChange={(e) =>
-                      updateForm("is_active", e.target.checked)
-                    }
-                    className="h-4 w-4"
-                  />
-                  <span>
-                    <span className="block text-sm font-semibold">
-                      Active Account
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      Available for normal system operations.
-                    </span>
-                  </span>
-                </label>
-              </div>
-
-              <div className="flex flex-wrap justify-end gap-3">
+              {showForm && !canCreate && canEdit && (
                 <button
                   type="button"
                   onClick={closeForm}
                   disabled={saving}
-                  className="rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 disabled:opacity-50"
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50"
                 >
-                  Cancel
+                  Close Form
                 </button>
+              )}
+            </div>
+          </div>
 
-                <button
-                  type="submit"
-                  disabled={saving || deletingAccountId !== null}
-                  className="rounded-lg bg-[#10294b] px-6 py-3 text-sm font-bold text-white hover:bg-[#193b66] disabled:opacity-50"
-                >
-                  {saving
-                    ? editingAccountId
-                      ? "Saving Changes..."
-                      : "Creating..."
-                    : editingAccountId
-                      ? "Save Changes"
-                      : "Create Account"}
-                </button>
-              </div>
-            </form>
-          )}
+          {showForm &&
+            ((editingAccountId && canEdit) ||
+              (!editingAccountId && canCreate)) && (
+              <form
+                onSubmit={saveAccount}
+                className="mt-6 space-y-5 rounded-xl border border-blue-200 bg-blue-50/50 p-5"
+              >
+                <div>
+                  <h3 className="text-lg font-bold text-[#10294b]">
+                    {editingAccountId
+                      ? "Edit Account"
+                      : "Register New Account"}
+                  </h3>
+                  <p className="mt-1 text-sm text-slate-600">
+                    {editingAccountId
+                      ? "Update the account details. Changes are subject to the account hierarchy rules."
+                      : "Enter the account details from the institution's approved Chart of Accounts."}
+                  </p>
+                </div>
+
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="block">
+                    <span className="mb-2 block text-sm font-semibold">
+                      Account Code *
+                    </span>
+                    <input
+                      required
+                      maxLength={50}
+                      value={form.account_code}
+                      onChange={(e) =>
+                        updateForm("account_code", e.target.value)
+                      }
+                      placeholder="Official account code"
+                      className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-2 block text-sm font-semibold">
+                      Account Type *
+                    </span>
+                    <select
+                      required
+                      value={form.account_type}
+                      onChange={(e) => changeAccountType(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                    >
+                      {accountTypes.map((item) => (
+                        <option key={item} value={item}>
+                          {item.charAt(0).toUpperCase() + item.slice(1)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="block md:col-span-2">
+                    <span className="mb-2 block text-sm font-semibold">
+                      English Account Name *
+                    </span>
+                    <input
+                      required
+                      maxLength={200}
+                      value={form.account_name}
+                      onChange={(e) =>
+                        updateForm("account_name", e.target.value)
+                      }
+                      placeholder="Official English account name"
+                      className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-2 block text-sm font-semibold">
+                      Kurdish Sorani Name
+                    </span>
+                    <input
+                      dir="rtl"
+                      maxLength={200}
+                      value={form.account_name_ku}
+                      onChange={(e) =>
+                        updateForm("account_name_ku", e.target.value)
+                      }
+                      placeholder="ناوی کوردی"
+                      className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-2 block text-sm font-semibold">
+                      Arabic Account Name
+                    </span>
+                    <input
+                      dir="rtl"
+                      maxLength={200}
+                      value={form.account_name_ar}
+                      onChange={(e) =>
+                        updateForm("account_name_ar", e.target.value)
+                      }
+                      placeholder="اسم الحساب بالعربية"
+                      className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-2 block text-sm font-semibold">
+                      Normal Balance *
+                    </span>
+                    <select
+                      value={form.normal_balance}
+                      onChange={(e) =>
+                        updateForm("normal_balance", e.target.value)
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                    >
+                      <option value="debit">Debit</option>
+                      <option value="credit">Credit</option>
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-2 block text-sm font-semibold">
+                      Parent Account
+                    </span>
+                    <select
+                      value={form.parent_id}
+                      onChange={(e) =>
+                        updateForm("parent_id", e.target.value)
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                    >
+                      <option value="">No parent (top-level)</option>
+                      {availableParents.map((account) => (
+                        <option key={account.id} value={account.id}>
+                          {account.account_code} — {account.account_name}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Only active, non-postable parent accounts of the same
+                      type are listed. The current account cannot be its own
+                      parent.
+                    </p>
+                  </label>
+
+                  <label className="block md:col-span-2">
+                    <span className="mb-2 block text-sm font-semibold">
+                      Description
+                    </span>
+                    <textarea
+                      rows={3}
+                      maxLength={2000}
+                      value={form.description}
+                      onChange={(e) =>
+                        updateForm("description", e.target.value)
+                      }
+                      placeholder="Optional account description"
+                      className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-4">
+                    <input
+                      type="checkbox"
+                      checked={form.is_postable}
+                      onChange={(e) =>
+                        updateForm("is_postable", e.target.checked)
+                      }
+                      className="h-4 w-4"
+                    />
+                    <span>
+                      <span className="block text-sm font-semibold">
+                        Postable Account
+                      </span>
+                      <span className="text-xs text-slate-500">
+                        Can receive journal entry postings.
+                      </span>
+                    </span>
+                  </label>
+
+                  <label className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-4">
+                    <input
+                      type="checkbox"
+                      checked={form.is_active}
+                      onChange={(e) =>
+                        updateForm("is_active", e.target.checked)
+                      }
+                      className="h-4 w-4"
+                    />
+                    <span>
+                      <span className="block text-sm font-semibold">
+                        Active Account
+                      </span>
+                      <span className="text-xs text-slate-500">
+                        Available for normal system operations.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={closeForm}
+                    disabled={saving}
+                    className="rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={saving || deletingAccountId !== null}
+                    className="rounded-lg bg-[#10294b] px-6 py-3 text-sm font-bold text-white hover:bg-[#193b66] disabled:opacity-50"
+                  >
+                    {saving
+                      ? editingAccountId
+                        ? "Saving Changes..."
+                        : "Creating..."
+                      : editingAccountId
+                        ? "Save Changes"
+                        : "Create Account"}
+                  </button>
+                </div>
+              </form>
+            )}
 
           {error && (
             <div
@@ -797,29 +911,33 @@ export default function ChartOfAccountsPage() {
                             Details
                           </Link>
 
-                          <button
-                            type="button"
-                            onClick={() => openEditForm(account)}
-                            disabled={
-                              saving || deletingAccountId !== null
-                            }
-                            className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50"
-                          >
-                            Edit
-                          </button>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => openEditForm(account)}
+                              disabled={
+                                saving || deletingAccountId !== null
+                              }
+                              className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50"
+                            >
+                              Edit
+                            </button>
+                          )}
 
-                          <button
-                            type="button"
-                            onClick={() => deleteAccount(account)}
-                            disabled={
-                              saving || deletingAccountId !== null
-                            }
-                            className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-50"
-                          >
-                            {deletingAccountId === account.id
-                              ? "Deleting..."
-                              : "Delete"}
-                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => deleteAccount(account)}
+                              disabled={
+                                saving || deletingAccountId !== null
+                              }
+                              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-50"
+                            >
+                              {deletingAccountId === account.id
+                                ? "Deleting..."
+                                : "Delete"}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
