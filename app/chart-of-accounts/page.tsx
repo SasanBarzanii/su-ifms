@@ -64,6 +64,7 @@ export default function ChartOfAccountsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
   const [form, setForm] = useState<AccountForm>(initialForm);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -145,7 +146,8 @@ export default function ChartOfAccountsPage() {
   const availableParents = parentOptions.filter(
     (account) =>
       account.account_type === form.account_type &&
-      !account.is_postable
+      !account.is_postable &&
+      account.id !== editingAccountId
   );
 
   function updateForm<K extends keyof AccountForm>(
@@ -168,7 +170,46 @@ export default function ChartOfAccountsPage() {
     }));
   }
 
-  async function createAccount(event: FormEvent<HTMLFormElement>) {
+  function openCreateForm() {
+    setError("");
+    setSuccess("");
+    setEditingAccountId(null);
+    setForm(initialForm);
+    setShowForm(true);
+  }
+
+  function openEditForm(account: Account) {
+    setError("");
+    setSuccess("");
+    setEditingAccountId(account.id);
+
+    setForm({
+      account_code: account.account_code,
+      account_name: account.account_name,
+      account_name_ku: account.account_name_ku ?? "",
+      account_name_ar: account.account_name_ar ?? "",
+      account_type: account.account_type,
+      normal_balance: account.normal_balance,
+      parent_id: account.parent_id ?? "",
+      description: account.description ?? "",
+      is_postable: account.is_postable,
+      is_active: account.is_active,
+    });
+
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function closeForm() {
+    if (saving) return;
+
+    setShowForm(false);
+    setEditingAccountId(null);
+    setForm(initialForm);
+    setError("");
+  }
+
+  async function saveAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     setSuccess("");
@@ -181,36 +222,52 @@ export default function ChartOfAccountsPage() {
     setSaving(true);
 
     try {
+      const payload = {
+        account_code: form.account_code.trim(),
+        account_name: form.account_name.trim(),
+        account_name_ku: form.account_name_ku.trim() || null,
+        account_name_ar: form.account_name_ar.trim() || null,
+        account_type: form.account_type,
+        normal_balance: form.normal_balance,
+        parent_id: form.parent_id || null,
+        description: form.description.trim() || null,
+        is_postable: form.is_postable,
+        is_active: form.is_active,
+      };
+
+      const isEditing = Boolean(editingAccountId);
+
       const response = await fetch("/api/chart-of-accounts", {
-        method: "POST",
+        method: isEditing ? "PATCH" : "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          account_code: form.account_code.trim(),
-          account_name: form.account_name.trim(),
-          account_name_ku: form.account_name_ku.trim() || null,
-          account_name_ar: form.account_name_ar.trim() || null,
-          account_type: form.account_type,
-          normal_balance: form.normal_balance,
-          parent_id: form.parent_id || null,
-          description: form.description.trim() || null,
-          is_postable: form.is_postable,
-          is_active: form.is_active,
-        }),
+        body: JSON.stringify(
+          isEditing
+            ? { id: editingAccountId, ...payload }
+            : payload
+        ),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || "Unable to create account.");
+        throw new Error(
+          data.error ||
+            (isEditing
+              ? "Unable to update account."
+              : "Unable to create account.")
+        );
       }
 
       setSuccess(
-        `Account ${data.account.account_code} was created successfully.`
+        isEditing
+          ? `Account ${data.account.account_code} was updated successfully.`
+          : `Account ${data.account.account_code} was created successfully.`
       );
 
       setForm(initialForm);
+      setEditingAccountId(null);
       setShowForm(false);
 
       await loadAccounts();
@@ -293,7 +350,7 @@ export default function ChartOfAccountsPage() {
                 Account Register
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                Search and review registered accounts.
+                Search, review, and edit registered accounts.
               </p>
             </div>
 
@@ -309,12 +366,7 @@ export default function ChartOfAccountsPage() {
 
               <button
                 type="button"
-                onClick={() => {
-                  setError("");
-                  setSuccess("");
-                  setForm(initialForm);
-                  setShowForm((current) => !current);
-                }}
+                onClick={showForm ? closeForm : openCreateForm}
                 className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#193b66]"
               >
                 {showForm ? "Close Form" : "+ Create Account"}
@@ -324,16 +376,19 @@ export default function ChartOfAccountsPage() {
 
           {showForm && (
             <form
-              onSubmit={createAccount}
+              onSubmit={saveAccount}
               className="mt-6 space-y-5 rounded-xl border border-blue-200 bg-blue-50/50 p-5"
             >
               <div>
                 <h3 className="text-lg font-bold text-[#10294b]">
-                  Register New Account
+                  {editingAccountId
+                    ? "Edit Account"
+                    : "Register New Account"}
                 </h3>
                 <p className="mt-1 text-sm text-slate-600">
-                  Enter the account details from the institution&apos;s approved
-                  Chart of Accounts.
+                  {editingAccountId
+                    ? "Update the account details. Changes are subject to the account hierarchy rules."
+                    : "Enter the account details from the institution's approved Chart of Accounts."}
                 </p>
               </div>
 
@@ -456,7 +511,7 @@ export default function ChartOfAccountsPage() {
                   </select>
                   <p className="mt-1 text-xs text-slate-500">
                     Only active, non-postable parent accounts of the same type
-                    are listed.
+                    are listed. The current account cannot be its own parent.
                   </p>
                 </label>
 
@@ -520,9 +575,9 @@ export default function ChartOfAccountsPage() {
               <div className="flex flex-wrap justify-end gap-3">
                 <button
                   type="button"
-                  onClick={() => setShowForm(false)}
+                  onClick={closeForm}
                   disabled={saving}
-                  className="rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700"
+                  className="rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -532,7 +587,13 @@ export default function ChartOfAccountsPage() {
                   disabled={saving}
                   className="rounded-lg bg-[#10294b] px-6 py-3 text-sm font-bold text-white hover:bg-[#193b66] disabled:opacity-50"
                 >
-                  {saving ? "Creating..." : "Create Account"}
+                  {saving
+                    ? editingAccountId
+                      ? "Saving Changes..."
+                      : "Creating..."
+                    : editingAccountId
+                      ? "Save Changes"
+                      : "Create Account"}
                 </button>
               </div>
             </form>
@@ -583,7 +644,7 @@ export default function ChartOfAccountsPage() {
           </div>
 
           <div className="mt-6 overflow-x-auto">
-            <table className="w-full min-w-[850px] text-left text-sm">
+            <table className="w-full min-w-[950px] text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
                   <th className="px-4 py-3">Account Code</th>
@@ -593,6 +654,7 @@ export default function ChartOfAccountsPage() {
                   <th className="px-4 py-3">Parent Account</th>
                   <th className="px-4 py-3">Posting</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Action</th>
                 </tr>
               </thead>
 
@@ -600,7 +662,7 @@ export default function ChartOfAccountsPage() {
                 {loading ? (
                   <tr>
                     <td
-                      colSpan={7}
+                      colSpan={8}
                       className="px-4 py-12 text-center text-slate-500"
                     >
                       Loading accounts...
@@ -608,7 +670,7 @@ export default function ChartOfAccountsPage() {
                   </tr>
                 ) : accounts.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center">
+                    <td colSpan={8} className="px-4 py-12 text-center">
                       <p className="font-semibold text-slate-700">
                         No accounts found
                       </p>
@@ -668,6 +730,17 @@ export default function ChartOfAccountsPage() {
                         >
                           {account.is_active ? "Active" : "Inactive"}
                         </span>
+                      </td>
+
+                      <td className="px-4 py-4">
+                        <button
+                          type="button"
+                          onClick={() => openEditForm(account)}
+                          disabled={saving}
+                          className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50"
+                        >
+                          Edit
+                        </button>
                       </td>
                     </tr>
                   ))
