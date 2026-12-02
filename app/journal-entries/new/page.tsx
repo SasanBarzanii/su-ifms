@@ -1,0 +1,534 @@
+
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+
+type Account = {
+  id: string;
+  account_code: string;
+  account_name: string;
+  account_name_ku: string | null;
+  account_name_ar: string | null;
+};
+
+type Period = {
+  id: string;
+  period_name: string;
+  financial_year: number;
+  start_date: string;
+  end_date: string;
+};
+
+type EntryLine = {
+  id: number;
+  account_id: string;
+  description: string;
+  debit: string;
+  credit: string;
+};
+
+function localDate() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+function money(value: number) {
+  return new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
+export default function NewJournalEntryPage() {
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [periods, setPeriods] = useState<Period[]>([]);
+  const [entryDate, setEntryDate] = useState(localDate());
+  const [description, setDescription] = useState("");
+  const [reference, setReference] = useState("");
+  const [periodId, setPeriodId] = useState("");
+  const [lines, setLines] = useState<EntryLine[]>([
+    { id: 1, account_id: "", description: "", debit: "", credit: "" },
+    { id: 2, account_id: "", description: "", debit: "", credit: "" },
+  ]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  useEffect(() => {
+    async function loadOptions() {
+      try {
+        const response = await fetch(
+          "/api/accounting/journal-entry-options",
+          { cache: "no-store" }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error || "Unable to load accounts.");
+        }
+
+        setAccounts(data.accounts ?? []);
+        setPeriods(data.periods ?? []);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load accounting options."
+        );
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadOptions();
+  }, []);
+
+  const totalDebit = lines.reduce(
+    (sum, line) => sum + (Number(line.debit) || 0),
+    0
+  );
+
+  const totalCredit = lines.reduce(
+    (sum, line) => sum + (Number(line.credit) || 0),
+    0
+  );
+
+  const balanced =
+    totalDebit > 0 &&
+    Math.round(totalDebit * 100) === Math.round(totalCredit * 100);
+
+  function updateLine(
+    id: number,
+    field: keyof EntryLine,
+    value: string
+  ) {
+    setLines((current) =>
+      current.map((line) =>
+        line.id === id ? { ...line, [field]: value } : line
+      )
+    );
+  }
+
+  function addLine() {
+    setLines((current) => [
+      ...current,
+      {
+        id: Math.max(0, ...current.map((line) => line.id)) + 1,
+        account_id: "",
+        description: "",
+        debit: "",
+        credit: "",
+      },
+    ]);
+  }
+
+  function removeLine(id: number) {
+    if (lines.length <= 2) return;
+    setLines((current) => current.filter((line) => line.id !== id));
+  }
+
+  async function saveDraft(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setSuccess("");
+
+    if (accounts.length === 0) {
+      setError("There are no active, postable accounts available.");
+      return;
+    }
+
+    if (!balanced) {
+      setError("Total debit and total credit must be equal and greater than zero.");
+      return;
+    }
+
+    for (const line of lines) {
+      const debit = Number(line.debit) || 0;
+      const credit = Number(line.credit) || 0;
+
+      if (!line.account_id) {
+        setError("Please select an account for every journal line.");
+        return;
+      }
+
+      if (
+        (debit > 0 && credit > 0) ||
+        (debit === 0 && credit === 0) ||
+        debit < 0 ||
+        credit < 0
+      ) {
+        setError(
+          "Each line must contain either a positive debit or a positive credit, not both."
+        );
+        return;
+      }
+
+      if (
+        !Number.isFinite(debit) ||
+        !Number.isFinite(credit) ||
+        !Number.isInteger(debit * 100) ||
+        !Number.isInteger(credit * 100)
+      ) {
+        setError("Amounts must be valid numbers with no more than two decimal places.");
+        return;
+      }
+    }
+
+    setSaving(true);
+
+    try {
+      const response = await fetch("/api/accounting/journal-entries", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          entry_date: entryDate,
+          description: description.trim(),
+          reference_number: reference.trim() || null,
+          accounting_period_id: periodId || null,
+          lines: lines.map((line) => ({
+            account_id: line.account_id,
+            description: line.description.trim() || null,
+            debit: Number(line.debit) || 0,
+            credit: Number(line.credit) || 0,
+          })),
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Unable to save journal entry.");
+      }
+
+      setSuccess(
+        `Draft saved successfully. Journal ID: ${data.journal_entry_id}`
+      );
+
+      setDescription("");
+      setReference("");
+      setPeriodId("");
+      setEntryDate(localDate());
+      setLines([
+        { id: 1, account_id: "", description: "", debit: "", credit: "" },
+        { id: 2, account_id: "", description: "", debit: "", credit: "" },
+      ]);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "An unexpected error occurred."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-100 text-slate-800">
+      <header className="border-b border-slate-200 bg-[#10294b] px-5 py-5 text-white md:px-8">
+        <div className="mx-auto max-w-6xl">
+          <p className="text-xs tracking-widest text-blue-200">
+            SORAN UNIVERSITY · SU-IFMS
+          </p>
+          <h1 className="mt-2 text-2xl font-bold">
+            Create Journal Entry
+          </h1>
+          <p className="mt-1 text-sm text-blue-100">
+            General Ledger · Double-entry accounting
+          </p>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-6xl space-y-6 p-5 md:p-8">
+        <Link
+          href="/"
+          className="inline-flex rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-[#10294b] hover:bg-slate-50"
+        >
+          ← Back to Dashboard
+        </Link>
+
+        {loading ? (
+          <div className="rounded-xl border bg-white p-10 text-center">
+            Loading accounts and accounting periods...
+          </div>
+        ) : (
+          <form onSubmit={saveDraft} className="space-y-6">
+            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
+              <h2 className="mb-5 text-lg font-bold text-[#10294b]">
+                Journal Information
+              </h2>
+
+              <div className="grid gap-5 md:grid-cols-2">
+                <label className="block">
+                  <span className="mb-2 block text-sm font-semibold">
+                    Journal Date *
+                  </span>
+                  <input
+                    type="date"
+                    required
+                    value={entryDate}
+                    onChange={(e) => setEntryDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 p-3"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="mb-2 block text-sm font-semibold">
+                    Reference Number
+                  </span>
+                  <input
+                    value={reference}
+                    onChange={(e) => setReference(e.target.value)}
+                    maxLength={100}
+                    placeholder="Optional reference"
+                    className="w-full rounded-lg border border-slate-300 p-3"
+                  />
+                </label>
+
+                <label className="block md:col-span-2">
+                  <span className="mb-2 block text-sm font-semibold">
+                    Description *
+                  </span>
+                  <textarea
+                    required
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    maxLength={2000}
+                    rows={3}
+                    placeholder="Describe the purpose of this journal entry"
+                    className="w-full rounded-lg border border-slate-300 p-3"
+                  />
+                </label>
+
+                <label className="block md:col-span-2">
+                  <span className="mb-2 block text-sm font-semibold">
+                    Accounting Period
+                  </span>
+                  <select
+                    value={periodId}
+                    onChange={(e) => setPeriodId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                  >
+                    <option value="">
+                      No period assigned yet
+                    </option>
+                    {periods.map((period) => (
+                      <option key={period.id} value={period.id}>
+                        {period.period_name} · {period.financial_year} (
+                        {period.start_date} to {period.end_date})
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-2 text-xs text-slate-500">
+                    A period must be assigned before this entry can be submitted.
+                  </p>
+                </label>
+              </div>
+            </section>
+
+            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold text-[#10294b]">
+                    Journal Lines
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-500">
+                    Enter the debit and credit sides of the transaction.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={addLine}
+                  disabled={accounts.length === 0}
+                  className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#193b66] disabled:opacity-50"
+                >
+                  + Add Line
+                </button>
+              </div>
+
+              {accounts.length === 0 ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+                  No active, postable accounts are available. Add the
+                  institution's approved Chart of Accounts before creating
+                  journal entries.
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  {lines.map((line, index) => (
+                    <div
+                      key={line.id}
+                      className="rounded-lg border border-slate-200 bg-slate-50 p-4"
+                    >
+                      <div className="mb-4 flex items-center justify-between">
+                        <h3 className="font-bold text-[#10294b]">
+                          Line {index + 1}
+                        </h3>
+
+                        <button
+                          type="button"
+                          onClick={() => removeLine(line.id)}
+                          disabled={lines.length <= 2}
+                          className="text-sm font-semibold text-red-600 disabled:opacity-30"
+                        >
+                          Remove
+                        </button>
+                      </div>
+
+                      <div className="grid gap-4 md:grid-cols-2">
+                        <label className="block md:col-span-2">
+                          <span className="mb-2 block text-sm font-semibold">
+                            Account *
+                          </span>
+                          <select
+                            required
+                            value={line.account_id}
+                            onChange={(e) =>
+                              updateLine(line.id, "account_id", e.target.value)
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                          >
+                            <option value="">Select an account</option>
+                            {accounts.map((account) => (
+                              <option key={account.id} value={account.id}>
+                                {account.account_code} — {account.account_name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="block md:col-span-2">
+                          <span className="mb-2 block text-sm font-semibold">
+                            Line Description
+                          </span>
+                          <input
+                            value={line.description}
+                            onChange={(e) =>
+                              updateLine(line.id, "description", e.target.value)
+                            }
+                            maxLength={1000}
+                            placeholder="Optional line description"
+                            className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                          />
+                        </label>
+
+                        <label className="block">
+                          <span className="mb-2 block text-sm font-semibold">
+                            Debit
+                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={line.debit}
+                            onChange={(e) =>
+                              updateLine(line.id, "debit", e.target.value)
+                            }
+                            placeholder="0.00"
+                            className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                          />
+                        </label>
+
+                        <label className="block">
+                          <span className="mb-2 block text-sm font-semibold">
+                            Credit
+                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={line.credit}
+                            onChange={(e) =>
+                              updateLine(line.id, "credit", e.target.value)
+                            }
+                            placeholder="0.00"
+                            className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="grid gap-4 sm:grid-cols-2">
+              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <p className="text-sm text-slate-500">Total Debit</p>
+                <p className="mt-2 text-2xl font-bold text-[#10294b]">
+                  {money(totalDebit)}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <p className="text-sm text-slate-500">Total Credit</p>
+                <p className="mt-2 text-2xl font-bold text-[#10294b]">
+                  {money(totalCredit)}
+                </p>
+              </div>
+            </section>
+
+            <div
+              className={`rounded-lg border p-4 text-sm font-semibold ${
+                balanced
+                  ? "border-green-200 bg-green-50 text-green-800"
+                  : "border-amber-200 bg-amber-50 text-amber-800"
+              }`}
+            >
+              {balanced
+                ? "✓ Journal entry is balanced."
+                : "Journal entry is not balanced yet. Debit and credit totals must match."}
+            </div>
+
+            {error && (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                {error}
+              </div>
+            )}
+
+            {success && (
+              <div className="break-all rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800">
+                {success}
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-3">
+              <Link
+                href="/"
+                className="rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700"
+              >
+                Cancel
+              </Link>
+
+              <button
+                type="submit"
+                disabled={
+                  saving ||
+                  loading ||
+                  accounts.length === 0 ||
+                  !balanced
+                }
+                className="rounded-lg bg-[#10294b] px-6 py-3 text-sm font-bold text-white hover:bg-[#193b66] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {saving ? "Saving..." : "Save as Draft"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        <footer className="border-t border-slate-200 pt-5 text-center text-xs text-slate-400">
+          SU-IFMS · Soran University · Development Preview
+        </footer>
+      </div>
+    </main>
+  );
+}
