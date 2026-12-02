@@ -1,0 +1,169 @@
+
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@/src/lib/supabase-server";
+import { requirePermission } from "@/src/lib/authorization";
+
+type RouteContext = {
+  params: Promise<{ id: string }>;
+};
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function GET(
+  _request: NextRequest,
+  context: RouteContext
+) {
+  try {
+    const allowed = await requirePermission("accounting", "view");
+
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "You do not have permission to view accounts." },
+        { status: 403 }
+      );
+    }
+
+    const { id } = await context.params;
+
+    if (!UUID_REGEX.test(id)) {
+      return NextResponse.json(
+        { error: "Invalid account ID." },
+        { status: 400 }
+      );
+    }
+
+    const supabase = await createClient();
+
+    const { data: account, error: accountError } = await supabase
+      .from("chart_of_accounts")
+      .select(`
+        id,
+        account_code,
+        account_name,
+        account_name_ku,
+        account_name_ar,
+        account_type,
+        normal_balance,
+        parent_id,
+        description,
+        is_postable,
+        is_active,
+        created_by,
+        created_at,
+        updated_at
+      `)
+      .eq("id", id)
+      .maybeSingle();
+
+    if (accountError) {
+      console.error("Account details query error:", accountError);
+
+      return NextResponse.json(
+        { error: "Unable to retrieve account details." },
+        { status: 500 }
+      );
+    }
+
+    if (!account) {
+      return NextResponse.json(
+        { error: "Account not found." },
+        { status: 404 }
+      );
+    }
+
+    let parent = null;
+
+    if (account.parent_id) {
+      const { data: parentData, error: parentError } = await supabase
+        .from("chart_of_accounts")
+        .select("id, account_code, account_name, account_type")
+        .eq("id", account.parent_id)
+        .maybeSingle();
+
+      if (parentError) {
+        console.error("Parent account query error:", parentError);
+
+        return NextResponse.json(
+          { error: "Unable to retrieve parent account." },
+          { status: 500 }
+        );
+      }
+
+      parent = parentData;
+    }
+
+    const { data: children, error: childrenError } = await supabase
+      .from("chart_of_accounts")
+      .select(`
+        id,
+        account_code,
+        account_name,
+        account_type,
+        normal_balance,
+        is_postable,
+        is_active
+      `)
+      .eq("parent_id", id)
+      .order("account_code", { ascending: true });
+
+    if (childrenError) {
+      console.error("Child accounts query error:", childrenError);
+
+      return NextResponse.json(
+        { error: "Unable to retrieve child accounts." },
+        { status: 500 }
+      );
+    }
+
+    let auditHistory = null;
+
+    const canViewAudit = await requirePermission("audit", "view");
+
+    if (canViewAudit) {
+      const { data: auditData, error: auditError } = await supabase
+        .from("audit_logs")
+        .select(`
+          id,
+          user_id,
+          action,
+          description,
+          old_values,
+          new_values,
+          created_at
+        `)
+        .eq("module", "accounting")
+        .eq("table_name", "chart_of_accounts")
+        .eq("record_id", id)
+        .order("created_at", { ascending: false })
+        .limit(50);
+
+      if (auditError) {
+        console.error("Account audit history query error:", auditError);
+
+        return NextResponse.json(
+          { error: "Unable to retrieve account audit history." },
+          { status: 500 }
+        );
+      }
+
+      auditHistory = auditData ?? [];
+    }
+
+    return NextResponse.json({
+      success: true,
+      account,
+      parent,
+      children: children ?? [],
+      audit_history: auditHistory,
+      audit_history_available: canViewAudit,
+    });
+  } catch (error) {
+    console.error("Account details API error:", error);
+
+    return NextResponse.json(
+      { error: "Unable to load account details." },
+      { status: 500 }
+    );
+  }
+}

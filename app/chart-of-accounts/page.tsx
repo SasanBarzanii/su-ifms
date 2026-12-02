@@ -644,7 +644,7 @@ export default function ChartOfAccountsPage() {
           </div>
 
           <div className="mt-6 overflow-x-auto">
-            <table className="w-full min-w-[950px] text-left text-sm">
+            <table className="w-full min-w-[1050px] text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
                   <th className="px-4 py-3">Account Code</th>
@@ -654,7 +654,7 @@ export default function ChartOfAccountsPage() {
                   <th className="px-4 py-3">Parent Account</th>
                   <th className="px-4 py-3">Posting</th>
                   <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Action</th>
+                  <th className="px-4 py-3">Actions</th>
                 </tr>
               </thead>
 
@@ -733,14 +733,23 @@ export default function ChartOfAccountsPage() {
                       </td>
 
                       <td className="px-4 py-4">
-                        <button
-                          type="button"
-                          onClick={() => openEditForm(account)}
-                          disabled={saving}
-                          className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50"
-                        >
-                          Edit
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <Link
+                            href={`/chart-of-accounts/${account.id}`}
+                            className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                          >
+                            Details
+                          </Link>
+
+                          <button
+                            type="button"
+                            onClick={() => openEditForm(account)}
+                            disabled={saving}
+                            className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50"
+                          >
+                            Edit
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
