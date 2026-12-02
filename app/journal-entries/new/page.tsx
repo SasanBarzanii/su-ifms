@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 
 type Account = {
@@ -47,7 +47,7 @@ function money(value: number) {
 export default function NewJournalEntryPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [periods, setPeriods] = useState<Period[]>([]);
-  const [entryDate, setEntryDate] = useState(localDate());
+  const [entryDate, setEntryDate] = useState("");
   const [description, setDescription] = useState("");
   const [reference, setReference] = useState("");
   const [periodId, setPeriodId] = useState("");
@@ -61,6 +61,8 @@ export default function NewJournalEntryPage() {
   const [success, setSuccess] = useState("");
 
   useEffect(() => {
+    setEntryDate(localDate());
+
     async function loadOptions() {
       try {
         const response = await fetch(
@@ -134,10 +136,15 @@ export default function NewJournalEntryPage() {
     setLines((current) => current.filter((line) => line.id !== id));
   }
 
-  async function saveDraft(event: React.FormEvent<HTMLFormElement>) {
+  async function saveDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     setSuccess("");
+
+    if (!entryDate) {
+      setError("Please select a journal date.");
+      return;
+    }
 
     if (accounts.length === 0) {
       setError("There are no active, postable accounts available.");
@@ -145,7 +152,9 @@ export default function NewJournalEntryPage() {
     }
 
     if (!balanced) {
-      setError("Total debit and total credit must be equal and greater than zero.");
+      setError(
+        "Total debit and total credit must be equal and greater than zero."
+      );
       return;
     }
 
@@ -173,10 +182,12 @@ export default function NewJournalEntryPage() {
       if (
         !Number.isFinite(debit) ||
         !Number.isFinite(credit) ||
-        !Number.isInteger(debit * 100) ||
-        !Number.isInteger(credit * 100)
+        !/^\d+(\.\d{1,2})?$/.test(line.debit || "0") ||
+        !/^\d+(\.\d{1,2})?$/.test(line.credit || "0")
       ) {
-        setError("Amounts must be valid numbers with no more than two decimal places.");
+        setError(
+          "Amounts must be valid numbers with no more than two decimal places."
+        );
         return;
       }
     }
@@ -318,9 +329,7 @@ export default function NewJournalEntryPage() {
                     onChange={(e) => setPeriodId(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 bg-white p-3"
                   >
-                    <option value="">
-                      No period assigned yet
-                    </option>
+                    <option value="">No period assigned yet</option>
                     {periods.map((period) => (
                       <option key={period.id} value={period.id}>
                         {period.period_name} · {period.financial_year} (
