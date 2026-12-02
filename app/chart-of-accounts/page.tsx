@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 
 type Account = {
@@ -20,6 +20,19 @@ type Account = {
   updated_at: string;
 };
 
+type AccountForm = {
+  account_code: string;
+  account_name: string;
+  account_name_ku: string;
+  account_name_ar: string;
+  account_type: string;
+  normal_balance: string;
+  parent_id: string;
+  description: string;
+  is_postable: boolean;
+  is_active: boolean;
+};
+
 const accountTypes = [
   "asset",
   "liability",
@@ -28,13 +41,32 @@ const accountTypes = [
   "expense",
 ];
 
+const initialForm: AccountForm = {
+  account_code: "",
+  account_name: "",
+  account_name_ku: "",
+  account_name_ar: "",
+  account_type: "asset",
+  normal_balance: "debit",
+  parent_id: "",
+  description: "",
+  is_postable: true,
+  is_active: true,
+};
+
 export default function ChartOfAccountsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [summaryAccounts, setSummaryAccounts] = useState<Account[]>([]);
+  const [parentOptions, setParentOptions] = useState<Account[]>([]);
   const [search, setSearch] = useState("");
   const [type, setType] = useState("");
-  const [status, setStatus] = useState("active");
+  const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState<AccountForm>(initialForm);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
   const loadAccounts = useCallback(async () => {
     setLoading(true);
@@ -47,18 +79,42 @@ export default function ChartOfAccountsPage() {
       if (type) params.set("type", type);
       if (status) params.set("status", status);
 
-      const response = await fetch(
-        `/api/chart-of-accounts?${params.toString()}`,
-        { cache: "no-store" }
-      );
+      const [listResponse, summaryResponse, parentResponse] =
+        await Promise.all([
+          fetch(`/api/chart-of-accounts?${params.toString()}`, {
+            cache: "no-store",
+          }),
+          fetch("/api/chart-of-accounts", {
+            cache: "no-store",
+          }),
+          fetch("/api/chart-of-accounts?status=active", {
+            cache: "no-store",
+          }),
+        ]);
 
-      const data = await response.json();
+      const listData = await listResponse.json();
+      const summaryData = await summaryResponse.json();
+      const parentData = await parentResponse.json();
 
-      if (!response.ok) {
-        throw new Error(data.error || "Unable to load accounts.");
+      if (!listResponse.ok) {
+        throw new Error(listData.error || "Unable to load accounts.");
       }
 
-      setAccounts(data.accounts ?? []);
+      if (!summaryResponse.ok) {
+        throw new Error(
+          summaryData.error || "Unable to load account summaries."
+        );
+      }
+
+      if (!parentResponse.ok) {
+        throw new Error(
+          parentData.error || "Unable to load parent accounts."
+        );
+      }
+
+      setAccounts(listData.accounts ?? []);
+      setSummaryAccounts(summaryData.accounts ?? []);
+      setParentOptions(parentData.accounts ?? []);
     } catch (err) {
       setError(
         err instanceof Error
@@ -74,16 +130,107 @@ export default function ChartOfAccountsPage() {
     loadAccounts();
   }, [loadAccounts]);
 
-  const activeCount = accounts.filter((a) => a.is_active).length;
-  const inactiveCount = accounts.filter((a) => !a.is_active).length;
-  const postableCount = accounts.filter(
-    (a) => a.is_postable && a.is_active
+  const activeCount = summaryAccounts.filter(
+    (account) => account.is_active
   ).length;
+
+  const inactiveCount = summaryAccounts.filter(
+    (account) => !account.is_active
+  ).length;
+
+  const postableCount = summaryAccounts.filter(
+    (account) => account.is_postable && account.is_active
+  ).length;
+
+  const availableParents = parentOptions.filter(
+    (account) =>
+      account.account_type === form.account_type &&
+      !account.is_postable
+  );
+
+  function updateForm<K extends keyof AccountForm>(
+    field: K,
+    value: AccountForm[K]
+  ) {
+    setForm((current) => ({
+      ...current,
+      [field]: value,
+    }));
+  }
+
+  function changeAccountType(value: string) {
+    setForm((current) => ({
+      ...current,
+      account_type: value,
+      normal_balance:
+        value === "asset" || value === "expense" ? "debit" : "credit",
+      parent_id: "",
+    }));
+  }
+
+  async function createAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setSuccess("");
+
+    if (!form.account_code.trim() || !form.account_name.trim()) {
+      setError("Account code and account name are required.");
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      const response = await fetch("/api/chart-of-accounts", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          account_code: form.account_code.trim(),
+          account_name: form.account_name.trim(),
+          account_name_ku: form.account_name_ku.trim() || null,
+          account_name_ar: form.account_name_ar.trim() || null,
+          account_type: form.account_type,
+          normal_balance: form.normal_balance,
+          parent_id: form.parent_id || null,
+          description: form.description.trim() || null,
+          is_postable: form.is_postable,
+          is_active: form.is_active,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Unable to create account.");
+      }
+
+      setSuccess(
+        `Account ${data.account.account_code} was created successfully.`
+      );
+
+      setForm(initialForm);
+      setShowForm(false);
+
+      await loadAccounts();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "An unexpected error occurred."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
 
   function parentName(parentId: string | null) {
     if (!parentId) return "Top-level account";
 
-    const parent = accounts.find((account) => account.id === parentId);
+    const parent = parentOptions.find(
+      (account) => account.id === parentId
+    );
 
     return parent
       ? `${parent.account_code} — ${parent.account_name}`
@@ -110,7 +257,7 @@ export default function ChartOfAccountsPage() {
           </h1>
 
           <p className="mt-2 text-sm text-blue-100">
-            Manage the institution's approved financial account structure.
+            Manage the institution&apos;s approved financial account structure.
           </p>
         </div>
       </header>
@@ -150,15 +297,258 @@ export default function ChartOfAccountsPage() {
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={loadAccounts}
-              disabled={loading}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"
-            >
-              Refresh
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={loadAccounts}
+                disabled={loading}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"
+              >
+                Refresh
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setError("");
+                  setSuccess("");
+                  setForm(initialForm);
+                  setShowForm((current) => !current);
+                }}
+                className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#193b66]"
+              >
+                {showForm ? "Close Form" : "+ Create Account"}
+              </button>
+            </div>
           </div>
+
+          {showForm && (
+            <form
+              onSubmit={createAccount}
+              className="mt-6 space-y-5 rounded-xl border border-blue-200 bg-blue-50/50 p-5"
+            >
+              <div>
+                <h3 className="text-lg font-bold text-[#10294b]">
+                  Register New Account
+                </h3>
+                <p className="mt-1 text-sm text-slate-600">
+                  Enter the account details from the institution&apos;s approved
+                  Chart of Accounts.
+                </p>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="block">
+                  <span className="mb-2 block text-sm font-semibold">
+                    Account Code *
+                  </span>
+                  <input
+                    required
+                    maxLength={50}
+                    value={form.account_code}
+                    onChange={(e) =>
+                      updateForm("account_code", e.target.value)
+                    }
+                    placeholder="Official account code"
+                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="mb-2 block text-sm font-semibold">
+                    Account Type *
+                  </span>
+                  <select
+                    required
+                    value={form.account_type}
+                    onChange={(e) => changeAccountType(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                  >
+                    {accountTypes.map((item) => (
+                      <option key={item} value={item}>
+                        {item.charAt(0).toUpperCase() + item.slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block md:col-span-2">
+                  <span className="mb-2 block text-sm font-semibold">
+                    English Account Name *
+                  </span>
+                  <input
+                    required
+                    maxLength={200}
+                    value={form.account_name}
+                    onChange={(e) =>
+                      updateForm("account_name", e.target.value)
+                    }
+                    placeholder="Official English account name"
+                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="mb-2 block text-sm font-semibold">
+                    Kurdish Sorani Name
+                  </span>
+                  <input
+                    dir="rtl"
+                    maxLength={200}
+                    value={form.account_name_ku}
+                    onChange={(e) =>
+                      updateForm("account_name_ku", e.target.value)
+                    }
+                    placeholder="ناوی کوردی"
+                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="mb-2 block text-sm font-semibold">
+                    Arabic Account Name
+                  </span>
+                  <input
+                    dir="rtl"
+                    maxLength={200}
+                    value={form.account_name_ar}
+                    onChange={(e) =>
+                      updateForm("account_name_ar", e.target.value)
+                    }
+                    placeholder="اسم الحساب بالعربية"
+                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="mb-2 block text-sm font-semibold">
+                    Normal Balance *
+                  </span>
+                  <select
+                    value={form.normal_balance}
+                    onChange={(e) =>
+                      updateForm("normal_balance", e.target.value)
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                  >
+                    <option value="debit">Debit</option>
+                    <option value="credit">Credit</option>
+                  </select>
+                </label>
+
+                <label className="block">
+                  <span className="mb-2 block text-sm font-semibold">
+                    Parent Account
+                  </span>
+                  <select
+                    value={form.parent_id}
+                    onChange={(e) =>
+                      updateForm("parent_id", e.target.value)
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                  >
+                    <option value="">No parent (top-level)</option>
+                    {availableParents.map((account) => (
+                      <option key={account.id} value={account.id}>
+                        {account.account_code} — {account.account_name}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Only active, non-postable parent accounts of the same type
+                    are listed.
+                  </p>
+                </label>
+
+                <label className="block md:col-span-2">
+                  <span className="mb-2 block text-sm font-semibold">
+                    Description
+                  </span>
+                  <textarea
+                    rows={3}
+                    maxLength={2000}
+                    value={form.description}
+                    onChange={(e) =>
+                      updateForm("description", e.target.value)
+                    }
+                    placeholder="Optional account description"
+                    className="w-full rounded-lg border border-slate-300 bg-white p-3"
+                  />
+                </label>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-4">
+                  <input
+                    type="checkbox"
+                    checked={form.is_postable}
+                    onChange={(e) =>
+                      updateForm("is_postable", e.target.checked)
+                    }
+                    className="h-4 w-4"
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold">
+                      Postable Account
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      Can receive journal entry postings.
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-4">
+                  <input
+                    type="checkbox"
+                    checked={form.is_active}
+                    onChange={(e) =>
+                      updateForm("is_active", e.target.checked)
+                    }
+                    className="h-4 w-4"
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold">
+                      Active Account
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      Available for normal system operations.
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowForm(false)}
+                  disabled={saving}
+                  className="rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-lg bg-[#10294b] px-6 py-3 text-sm font-bold text-white hover:bg-[#193b66] disabled:opacity-50"
+                >
+                  {saving ? "Creating..." : "Create Account"}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {error && (
+            <div className="mt-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+              {error}
+            </div>
+          )}
+
+          {success && (
+            <div className="mt-5 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800">
+              {success}
+            </div>
+          )}
 
           <div className="mt-6 grid gap-4 md:grid-cols-3">
             <input
@@ -186,17 +576,11 @@ export default function ChartOfAccountsPage() {
               onChange={(e) => setStatus(e.target.value)}
               className="w-full rounded-lg border border-slate-300 bg-white p-3"
             >
-              <option value="">All statuses</option>
+              <option value="">All account statuses</option>
               <option value="active">Active</option>
               <option value="inactive">Inactive</option>
             </select>
           </div>
-
-          {error && (
-            <div className="mt-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-              {error}
-            </div>
-          )}
 
           <div className="mt-6 overflow-x-auto">
             <table className="w-full min-w-[850px] text-left text-sm">
@@ -215,7 +599,10 @@ export default function ChartOfAccountsPage() {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
+                    <td
+                      colSpan={7}
+                      className="px-4 py-12 text-center text-slate-500"
+                    >
                       Loading accounts...
                     </td>
                   </tr>
@@ -226,8 +613,8 @@ export default function ChartOfAccountsPage() {
                         No accounts found
                       </p>
                       <p className="mt-2 text-sm text-slate-500">
-                        No accounts match these filters. The approved Chart of
-                        Accounts can be registered when available.
+                        No accounts match these filters. Register accounts
+                        using the institution&apos;s approved account list.
                       </p>
                     </td>
                   </tr>
@@ -246,7 +633,10 @@ export default function ChartOfAccountsPage() {
                           {account.account_name}
                         </div>
                         {account.account_name_ku && (
-                          <div className="mt-1 text-xs text-slate-500" dir="rtl">
+                          <div
+                            className="mt-1 text-xs text-slate-500"
+                            dir="rtl"
+                          >
                             {account.account_name_ku}
                           </div>
                         )}
