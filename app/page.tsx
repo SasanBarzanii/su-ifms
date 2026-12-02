@@ -40,6 +40,395 @@ const translations: Record<string, { title: string; subtitle: string }> = {
   },
 };
 
+type JournalLine = {
+  id: string;
+  line_number: number;
+  description: string | null;
+  debit: number | string;
+  credit: number | string;
+  chart_of_accounts: {
+    account_code: string;
+    account_name: string;
+    account_name_ku: string | null;
+    account_name_ar: string | null;
+  } | null;
+};
+
+type JournalEntry = {
+  id: string;
+  entry_number: string;
+  entry_date: string;
+  description: string;
+  reference_number: string | null;
+  status: string;
+  created_at: string;
+  posted_at: string | null;
+  accounting_period_id: string | null;
+  journal_entry_lines: JournalLine[];
+};
+
+function formatAmount(value: number) {
+  return new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
+function formatDate(value: string) {
+  if (!value) return "—";
+
+  return new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString(
+    "en-GB"
+  );
+}
+
+function statusStyle(status: string) {
+  switch (status) {
+    case "posted":
+      return "bg-green-100 text-green-800";
+    case "submitted":
+      return "bg-blue-100 text-blue-800";
+    case "reversed":
+      return "bg-red-100 text-red-800";
+    default:
+      return "bg-amber-100 text-amber-800";
+  }
+}
+
+function JournalEntriesPanel() {
+  const [entries, setEntries] = useState<JournalEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+
+  async function loadEntries() {
+    try {
+      setError("");
+
+      const response = await fetch("/api/accounting/journal-entries", {
+        cache: "no-store",
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Unable to load journal entries."
+        );
+      }
+
+      setEntries(data.entries ?? []);
+    } catch (err) {
+      console.error("Journal entries loading error:", err);
+
+      setError(
+        err instanceof Error
+          ? err.message
+          : "An unexpected error occurred."
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }
+
+  useEffect(() => {
+    loadEntries();
+  }, []);
+
+  const totalDebit = entries.reduce(
+    (total, entry) =>
+      total +
+      entry.journal_entry_lines.reduce(
+        (sum, line) => sum + Number(line.debit || 0),
+        0
+      ),
+    0
+  );
+
+  const totalCredit = entries.reduce(
+    (total, entry) =>
+      total +
+      entry.journal_entry_lines.reduce(
+        (sum, line) => sum + Number(line.credit || 0),
+        0
+      ),
+    0
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p className="text-sm text-slate-500">Total Journal Entries</p>
+          <p className="mt-3 text-3xl font-bold text-[#10294b]">
+            {loading ? "—" : entries.length}
+          </p>
+          <p className="mt-2 text-xs text-slate-400">
+            Retrieved from the accounting database
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p className="text-sm text-slate-500">Total Debits</p>
+          <p className="mt-3 text-2xl font-bold text-[#10294b]">
+            {loading ? "—" : formatAmount(totalDebit)}
+          </p>
+          <p className="mt-2 text-xs text-slate-400">
+            Across retrieved entries
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p className="text-sm text-slate-500">Total Credits</p>
+          <p className="mt-3 text-2xl font-bold text-[#10294b]">
+            {loading ? "—" : formatAmount(totalCredit)}
+          </p>
+          <p className="mt-2 text-xs text-slate-400">
+            Across retrieved entries
+          </p>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-5">
+          <div>
+            <h3 className="font-bold text-[#10294b]">
+              Journal Entry Register
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">
+              Latest 100 entries from the accounting database
+            </p>
+          </div>
+
+          <button
+            onClick={() => {
+              setRefreshing(true);
+              loadEntries();
+            }}
+            disabled={loading || refreshing}
+            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-[#10294b] hover:bg-slate-50 disabled:opacity-50"
+          >
+            {refreshing ? "Refreshing..." : "↻ Refresh"}
+          </button>
+        </div>
+
+        {loading ? (
+          <div className="p-12 text-center">
+            <p className="font-semibold text-[#10294b]">
+              Loading journal entries...
+            </p>
+            <p className="mt-2 text-sm text-slate-400">
+              Connecting to the accounting database
+            </p>
+          </div>
+        ) : error ? (
+          <div className="p-8 text-center">
+            <p className="font-semibold text-red-700">
+              Unable to load journal entries
+            </p>
+            <p className="mt-2 text-sm text-slate-500">{error}</p>
+            <button
+              onClick={() => {
+                setLoading(true);
+                loadEntries();
+              }}
+              className="mt-4 rounded-lg bg-[#10294b] px-5 py-2 text-sm font-semibold text-white"
+            >
+              Try Again
+            </button>
+          </div>
+        ) : entries.length === 0 ? (
+          <div className="p-12 text-center">
+            <div className="mb-4 text-5xl text-slate-300">≡</div>
+            <h4 className="font-bold text-[#10294b]">
+              No Journal Entries Yet
+            </h4>
+            <p className="mx-auto mt-2 max-w-md text-sm text-slate-500">
+              Your accounting database is connected. Journal entries will
+              appear here once they are created.
+            </p>
+            <p className="mt-4 text-xs text-slate-400">
+              No financial transactions have been recorded in this register.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {entries.map((entry) => {
+              const debit = entry.journal_entry_lines.reduce(
+                (sum, line) => sum + Number(line.debit || 0),
+                0
+              );
+
+              const credit = entry.journal_entry_lines.reduce(
+                (sum, line) => sum + Number(line.credit || 0),
+                0
+              );
+
+              return (
+                <details key={entry.id} className="group">
+                  <summary className="cursor-pointer list-none p-5 hover:bg-slate-50">
+                    <div className="grid gap-3 md:grid-cols-5 md:items-center">
+                      <div>
+                        <p className="text-xs text-slate-400">
+                          Entry Number
+                        </p>
+                        <p className="mt-1 font-bold text-[#10294b]">
+                          {entry.entry_number}
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-xs text-slate-400">Date</p>
+                        <p className="mt-1 text-sm font-medium">
+                          {formatDate(entry.entry_date)}
+                        </p>
+                      </div>
+
+                      <div className="md:col-span-1">
+                        <p className="text-xs text-slate-400">Description</p>
+                        <p className="mt-1 text-sm font-medium">
+                          {entry.description || "—"}
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-xs text-slate-400">Status</p>
+                        <span
+                          className={`mt-1 inline-block rounded-full px-3 py-1 text-xs font-semibold ${statusStyle(entry.status)}`}
+                        >
+                          {entry.status.toUpperCase()}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between md:block">
+                        <div>
+                          <p className="text-xs text-slate-400">
+                            Debit / Credit
+                          </p>
+                          <p className="mt-1 text-sm font-semibold text-[#10294b]">
+                            {formatAmount(debit)} / {formatAmount(credit)}
+                          </p>
+                        </div>
+                        <span className="text-xs text-slate-400 group-open:rotate-180">
+                          ▼
+                        </span>
+                      </div>
+                    </div>
+                  </summary>
+
+                  <div className="border-t border-slate-100 bg-slate-50 p-5">
+                    <div className="mb-4 grid gap-3 text-sm sm:grid-cols-2">
+                      <p>
+                        <span className="text-slate-500">Reference: </span>
+                        <span className="font-medium">
+                          {entry.reference_number || "—"}
+                        </span>
+                      </p>
+
+                      <p>
+                        <span className="text-slate-500">
+                          Journal lines:{" "}
+                        </span>
+                        <span className="font-medium">
+                          {entry.journal_entry_lines.length}
+                        </span>
+                      </p>
+
+                      <p>
+                        <span className="text-slate-500">
+                          Accounting period ID:{" "}
+                        </span>
+                        <span className="break-all font-medium">
+                          {entry.accounting_period_id || "Not assigned"}
+                        </span>
+                      </p>
+
+                      <p>
+                        <span className="text-slate-500">Posted at: </span>
+                        <span className="font-medium">
+                          {entry.posted_at
+                            ? new Date(entry.posted_at).toLocaleString()
+                            : "Not posted"}
+                        </span>
+                      </p>
+                    </div>
+
+                    <h4 className="mb-3 font-bold text-[#10294b]">
+                      Entry Details
+                    </h4>
+
+                    <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                      <table className="w-full min-w-[650px] text-left text-sm">
+                        <thead className="bg-slate-100 text-xs text-slate-500">
+                          <tr>
+                            <th className="p-3">Line</th>
+                            <th className="p-3">Account Code</th>
+                            <th className="p-3">Account Name</th>
+                            <th className="p-3">Description</th>
+                            <th className="p-3 text-right">Debit</th>
+                            <th className="p-3 text-right">Credit</th>
+                          </tr>
+                        </thead>
+
+                        <tbody className="divide-y divide-slate-100">
+                          {entry.journal_entry_lines
+                            .slice()
+                            .sort((a, b) => a.line_number - b.line_number)
+                            .map((line) => (
+                              <tr key={line.id}>
+                                <td className="p-3">{line.line_number}</td>
+                                <td className="p-3 font-medium">
+                                  {line.chart_of_accounts?.account_code || "—"}
+                                </td>
+                                <td className="p-3">
+                                  {line.chart_of_accounts?.account_name || "—"}
+                                </td>
+                                <td className="p-3">
+                                  {line.description || "—"}
+                                </td>
+                                <td className="p-3 text-right tabular-nums">
+                                  {formatAmount(Number(line.debit || 0))}
+                                </td>
+                                <td className="p-3 text-right tabular-nums">
+                                  {formatAmount(Number(line.credit || 0))}
+                                </td>
+                              </tr>
+                            ))}
+                        </tbody>
+
+                        <tfoot className="border-t-2 border-slate-200 bg-slate-50 font-bold">
+                          <tr>
+                            <td colSpan={4} className="p-3 text-right">
+                              Entry Total
+                            </td>
+                            <td className="p-3 text-right">
+                              {formatAmount(debit)}
+                            </td>
+                            <td className="p-3 text-right">
+                              {formatAmount(credit)}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </div>
+                </details>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <p className="text-xs text-slate-400">
+        Read-only register. Creating, submitting, approving, and posting
+        journal entries will be implemented through separate protected
+        workflows.
+      </p>
+    </div>
+  );
+}
+
 export default function Home() {
   const [active, setActive] = useState("Executive Dashboard");
   const [language, setLanguage] = useState("EN");
@@ -253,6 +642,8 @@ export default function Home() {
                   administrator.
                 </p>
               </div>
+            ) : displayedActive === "Journal Entries" ? (
+              <JournalEntriesPanel />
             ) : (
               <>
                 <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
