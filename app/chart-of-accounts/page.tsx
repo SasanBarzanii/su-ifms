@@ -63,6 +63,7 @@ export default function ChartOfAccountsPage() {
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deletingAccountId, setDeletingAccountId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
   const [form, setForm] = useState<AccountForm>(initialForm);
@@ -282,6 +283,54 @@ export default function ChartOfAccountsPage() {
     }
   }
 
+  async function deleteAccount(account: Account) {
+    if (saving || deletingAccountId !== null) return;
+
+    const confirmed = window.confirm(
+      `WARNING: You are about to delete this account:\n\n` +
+      `${account.account_code} — ${account.account_name}\n\n` +
+      `This action cannot be undone.\n\n` +
+      `Are you sure you want to continue?`
+    );
+
+    if (!confirmed) return;
+
+    setError("");
+    setSuccess("");
+    setDeletingAccountId(account.id);
+
+    try {
+      const response = await fetch(
+        `/api/chart-of-accounts/${account.id}`,
+        {
+          method: "DELETE",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Unable to delete this account."
+        );
+      }
+
+      setSuccess(
+        data.message || "Account deleted successfully."
+      );
+
+      await loadAccounts();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "An unexpected error occurred while deleting the account."
+      );
+    } finally {
+      setDeletingAccountId(null);
+    }
+  }
+
   function parentName(parentId: string | null) {
     if (!parentId) return "Top-level account";
 
@@ -350,7 +399,7 @@ export default function ChartOfAccountsPage() {
                 Account Register
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                Search, review, and edit registered accounts.
+                Search, review, edit, and manage registered accounts.
               </p>
             </div>
 
@@ -358,7 +407,7 @@ export default function ChartOfAccountsPage() {
               <button
                 type="button"
                 onClick={loadAccounts}
-                disabled={loading}
+                disabled={loading || deletingAccountId !== null}
                 className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"
               >
                 Refresh
@@ -367,7 +416,8 @@ export default function ChartOfAccountsPage() {
               <button
                 type="button"
                 onClick={showForm ? closeForm : openCreateForm}
-                className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#193b66]"
+                disabled={deletingAccountId !== null}
+                className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#193b66] disabled:opacity-50"
               >
                 {showForm ? "Close Form" : "+ Create Account"}
               </button>
@@ -584,7 +634,7 @@ export default function ChartOfAccountsPage() {
 
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || deletingAccountId !== null}
                   className="rounded-lg bg-[#10294b] px-6 py-3 text-sm font-bold text-white hover:bg-[#193b66] disabled:opacity-50"
                 >
                   {saving
@@ -600,13 +650,19 @@ export default function ChartOfAccountsPage() {
           )}
 
           {error && (
-            <div className="mt-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+            <div
+              role="alert"
+              className="mt-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+            >
               {error}
             </div>
           )}
 
           {success && (
-            <div className="mt-5 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800">
+            <div
+              role="status"
+              className="mt-5 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800"
+            >
               {success}
             </div>
           )}
@@ -644,7 +700,7 @@ export default function ChartOfAccountsPage() {
           </div>
 
           <div className="mt-6 overflow-x-auto">
-            <table className="w-full min-w-[1050px] text-left text-sm">
+            <table className="w-full min-w-[1150px] text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
                   <th className="px-4 py-3">Account Code</th>
@@ -744,10 +800,25 @@ export default function ChartOfAccountsPage() {
                           <button
                             type="button"
                             onClick={() => openEditForm(account)}
-                            disabled={saving}
+                            disabled={
+                              saving || deletingAccountId !== null
+                            }
                             className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50"
                           >
                             Edit
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => deleteAccount(account)}
+                            disabled={
+                              saving || deletingAccountId !== null
+                            }
+                            className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-50"
+                          >
+                            {deletingAccountId === account.id
+                              ? "Deleting..."
+                              : "Delete"}
                           </button>
                         </div>
                       </td>
