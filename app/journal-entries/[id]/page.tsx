@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { formatMonetaryTotal } from "@/src/lib/journal-entry-validation";
 
 type JournalLine = {
   id: string;
@@ -141,14 +142,8 @@ function JournalEntryDetailsContent() {
   const lines = entry.journal_entry_lines
     .slice()
     .sort((a, b) => a.line_number - b.line_number);
-  const totalDebit = lines.reduce(
-    (sum, line) => sum + Number(line.debit || 0),
-    0
-  );
-  const totalCredit = lines.reduce(
-    (sum, line) => sum + Number(line.credit || 0),
-    0
-  );
+  const totalDebit = formatMonetaryTotal(lines.map((line) => line.debit));
+  const totalCredit = formatMonetaryTotal(lines.map((line) => line.credit));
 
   return (
     <main className="min-h-screen bg-slate-100 text-slate-800">
@@ -232,8 +227,12 @@ function JournalEntryDetailsContent() {
             <tfoot className="border-t-2 border-slate-200 bg-slate-50 font-bold">
               <tr>
                 <td colSpan={3} className="p-3 text-right">Entry Total</td>
-                <td className="p-3 text-right">{formatAmount(totalDebit)}</td>
-                <td className="p-3 text-right">{formatAmount(totalCredit)}</td>
+                <td className="p-3 text-right">
+                  {totalDebit ?? "Unable to calculate"}
+                </td>
+                <td className="p-3 text-right">
+                  {totalCredit ?? "Unable to calculate"}
+                </td>
               </tr>
             </tfoot>
           </table>

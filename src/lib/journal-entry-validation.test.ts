@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatMonetaryTotal,
   isIsoDateWithinPeriod,
   validateAccountingPeriod,
   validateJournalAccounts,
@@ -8,6 +9,29 @@ import {
 
 const ACCOUNT_A = "11111111-1111-4111-8111-111111111111";
 const ACCOUNT_B = "22222222-2222-4222-8222-222222222222";
+
+describe("formatMonetaryTotal", () => {
+  it("preserves the exact total for the verified three-line example", () => {
+    expect(
+      formatMonetaryTotal([
+        "9706433954845.56",
+        "9589151670551.32",
+        "7424094318592.92",
+      ])
+    ).toBe("26,719,679,943,989.80");
+  });
+
+  it("preserves cents when numeric inputs carry across whole units", () => {
+    expect(formatMonetaryTotal([0.1, 0.2, "0.70"])).toBe("1.00");
+    expect(formatMonetaryTotal(["999999999999.99", "0.01"])).toBe(
+      "1,000,000,000,000.00"
+    );
+  });
+
+  it("returns an explicit failure for malformed amounts", () => {
+    expect(formatMonetaryTotal(["10.001"])).toBeNull();
+  });
+});
 
 function validBody(overrides: Record<string, unknown> = {}) {
   return {

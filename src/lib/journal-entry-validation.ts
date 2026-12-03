@@ -74,7 +74,7 @@ function addCents(left: string, right: string): string {
   return normalizeCents(result);
 }
 
-function parseAmount(value: unknown): string | null {
+function parseDecimalCents(value: unknown): string | null {
   let text: string;
 
   if (typeof value === "number") {
@@ -95,9 +95,35 @@ function parseAmount(value: unknown): string | null {
     `${normalizeCents(whole)}${fraction.padEnd(2, "0")}`
   );
 
+  return cents;
+}
+
+function parseAmount(value: unknown): string | null {
+  const cents = parseDecimalCents(value);
+
+  if (cents === null) return null;
   if (compareCents(cents, MAX_SAFE_CENTS) > 0) return null;
 
   return cents;
+}
+
+export function formatMonetaryTotal(
+  amounts: Array<number | string>
+): string | null {
+  let totalCents = "0";
+
+  for (const amount of amounts) {
+    const cents = parseDecimalCents(amount);
+
+    if (cents === null) return null;
+    totalCents = addCents(totalCents, cents);
+  }
+
+  const paddedCents = normalizeCents(totalCents).padStart(3, "0");
+  const whole = paddedCents.slice(0, -2);
+  const fraction = paddedCents.slice(-2);
+
+  return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${fraction}`;
 }
 
 function centsToNumber(cents: string): number | null {
