@@ -2,6 +2,12 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/src/lib/supabase-server";
 import { requirePermission } from "@/src/lib/authorization";
+import {
+  UUID_REGEX,
+  validateAccountingPeriod,
+  validateJournalAccounts,
+  validateJournalEntryBody,
+} from "@/src/lib/journal-entry-validation";
 
 export async function GET() {
   try {
@@ -81,7 +87,25 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json();
+    let body: unknown;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid request body." },
+        { status: 400 }
+      );
+    }
+
+    const validation = validateJournalEntryBody(body);
+
+    if (validation.error || !validation.data) {
+      return NextResponse.json(
+        { error: validation.error ?? "Invalid journal entry." },
+        { status: 400 }
+      );
+    }
 
     const {
       entry_date,
@@ -89,59 +113,70 @@ export async function POST(request: Request) {
       reference_number,
       accounting_period_id,
       lines,
-    } = body;
-
-    if (
-      typeof entry_date !== "string" ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(entry_date) ||
-      typeof description !== "string" ||
-      !description.trim() ||
-      !Array.isArray(lines)
-    ) {
-      return NextResponse.json(
-        { error: "Please provide a valid date, description, and journal lines." },
-        { status: 400 }
-      );
-    }
-
-    if (
-      accounting_period_id !== null &&
-      accounting_period_id !== undefined &&
-      typeof accounting_period_id !== "string"
-    ) {
-      return NextResponse.json(
-        { error: "Invalid accounting period." },
-        { status: 400 }
-      );
-    }
-
-    if (
-      reference_number !== null &&
-      reference_number !== undefined &&
-      typeof reference_number !== "string"
-    ) {
-      return NextResponse.json(
-        { error: "Invalid reference number." },
-        { status: 400 }
-      );
-    }
-
-    if (
-      lines.length < 2 ||
-      lines.some(
-        (line: unknown) =>
-          typeof line !== "object" ||
-          line === null ||
-          Array.isArray(line)
-      )
-    ) {
-      return NextResponse.json(
-        { error: "At least two valid journal lines are required." },
-        { status: 400 }
-      );
-    }
+    } = validation.data;
 
     const supabase = await createClient();
+
+    const accountIds = Array.from(
+      new Set(lines.map((line) => line.account_id))
+    );
+
+    const { data: accounts, error: accountsError } = await supabase
+      .from("chart_of_accounts")
+      .select("id, is_active, is_postable")
+      .in("id", accountIds);
+
+    if (accountsError) {
+      console.error("Journal entry account validation error:", accountsError);
+      return NextResponse.json(
+        { error: "Unable to validate journal accounts." },
+        { status: 500 }
+      );
+    }
+
+    const accountError = validateJournalAccounts(accountIds, accounts);
+
+    if (accountError) {
+      return NextResponse.json(
+        { error: accountError },
+        { status: 400 }
+      );
+    }
+
+    if (accounting_period_id) {
+      if (!UUID_REGEX.test(accounting_period_id)) {
+        return NextResponse.json(
+          { error: "Invalid accounting period." },
+          { status: 400 }
+        );
+      }
+
+      const { data: period, error: periodError } = await supabase
+        .from("accounting_periods")
+        .select("id, status, start_date, end_date")
+        .eq("id", accounting_period_id)
+        .maybeSingle();
+
+      if (periodError) {
+        console.error("Journal entry period validation error:", periodError);
+        return NextResponse.json(
+          { error: "Unable to validate the accounting period." },
+          { status: 500 }
+        );
+      }
+
+      const periodValidationError = validateAccountingPeriod(
+        entry_date,
+        period
+      );
+
+      if (periodValidationError) {
+        return NextResponse.json(
+          { error: periodValidationError },
+          { status: 400 }
+        );
+      }
+    }
 
     const { data, error } = await supabase.rpc("create_journal_entry", {
       p_entry_date: entry_date,

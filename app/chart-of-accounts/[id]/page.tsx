@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
@@ -82,6 +82,22 @@ function DetailItem({
 }
 
 export default function AccountDetailsPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="flex min-h-screen items-center justify-center bg-slate-50">
+          <p className="text-sm font-medium text-slate-600">
+            Loading account details...
+          </p>
+        </main>
+      }
+    >
+      <AccountDetailsContent />
+    </Suspense>
+  );
+}
+
+function AccountDetailsContent() {
   const params = useParams<{ id: string }>();
   const id = params.id;
 

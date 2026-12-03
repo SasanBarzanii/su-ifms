@@ -133,7 +133,11 @@ function JournalEntriesPanel() {
   }
 
   useEffect(() => {
-    loadEntries();
+    const timeoutId = window.setTimeout(() => {
+      void loadEntries();
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
   }, []);
 
   const totalDebit = entries.reduce(

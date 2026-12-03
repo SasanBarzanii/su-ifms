@@ -357,8 +357,8 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const { id: _ignored, ...accountFields } =
-      body as Record<string, unknown>;
+    const accountFields = { ...(body as Record<string, unknown>) };
+    delete accountFields.id;
 
     if (Object.keys(accountFields).length === 0) {
       return NextResponse.json(

@@ -50,7 +50,20 @@ export async function getUserAuthorization(): Promise<UserAuthorization | null> 
   const permissions = new Set<string>();
 
   for (const assignment of assignments ?? []) {
-    const role = assignment.roles as any;
+    type RoleRelation = {
+      name: string;
+      role_permissions?: Array<{
+        permissions?: {
+          module: string;
+          action: string;
+        } | null;
+      }>;
+    };
+
+    const roleData = assignment.roles as unknown;
+    const role = (
+      Array.isArray(roleData) ? roleData[0] : roleData
+    ) as RoleRelation | null;
 
     if (!role) continue;
 
