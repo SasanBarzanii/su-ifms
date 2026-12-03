@@ -32,6 +32,39 @@ describe("validateJournalEntryBody", () => {
     expect(result.data?.lines[1].credit).toBe(100.25);
   });
 
+  it("preserves cents at the maximum JSON-safe monetary amount", () => {
+    const maximumAmount = "70368744177663.99";
+    const result = validateJournalEntryBody(
+      validBody({
+        lines: [
+          { account_id: ACCOUNT_A, debit: maximumAmount, credit: 0 },
+          { account_id: ACCOUNT_B, debit: 0, credit: maximumAmount },
+        ],
+      })
+    );
+
+    expect(result.error).toBeUndefined();
+    expect(JSON.stringify(result.data?.lines[0].debit)).toBe(
+      "70368744177663.99"
+    );
+    expect(JSON.stringify(result.data?.lines[1].credit)).toBe(
+      "70368744177663.99"
+    );
+  });
+
+  it("rejects the next cent beyond the JSON-safe monetary limit", () => {
+    const result = validateJournalEntryBody(
+      validBody({
+        lines: [
+          { account_id: ACCOUNT_A, debit: "70368744177664.00", credit: 0 },
+          { account_id: ACCOUNT_B, debit: 0, credit: "70368744177664.00" },
+        ],
+      })
+    );
+
+    expect(result.error).toContain("amounts must be valid numbers");
+  });
+
   it("requires at least two lines", () => {
     const result = validateJournalEntryBody(
       validBody({ lines: [validBody().lines[0]] })

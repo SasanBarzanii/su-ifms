@@ -128,6 +128,64 @@ describe("Chart of Accounts parent lifecycle API", () => {
 });
 
 describe("journal-entry creation API errors", () => {
+  it("passes cent-preserving maximum amounts to the existing RPC payload", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: "journal-entry-id",
+      error: null,
+    });
+    const accountQuery = {
+      select: vi.fn(),
+      in: vi.fn(),
+    };
+    accountQuery.select.mockReturnValue(accountQuery);
+    accountQuery.in.mockResolvedValue({
+      data: [
+        { id: ACCOUNT_A, is_active: true, is_postable: true },
+        { id: ACCOUNT_B, is_active: true, is_postable: true },
+      ],
+      error: null,
+    });
+
+    createClientMock.mockResolvedValue({
+      from: vi.fn().mockReturnValue(accountQuery),
+      rpc,
+    });
+
+    const request = new Request(
+      "http://localhost/api/accounting/journal-entries",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          entry_date: "2026-03-15",
+          description: "Maximum amount entry",
+          accounting_period_id: null,
+          reference_number: null,
+          lines: [
+            {
+              account_id: ACCOUNT_A,
+              debit: 70368744177663.99,
+              credit: 0,
+            },
+            {
+              account_id: ACCOUNT_B,
+              debit: 0,
+              credit: 70368744177663.99,
+            },
+          ],
+        }),
+      }
+    );
+
+    const response = await createJournalEntry(request);
+
+    expect(response.status).toBe(201);
+    const rpcLines = rpc.mock.calls[0][1].p_lines;
+    const serializedRpcLines = JSON.stringify(rpcLines);
+    expect(serializedRpcLines).toContain('"debit":70368744177663.99');
+    expect(serializedRpcLines).toContain('"credit":70368744177663.99');
+  });
+
   it("does not return raw RPC error details to the client", async () => {
     const rpc = vi.fn().mockResolvedValue({
       data: null,

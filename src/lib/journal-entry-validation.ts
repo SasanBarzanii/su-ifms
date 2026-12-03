@@ -33,7 +33,8 @@ function isIsoDate(value: string): boolean {
   );
 }
 
-const MAX_SAFE_CENTS = "9007199254740991";
+// Keep dollar values below 2^46 so every cent survives JSON number serialization.
+const MAX_SAFE_CENTS = "7036874417766399";
 
 function normalizeCents(value: string): string {
   const normalized = value.replace(/^0+(?=\d)/, "");
@@ -99,8 +100,11 @@ function parseAmount(value: unknown): string | null {
   return cents;
 }
 
-function centsToNumber(cents: string): number {
-  return Number(cents) / 100;
+function centsToNumber(cents: string): number | null {
+  const amount = Number(cents) / 100;
+  const serializedAmount = JSON.stringify(amount);
+
+  return parseAmount(serializedAmount) === cents ? amount : null;
 }
 
 export function validateJournalEntryBody(body: unknown): ValidationResult {
@@ -192,6 +196,16 @@ export function validateJournalEntryBody(body: unknown): ValidationResult {
       };
     }
 
+    const debitAmount = centsToNumber(debit);
+    const creditAmount = centsToNumber(credit);
+
+    if (debitAmount === null || creditAmount === null) {
+      return {
+        error:
+          `Journal line ${index + 1} amounts cannot be represented without losing precision.`,
+      };
+    }
+
     totalDebit = addCents(totalDebit, debit);
     totalCredit = addCents(totalCredit, credit);
     validatedLines.push({
@@ -200,8 +214,8 @@ export function validateJournalEntryBody(body: unknown): ValidationResult {
         typeof lineDescription === "string"
           ? lineDescription.trim() || null
           : null,
-      debit: centsToNumber(debit),
-      credit: centsToNumber(credit),
+      debit: debitAmount,
+      credit: creditAmount,
     });
   }
 
