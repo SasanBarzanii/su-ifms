@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  validateAccountChildTransitions,
   validateAccountNormalBalance,
   validateAccountParent,
   type LifecycleAccount,
@@ -8,6 +9,66 @@ import {
 const PARENT = "11111111-1111-4111-8111-111111111111";
 const CHILD = "22222222-2222-4222-8222-222222222222";
 const GRANDCHILD = "33333333-3333-4333-8333-333333333333";
+
+describe("validateAccountChildTransitions", () => {
+  const activeParent = account({ id: PARENT });
+
+  it("prevents deactivating an account with children", () => {
+    expect(
+      validateAccountChildTransitions(
+        activeParent,
+        { ...activeParent, is_active: false },
+        [{ id: CHILD, account_type: "asset" }]
+      )
+    ).toBe(
+      "An account with child accounts cannot be deactivated."
+    );
+  });
+
+  it("prevents making a parent postable while it has children", () => {
+    expect(
+      validateAccountChildTransitions(
+        activeParent,
+        { ...activeParent, is_postable: true },
+        [{ id: CHILD, account_type: "asset" }]
+      )
+    ).toBe("An account with child accounts cannot be made postable.");
+  });
+
+  it("prevents changing a parent type that would mismatch its children", () => {
+    expect(
+      validateAccountChildTransitions(
+        activeParent,
+        { ...activeParent, account_type: "liability" },
+        [{ id: CHILD, account_type: "asset" }]
+      )
+    ).toBe(
+      "The account type cannot be changed while child accounts use a different type."
+    );
+  });
+
+  it("allows transitions that preserve existing child relationships", () => {
+    expect(
+      validateAccountChildTransitions(
+        activeParent,
+        { ...activeParent, is_active: false },
+        []
+      )
+    ).toBeNull();
+    expect(
+      validateAccountChildTransitions(
+        activeParent,
+        { ...activeParent, account_type: "liability" },
+        [{ id: CHILD, account_type: "liability" }]
+      )
+    ).toBeNull();
+    expect(
+      validateAccountChildTransitions(activeParent, activeParent, [
+        { id: CHILD, account_type: "asset" },
+      ])
+    ).toBeNull();
+  });
+});
 
 function account(overrides: Partial<LifecycleAccount>): LifecycleAccount {
   return {

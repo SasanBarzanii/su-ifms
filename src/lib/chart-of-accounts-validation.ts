@@ -7,6 +7,37 @@ export type LifecycleAccount = {
   is_active: boolean;
 };
 
+export function validateAccountChildTransitions(
+  currentAccount: LifecycleAccount,
+  nextAccount: LifecycleAccount,
+  children: Array<Pick<LifecycleAccount, "id" | "account_type">>
+): string | null {
+  if (
+    currentAccount.is_active &&
+    !nextAccount.is_active &&
+    children.length > 0
+  ) {
+    return "An account with child accounts cannot be deactivated.";
+  }
+
+  if (
+    !currentAccount.is_postable &&
+    nextAccount.is_postable &&
+    children.length > 0
+  ) {
+    return "An account with child accounts cannot be made postable.";
+  }
+
+  if (
+    currentAccount.account_type !== nextAccount.account_type &&
+    children.some((child) => child.account_type !== nextAccount.account_type)
+  ) {
+    return "The account type cannot be changed while child accounts use a different type.";
+  }
+
+  return null;
+}
+
 export function validateAccountNormalBalance(
   accountType: string,
   normalBalance: string

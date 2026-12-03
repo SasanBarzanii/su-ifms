@@ -190,7 +190,10 @@ export async function POST(request: Request) {
       console.error("Journal creation database error:", error);
 
       return NextResponse.json(
-        { error: error.message || "Unable to create journal entry." },
+        {
+          error:
+            "Unable to create journal entry. Check the entry details and accounting period.",
+        },
         { status: 400 }
       );
     }

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/src/lib/supabase-server";
 import { requirePermission } from "@/src/lib/authorization";
 import {
+  validateAccountChildTransitions,
   validateAccountNormalBalance,
   validateAccountParent,
   type LifecycleAccount,
@@ -518,6 +519,46 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json(
         { error: lifecycleError },
         { status: 400 }
+      );
+    }
+
+    const parentLifecycleChanged =
+      (existingAccount.is_active && !mergedAccount.is_active) ||
+      (!existingAccount.is_postable && mergedAccount.is_postable) ||
+      existingAccount.account_type !== mergedAccount.account_type;
+
+    let children: Array<{ id: string; account_type: string }> = [];
+
+    if (parentLifecycleChanged) {
+      const { data: childAccounts, error: childError } = await supabase
+        .from("chart_of_accounts")
+        .select("id, account_type")
+        .eq("parent_id", id);
+
+      if (childError) {
+        console.error(
+          "Child account check before lifecycle update failed:",
+          childError
+        );
+        return NextResponse.json(
+          { error: "Unable to check child accounts before updating." },
+          { status: 500 }
+        );
+      }
+
+      children = childAccounts ?? [];
+    }
+
+    const childTransitionError = validateAccountChildTransitions(
+      existingAccount,
+      mergedAccount,
+      children
+    );
+
+    if (childTransitionError) {
+      return NextResponse.json(
+        { error: childTransitionError },
+        { status: 409 }
       );
     }
 
