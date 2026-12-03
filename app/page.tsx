@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import LogoutButton from "@/components/logout-button";
 import UserProfile from "@/components/user-profile";
 import { canAccessModule } from "@/src/lib/module-permissions";
@@ -415,6 +416,15 @@ function JournalEntriesPanel() {
                           </tr>
                         </tfoot>
                       </table>
+                    </div>
+
+                    <div className="mt-4 flex justify-end">
+                      <Link
+                        href={`/journal-entries/${entry.id}`}
+                        className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-[#10294b] hover:bg-slate-50"
+                      >
+                        View full details
+                      </Link>
                     </div>
                   </div>
                 </details>

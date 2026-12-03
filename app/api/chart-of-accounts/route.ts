@@ -2,6 +2,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/src/lib/supabase-server";
 import { requirePermission } from "@/src/lib/authorization";
+import {
+  validateAccountNormalBalance,
+  validateAccountParent,
+  type LifecycleAccount,
+} from "@/src/lib/chart-of-accounts-validation";
 
 const ACCOUNT_TYPES = [
   "asset",
@@ -288,6 +293,53 @@ export async function POST(request: NextRequest) {
     }
 
     const supabase = await createClient();
+    const accountType = validation.data.account_type as string;
+    const normalBalance = validation.data.normal_balance as string;
+    const normalBalanceError = validateAccountNormalBalance(
+      accountType,
+      normalBalance
+    );
+
+    if (normalBalanceError) {
+      return NextResponse.json(
+        { error: normalBalanceError },
+        { status: 400 }
+      );
+    }
+
+    const parentId =
+      typeof validation.data.parent_id === "string"
+        ? validation.data.parent_id
+        : null;
+    if (parentId) {
+      const { data: accounts, error: accountsError } = await supabase
+        .from("chart_of_accounts")
+        .select(
+          "id, account_type, normal_balance, parent_id, is_postable, is_active"
+        );
+
+      if (accountsError) {
+        console.error("Account lifecycle lookup failed:", accountsError);
+        return NextResponse.json(
+          { error: "Unable to validate the account hierarchy." },
+          { status: 500 }
+        );
+      }
+
+      const lifecycleError = validateAccountParent(
+        null,
+        accountType,
+        parentId,
+        (accounts ?? []) as LifecycleAccount[]
+      );
+
+      if (lifecycleError) {
+        return NextResponse.json(
+          { error: lifecycleError },
+          { status: 400 }
+        );
+      }
+    }
 
     const { data, error } = await supabase
       .from("chart_of_accounts")
@@ -377,6 +429,97 @@ export async function PATCH(request: NextRequest) {
     }
 
     const supabase = await createClient();
+    const { data: existingAccount, error: existingError } = await supabase
+      .from("chart_of_accounts")
+      .select(
+        "id, account_type, normal_balance, parent_id, is_postable, is_active"
+      )
+      .eq("id", id)
+      .maybeSingle();
+
+    if (existingError) {
+      console.error("Existing account lookup failed:", existingError);
+      return NextResponse.json(
+        { error: "Unable to validate the account before updating." },
+        { status: 500 }
+      );
+    }
+
+    if (!existingAccount) {
+      return NextResponse.json(
+        { error: "Account not found." },
+        { status: 404 }
+      );
+    }
+
+    const mergedAccount: LifecycleAccount = {
+      id,
+      account_type:
+        typeof validation.data.account_type === "string"
+          ? validation.data.account_type
+          : existingAccount.account_type,
+      normal_balance:
+        typeof validation.data.normal_balance === "string"
+          ? validation.data.normal_balance
+          : existingAccount.normal_balance,
+      parent_id:
+        "parent_id" in validation.data
+          ? (validation.data.parent_id as string | null)
+          : existingAccount.parent_id,
+      is_postable:
+        typeof validation.data.is_postable === "boolean"
+          ? validation.data.is_postable
+          : existingAccount.is_postable,
+      is_active:
+        typeof validation.data.is_active === "boolean"
+          ? validation.data.is_active
+          : existingAccount.is_active,
+    };
+
+    if (
+      "account_type" in validation.data ||
+      "normal_balance" in validation.data
+    ) {
+      const normalBalanceError = validateAccountNormalBalance(
+        mergedAccount.account_type,
+        mergedAccount.normal_balance
+      );
+
+      if (normalBalanceError) {
+        return NextResponse.json(
+          { error: normalBalanceError },
+          { status: 400 }
+        );
+      }
+    }
+
+    const { data: accounts, error: accountsError } = await supabase
+      .from("chart_of_accounts")
+      .select(
+        "id, account_type, normal_balance, parent_id, is_postable, is_active"
+      );
+
+    if (accountsError) {
+      console.error("Account lifecycle lookup failed:", accountsError);
+      return NextResponse.json(
+        { error: "Unable to validate the account hierarchy." },
+        { status: 500 }
+      );
+    }
+
+    const lifecycleError = validateAccountParent(
+      id,
+      mergedAccount.account_type,
+      mergedAccount.parent_id,
+      (accounts ?? []) as LifecycleAccount[]
+    );
+
+    if (lifecycleError) {
+      return NextResponse.json(
+        { error: lifecycleError },
+        { status: 400 }
+      );
+    }
 
     const { data, error } = await supabase
       .from("chart_of_accounts")
