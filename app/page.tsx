@@ -96,7 +96,7 @@ function statusStyle(status: string) {
   }
 }
 
-function JournalEntriesPanel() {
+function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
   const [entries, setEntries] = useState<JournalEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -206,16 +206,27 @@ function JournalEntriesPanel() {
             </p>
           </div>
 
-          <button
-            onClick={() => {
-              setRefreshing(true);
-              loadEntries();
-            }}
-            disabled={loading || refreshing}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-[#10294b] hover:bg-slate-50 disabled:opacity-50"
-          >
-            {refreshing ? "Refreshing..." : "↻ Refresh"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {canCreate && (
+              <Link
+                href="/journal-entries/new"
+                className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#193b66]"
+              >
+                + Create Journal Entry
+              </Link>
+            )}
+
+            <button
+              onClick={() => {
+                setRefreshing(true);
+                loadEntries();
+              }}
+              disabled={loading || refreshing}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-[#10294b] hover:bg-slate-50 disabled:opacity-50"
+            >
+              {refreshing ? "Refreshing..." : "↻ Refresh"}
+            </button>
+          </div>
         </div>
 
         {loading ? (
@@ -657,7 +668,9 @@ export default function Home() {
                 </p>
               </div>
             ) : displayedActive === "Journal Entries" ? (
-              <JournalEntriesPanel />
+              <JournalEntriesPanel
+                canCreate={permissions?.includes("accounting.create") ?? false}
+              />
             ) : (
               <>
                 <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
