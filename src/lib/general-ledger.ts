@@ -1,7 +1,17 @@
 import {
   formatMonetaryAmount,
   formatMonetaryTotal,
+  isIsoDate,
 } from "@/src/lib/journal-entry-validation";
+
+export type LedgerDateRange = {
+  startDate: string | null;
+  endDate: string | null;
+};
+
+type LedgerDateRangeValidation =
+  | { data: LedgerDateRange; error?: undefined }
+  | { data?: undefined; error: string };
 
 export type LedgerAccount = {
   id: string;
@@ -66,6 +76,25 @@ export type LedgerTieOut = {
   message: string;
 };
 
+export function validateGeneralLedgerDateRange(
+  startDate: string | null,
+  endDate: string | null
+): LedgerDateRangeValidation {
+  if (startDate !== null && !isIsoDate(startDate)) {
+    return { error: "Invalid start date. Use a valid YYYY-MM-DD date." };
+  }
+
+  if (endDate !== null && !isIsoDate(endDate)) {
+    return { error: "Invalid end date. Use a valid YYYY-MM-DD date." };
+  }
+
+  if (startDate !== null && endDate !== null && startDate > endDate) {
+    return { error: "Start date must be on or before end date." };
+  }
+
+  return { data: { startDate, endDate } };
+}
+
 type AccountActivity = {
   account: LedgerAccount;
   transactions: LedgerTransaction[];
@@ -92,26 +121,32 @@ function totalFor(
 
 export function getLedgerTieOut(
   debitTotal: string,
-  creditTotal: string
+  creditTotal: string,
+  scopeLabel = "Posted"
 ): LedgerTieOut {
   const balanced = debitTotal === creditTotal;
 
   return {
     balanced,
     message: balanced
-      ? "Posted debit and credit totals agree."
-      : "Posted debit and credit totals do not agree.",
+      ? `${scopeLabel} debit and credit totals agree.`
+      : `${scopeLabel} debit and credit totals do not agree.`,
   };
 }
 
 export function buildGeneralLedger(
-  entries: LedgerJournalEntry[]
+  entries: LedgerJournalEntry[],
+  dateRange: LedgerDateRange = { startDate: null, endDate: null }
 ): GeneralLedgerResponse {
   const activityByAccount = new Map<string, AccountActivity>();
   const allTransactions: LedgerTransaction[] = [];
 
   for (const entry of entries) {
     if (entry.status !== "posted") continue;
+    if (dateRange.startDate && entry.entry_date < dateRange.startDate) {
+      continue;
+    }
+    if (dateRange.endDate && entry.entry_date > dateRange.endDate) continue;
 
     for (const line of entry.journal_entry_lines ?? []) {
       const account = Array.isArray(line.chart_of_accounts)

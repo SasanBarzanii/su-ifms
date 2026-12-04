@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import LogoutButton from "@/components/logout-button";
 import UserProfile from "@/components/user-profile";
@@ -11,6 +11,7 @@ import { getLedgerTieOut } from "@/src/lib/general-ledger";
 import type {
   GeneralLedgerAccount,
   GeneralLedgerResponse,
+  LedgerDateRange,
 } from "@/src/lib/general-ledger";
 
 const modules = [
@@ -463,15 +464,30 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
 function GeneralLedgerPanel() {
   const [ledger, setLedger] = useState<GeneralLedgerResponse | null>(null);
   const [selectedAccountId, setSelectedAccountId] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [appliedRange, setAppliedRange] = useState<LedgerDateRange>({
+    startDate: null,
+    endDate: null,
+  });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  async function loadLedger() {
+  const loadLedger = useCallback(async (range: LedgerDateRange) => {
     try {
       setError("");
 
-      const response = await fetch("/api/accounting/general-ledger", {
+      const params = new URLSearchParams();
+
+      if (range.startDate) params.set("start_date", range.startDate);
+      if (range.endDate) params.set("end_date", range.endDate);
+
+      const query = params.toString();
+      const url = query
+        ? `/api/accounting/general-ledger?${query}`
+        : "/api/accounting/general-ledger";
+      const response = await fetch(url, {
         cache: "no-store",
       });
       const data = await response.json();
@@ -492,23 +508,90 @@ function GeneralLedgerPanel() {
       setLoading(false);
       setRefreshing(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
-      void loadLedger();
+      void loadLedger({ startDate: null, endDate: null });
     }, 0);
 
     return () => window.clearTimeout(timeoutId);
-  }, []);
+  }, [loadLedger]);
 
   const selectedAccount =
     ledger?.accounts.find((account) => account.id === selectedAccountId) ??
     ledger?.accounts[0] ??
     null;
+  const hasAppliedRange = Boolean(
+    appliedRange.startDate || appliedRange.endDate
+  );
+  const appliedRangeLabel =
+    appliedRange.startDate && appliedRange.endDate
+      ? `Showing posted activity from ${appliedRange.startDate} through ${appliedRange.endDate}`
+      : appliedRange.startDate
+        ? `Showing posted activity from ${appliedRange.startDate} onward`
+        : appliedRange.endDate
+          ? `Showing posted activity through ${appliedRange.endDate}`
+          : "Showing posted activity for all dates";
 
   return (
     <div className="space-y-6">
+      <form
+        className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const range = {
+            startDate: startDate || null,
+            endDate: endDate || null,
+          };
+          setAppliedRange(range);
+          setLoading(true);
+          void loadLedger(range);
+        }}
+      >
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto_auto] lg:items-end">
+          <label className="block text-sm font-medium text-slate-600">
+            Start date
+            <input
+              type="date"
+              value={startDate}
+              onChange={(event) => setStartDate(event.target.value)}
+              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-[#10294b]"
+            />
+          </label>
+          <label className="block text-sm font-medium text-slate-600">
+            End date
+            <input
+              type="date"
+              value={endDate}
+              onChange={(event) => setEndDate(event.target.value)}
+              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-[#10294b]"
+            />
+          </label>
+          <button
+            type="submit"
+            className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#193b66]"
+          >
+            Apply dates
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const range = { startDate: null, endDate: null };
+              setStartDate("");
+              setEndDate("");
+              setAppliedRange(range);
+              setLoading(true);
+              void loadLedger(range);
+            }}
+            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-[#10294b] hover:bg-slate-50"
+          >
+            Clear dates
+          </button>
+        </div>
+        <p className="mt-3 text-xs text-slate-500">{appliedRangeLabel}</p>
+      </form>
+
       {loading ? (
         <div className="rounded-xl border border-slate-200 bg-white p-12 text-center shadow-sm">
           <p className="font-semibold text-[#10294b]">
@@ -524,7 +607,7 @@ function GeneralLedgerPanel() {
           <button
             onClick={() => {
               setLoading(true);
-              void loadLedger();
+              void loadLedger(appliedRange);
             }}
             className="mt-4 rounded-lg bg-[#10294b] px-5 py-2 text-sm font-semibold text-white"
           >
@@ -533,17 +616,26 @@ function GeneralLedgerPanel() {
         </div>
       ) : ledger && ledger.accounts.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-12 text-center shadow-sm">
-          <h3 className="font-bold text-[#10294b]">No Posted Ledger Activity</h3>
+          <h3 className="font-bold text-[#10294b]">
+            {hasAppliedRange
+              ? "No Posted Activity in Selected Date Range"
+              : "No Posted Ledger Activity"}
+          </h3>
           <p className="mt-2 text-sm text-slate-500">
-            No posted journal lines are available. Draft, submitted, and
-            reversed journals are excluded.
+            {hasAppliedRange
+              ? "No posted journal lines match the selected date range. Draft, submitted, and reversed journals remain excluded."
+              : "No posted journal lines are available. Draft, submitted, and reversed journals are excluded."}
           </p>
           <p className="mt-2 text-sm text-slate-500">
-            Opening balances are unavailable; no historical balance is inferred.
+            {hasAppliedRange
+              ? "No opening balance is inferred for the selected date range."
+              : "Opening balances are unavailable; no historical balance is inferred."}
           </p>
           <p className="mt-4 text-sm font-semibold text-[#10294b]">
-            Posted debit / credit totals: {ledger.debit_total} /{" "}
-            {ledger.credit_total}
+            {hasAppliedRange
+              ? "Selected-range posted debit / credit totals:"
+              : "Posted debit / credit totals:"}{" "}
+            {ledger.debit_total} / {ledger.credit_total}
           </p>
         </div>
       ) : ledger && selectedAccount ? (
@@ -551,13 +643,14 @@ function GeneralLedgerPanel() {
           <LedgerTotalsSummary
             debitTotal={ledger.debit_total}
             creditTotal={ledger.credit_total}
+            dateFiltered={hasAppliedRange}
           />
           <LedgerAccountActivity
             account={selectedAccount}
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              void loadLedger();
+              void loadLedger(appliedRange);
             }}
             onSelectAccount={setSelectedAccountId}
             accounts={ledger.accounts}
@@ -572,15 +665,25 @@ function GeneralLedgerPanel() {
 function LedgerTotalsSummary({
   debitTotal,
   creditTotal,
+  dateFiltered,
 }: {
   debitTotal: string;
   creditTotal: string;
+  dateFiltered: boolean;
 }) {
-  const tieOut = getLedgerTieOut(debitTotal, creditTotal);
+  const tieOut = getLedgerTieOut(
+    debitTotal,
+    creditTotal,
+    dateFiltered ? "Selected-range posted" : "Posted"
+  );
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h3 className="font-bold text-[#10294b]">Global Posted Totals</h3>
+      <h3 className="font-bold text-[#10294b]">
+        {dateFiltered
+          ? "Posted Totals for Selected Dates"
+          : "Global Posted Totals"}
+      </h3>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <div>
           <p className="text-sm text-slate-500">Posted debits</p>

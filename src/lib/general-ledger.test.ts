@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildGeneralLedger,
   getLedgerTieOut,
+  validateGeneralLedgerDateRange,
   type LedgerJournalEntry,
 } from "./general-ledger";
 
@@ -27,12 +28,13 @@ function entry(
   status: string,
   id: string,
   debit: string,
-  credit: string
+  credit: string,
+  entryDate = "2026-03-15"
 ): LedgerJournalEntry {
   return {
     id,
     entry_number: `JE-${id}`,
-    entry_date: "2026-03-15",
+    entry_date: entryDate,
     description: "Test journal",
     reference_number: "REF-1",
     status,
@@ -58,6 +60,16 @@ function entry(
 }
 
 describe("buildGeneralLedger", () => {
+  const dateEntries = () => [
+    entry("posted", "before-range", "1.00", "1.00", "2026-03-09"),
+    entry("posted", "start-boundary", "0.10", "0.10", "2026-03-10"),
+    entry("draft", "draft-in-range", "9.00", "9.00", "2026-03-15"),
+    entry("submitted", "submitted-in-range", "8.00", "8.00", "2026-03-16"),
+    entry("reversed", "reversed-in-range", "7.00", "7.00", "2026-03-17"),
+    entry("posted", "end-boundary", "0.20", "0.20", "2026-03-20"),
+    entry("posted", "after-range", "2.00", "2.00", "2026-03-21"),
+  ];
+
   it("includes posted activity only and aggregates each account using exact cents", () => {
     const ledger = buildGeneralLedger([
       entry("draft", "draft", "100.00", "100.00"),
@@ -85,6 +97,87 @@ describe("buildGeneralLedger", () => {
       debit_total: "0.00",
       credit_total: "0.30",
     });
+  });
+
+  it("preserves unfiltered behavior when no date range is supplied", () => {
+    const ledger = buildGeneralLedger(dateEntries());
+
+    expect(ledger.debit_total).toBe("3.30");
+    expect(ledger.credit_total).toBe("3.30");
+    expect(ledger.transaction_count).toBe(8);
+  });
+
+  it("filters from a start date inclusively when only the start is supplied", () => {
+    const ledger = buildGeneralLedger(dateEntries(), {
+      startDate: "2026-03-10",
+      endDate: null,
+    });
+
+    expect(ledger.debit_total).toBe("2.30");
+    expect(ledger.transaction_count).toBe(6);
+    expect(
+      ledger.accounts.flatMap((account) =>
+        account.transactions.map((transaction) => transaction.journal_entry_id)
+      )
+    ).not.toContain("before-range");
+  });
+
+  it("filters through an end date inclusively when only the end is supplied", () => {
+    const ledger = buildGeneralLedger(dateEntries(), {
+      startDate: null,
+      endDate: "2026-03-10",
+    });
+
+    expect(ledger.debit_total).toBe("1.10");
+    expect(ledger.transaction_count).toBe(4);
+    expect(
+      ledger.accounts.flatMap((account) =>
+        account.transactions.map((transaction) => transaction.journal_entry_id)
+      )
+    ).not.toContain("after-range");
+  });
+
+  it("includes both date boundaries and calculates selected-range totals", () => {
+    const ledger = buildGeneralLedger(dateEntries(), {
+      startDate: "2026-03-10",
+      endDate: "2026-03-20",
+    });
+
+    expect(ledger.debit_total).toBe("0.30");
+    expect(ledger.credit_total).toBe("0.30");
+    expect(ledger.transaction_count).toBe(4);
+    expect(
+      getLedgerTieOut(
+        ledger.debit_total,
+        ledger.credit_total,
+        "Selected-range posted"
+      )
+    ).toEqual({
+      balanced: true,
+      message: "Selected-range posted debit and credit totals agree.",
+    });
+
+    const journalIds = ledger.accounts.flatMap((account) =>
+      account.transactions.map((transaction) => transaction.journal_entry_id)
+    );
+    expect(journalIds).toContain("start-boundary");
+    expect(journalIds).toContain("end-boundary");
+    expect(journalIds).not.toContain("draft-in-range");
+    expect(journalIds).not.toContain("submitted-in-range");
+    expect(journalIds).not.toContain("reversed-in-range");
+  });
+
+  it("returns empty scoped totals without an opening balance when the range has no activity", () => {
+    const ledger = buildGeneralLedger(dateEntries(), {
+      startDate: "2026-04-01",
+      endDate: "2026-04-30",
+    });
+
+    expect(ledger.accounts).toEqual([]);
+    expect(ledger.debit_total).toBe("0.00");
+    expect(ledger.credit_total).toBe("0.00");
+    expect(ledger.opening_balance).toBeNull();
+    expect(ledger.opening_balance_available).toBe(false);
   });
 
   describe("getLedgerTieOut", () => {
@@ -149,6 +242,38 @@ describe("buildGeneralLedger", () => {
       credit_total: "0.00",
       transaction_count: 0,
       accounts: [],
+    });
+  });
+
+  describe("validateGeneralLedgerDateRange", () => {
+    it("accepts unfiltered, start-only, end-only, and ordered ranges", () => {
+      expect(validateGeneralLedgerDateRange(null, null)).toEqual({
+        data: { startDate: null, endDate: null },
+      });
+      expect(
+        validateGeneralLedgerDateRange("2026-03-01", null).data?.startDate
+      ).toBe("2026-03-01");
+      expect(
+        validateGeneralLedgerDateRange(null, "2026-03-31").data?.endDate
+      ).toBe("2026-03-31");
+      expect(
+        validateGeneralLedgerDateRange("2026-03-01", "2026-03-31").error
+      ).toBeUndefined();
+    });
+
+    it("rejects malformed and impossible calendar dates", () => {
+      expect(validateGeneralLedgerDateRange("2026-3-01", null).error).toBe(
+        "Invalid start date. Use a valid YYYY-MM-DD date."
+      );
+      expect(validateGeneralLedgerDateRange(null, "2026-02-30").error).toBe(
+        "Invalid end date. Use a valid YYYY-MM-DD date."
+      );
+    });
+
+    it("rejects a start date after the end date", () => {
+      expect(
+        validateGeneralLedgerDateRange("2026-04-01", "2026-03-31").error
+      ).toBe("Start date must be on or before end date.");
     });
   });
 });

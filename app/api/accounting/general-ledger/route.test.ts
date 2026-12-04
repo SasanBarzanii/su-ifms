@@ -24,7 +24,9 @@ describe("General Ledger API", () => {
   it("denies users without accounting.view before querying data", async () => {
     requirePermissionMock.mockResolvedValue(false);
 
-    const response = await GET();
+    const response = await GET(
+      new Request("http://localhost/api/accounting/general-ledger")
+    );
 
     expect(response.status).toBe(403);
     expect(createClientMock).not.toHaveBeenCalled();
@@ -34,11 +36,15 @@ describe("General Ledger API", () => {
     const query = {
       select: vi.fn(),
       eq: vi.fn(),
+      gte: vi.fn(),
+      lte: vi.fn(),
       order: vi.fn(),
       range: vi.fn(),
     };
     query.select.mockReturnValue(query);
     query.eq.mockReturnValue(query);
+    query.gte.mockReturnValue(query);
+    query.lte.mockReturnValue(query);
     query.order.mockReturnValue(query);
     query.range.mockResolvedValue({
       data: [
@@ -84,10 +90,14 @@ describe("General Ledger API", () => {
       from: vi.fn().mockReturnValue(query),
     });
 
-    const response = await GET();
+    const response = await GET(
+      new Request("http://localhost/api/accounting/general-ledger")
+    );
     const payload = await response.json();
 
     expect(query.eq).toHaveBeenCalledWith("status", "posted");
+    expect(query.gte).not.toHaveBeenCalled();
+    expect(query.lte).not.toHaveBeenCalled();
     expect(response.status).toBe(200);
     expect(payload.ledger.accounts[0].transactions).toEqual([
       {
@@ -106,15 +116,102 @@ describe("General Ledger API", () => {
     expect(JSON.stringify(payload)).not.toContain("draft-entry");
   });
 
+  it.each([
+    [
+      "start_date=2026-02-30",
+      "Invalid start date. Use a valid YYYY-MM-DD date.",
+    ],
+    ["end_date=2026-3-01", "Invalid end date. Use a valid YYYY-MM-DD date."],
+    [
+      "start_date=2026-04-01&end_date=2026-03-31",
+      "Start date must be on or before end date.",
+    ],
+  ])("rejects invalid date query parameters", async (queryString, error) => {
+    const response = await GET(
+      new Request(
+        `http://localhost/api/accounting/general-ledger?${queryString}`
+      )
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error });
+    expect(createClientMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      queryString: "start_date=2026-03-01",
+      startDate: "2026-03-01",
+      endDate: null,
+    },
+    {
+      queryString: "end_date=2026-03-31",
+      startDate: null,
+      endDate: "2026-03-31",
+    },
+    {
+      queryString: "start_date=2026-03-01&end_date=2026-03-31",
+      startDate: "2026-03-01",
+      endDate: "2026-03-31",
+    },
+  ])(
+    "applies optional date filters to posted journal retrieval",
+    async ({ queryString, startDate, endDate }) => {
+      const query = {
+        select: vi.fn(),
+        eq: vi.fn(),
+        gte: vi.fn(),
+        lte: vi.fn(),
+        order: vi.fn(),
+        range: vi.fn().mockResolvedValue({ data: [], error: null }),
+      };
+      query.select.mockReturnValue(query);
+      query.eq.mockReturnValue(query);
+      query.gte.mockReturnValue(query);
+      query.lte.mockReturnValue(query);
+      query.order.mockReturnValue(query);
+      createClientMock.mockResolvedValue({
+        from: vi.fn().mockReturnValue(query),
+      });
+
+      const response = await GET(
+        new Request(
+          `http://localhost/api/accounting/general-ledger?${queryString}`
+        )
+      );
+      const payload = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(query.eq).toHaveBeenCalledWith("status", "posted");
+      if (startDate) {
+        expect(query.gte).toHaveBeenCalledWith("entry_date", startDate);
+      } else {
+        expect(query.gte).not.toHaveBeenCalled();
+      }
+      if (endDate) {
+        expect(query.lte).toHaveBeenCalledWith("entry_date", endDate);
+      } else {
+        expect(query.lte).not.toHaveBeenCalled();
+      }
+      expect(payload.ledger.debit_total).toBe("0.00");
+      expect(payload.ledger.credit_total).toBe("0.00");
+      expect(payload.ledger.opening_balance).toBeNull();
+    }
+  );
+
   it("does not expose raw database errors", async () => {
     const query = {
       select: vi.fn(),
       eq: vi.fn(),
+      gte: vi.fn(),
+      lte: vi.fn(),
       order: vi.fn(),
       range: vi.fn(),
     };
     query.select.mockReturnValue(query);
     query.eq.mockReturnValue(query);
+    query.gte.mockReturnValue(query);
+    query.lte.mockReturnValue(query);
     query.order.mockReturnValue(query);
     query.range.mockResolvedValue({
       data: null,
@@ -124,7 +221,9 @@ describe("General Ledger API", () => {
       from: vi.fn().mockReturnValue(query),
     });
 
-    const response = await GET();
+    const response = await GET(
+      new Request("http://localhost/api/accounting/general-ledger")
+    );
     const payload = await response.json();
 
     expect(response.status).toBe(500);

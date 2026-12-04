@@ -3,12 +3,13 @@ import { createClient } from "@/src/lib/supabase-server";
 import { requirePermission } from "@/src/lib/authorization";
 import {
   buildGeneralLedger,
+  validateGeneralLedgerDateRange,
   type LedgerJournalEntry,
 } from "@/src/lib/general-ledger";
 
 const PAGE_SIZE = 500;
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const allowed = await requirePermission("accounting", "view");
 
@@ -19,12 +20,25 @@ export async function GET() {
       );
     }
 
+    const searchParams = new URL(request.url).searchParams;
+    const validation = validateGeneralLedgerDateRange(
+      searchParams.has("start_date") ? searchParams.get("start_date") : null,
+      searchParams.has("end_date") ? searchParams.get("end_date") : null
+    );
+
+    if (validation.error || !validation.data) {
+      return NextResponse.json(
+        { error: validation.error ?? "Invalid General Ledger date range." },
+        { status: 400 }
+      );
+    }
+
     const supabase = await createClient();
     const entries: LedgerJournalEntry[] = [];
     let offset = 0;
 
     while (true) {
-      const { data, error } = await supabase
+      let query = supabase
         .from("journal_entries")
         .select(`
           id,
@@ -51,7 +65,17 @@ export async function GET() {
             )
           )
         `)
-        .eq("status", "posted")
+        .eq("status", "posted");
+
+      if (validation.data.startDate) {
+        query = query.gte("entry_date", validation.data.startDate);
+      }
+
+      if (validation.data.endDate) {
+        query = query.lte("entry_date", validation.data.endDate);
+      }
+
+      const { data, error } = await query
         .order("entry_date", { ascending: true })
         .order("created_at", { ascending: true })
         .order("id", { ascending: true })
@@ -75,7 +99,7 @@ export async function GET() {
 
     return NextResponse.json({
       success: true,
-      ledger: buildGeneralLedger(entries),
+      ledger: buildGeneralLedger(entries, validation.data),
     });
   } catch (error) {
     console.error("General Ledger API error:", error);
