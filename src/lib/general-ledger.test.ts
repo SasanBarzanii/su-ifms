@@ -4,6 +4,7 @@ import {
   buildGeneralLedger,
   getLedgerParentContext,
   getLedgerTieOut,
+  runLatestLedgerRequest,
   validateGeneralLedgerDateRange,
   type LedgerJournalEntry,
 } from "./general-ledger";
@@ -89,6 +90,64 @@ function entryWithParent(): LedgerJournalEntry {
   };
 }
 
+function deferred<T>() {
+  const handlers: {
+    resolve?: (value: T) => void;
+    reject?: (reason: unknown) => void;
+  } = {};
+  const promise = new Promise<T>((resolve, reject) => {
+    handlers.resolve = resolve;
+    handlers.reject = reject;
+  });
+
+  return {
+    promise,
+    resolve: (value: T) => handlers.resolve?.(value),
+    reject: (reason: unknown) => handlers.reject?.(reason),
+  };
+}
+
+function createLedgerRequestHarness() {
+  const latestRequestId = { current: 0 };
+  const state = {
+    ledger: null as string | null,
+    error: "",
+    loading: false,
+    refreshing: false,
+  };
+
+  const callbacks = {
+    onSuccess: (ledger: string) => {
+      state.ledger = ledger;
+    },
+    onError: (error: unknown) => {
+      state.error =
+        error instanceof Error ? error.message : "Unexpected error";
+    },
+    onComplete: () => {
+      state.loading = false;
+      state.refreshing = false;
+    },
+  };
+
+  return {
+    state,
+    load: (request: () => Promise<string>) => {
+      const requestId = ++latestRequestId.current;
+      state.error = "";
+      state.loading = true;
+      state.refreshing = true;
+
+      return runLatestLedgerRequest(
+        requestId,
+        latestRequestId,
+        request,
+        callbacks
+      );
+    },
+  };
+}
+
 describe("buildGeneralLedger", () => {
   const dateEntries = () => [
     entry("posted", "before-range", "1.00", "1.00", "2026-03-09"),
@@ -99,6 +158,65 @@ describe("buildGeneralLedger", () => {
     entry("posted", "end-boundary", "0.20", "0.20", "2026-03-20"),
     entry("posted", "after-range", "2.00", "2.00", "2026-03-21"),
   ];
+
+  describe("runLatestLedgerRequest", () => {
+    it("keeps a newer filtered result when an older unfiltered request succeeds later", async () => {
+      const harness = createLedgerRequestHarness();
+      const oldUnfiltered = deferred<string>();
+      const newFiltered = deferred<string>();
+      const oldRequest = harness.load(() => oldUnfiltered.promise);
+      const newRequest = harness.load(() => newFiltered.promise);
+
+      newFiltered.resolve("filtered ledger");
+      await newRequest;
+      oldUnfiltered.resolve("unfiltered ledger");
+      await oldRequest;
+
+      expect(harness.state.ledger).toBe("filtered ledger");
+      expect(harness.state.error).toBe("");
+      expect(harness.state.loading).toBe(false);
+    });
+
+    it("does not show an older failure after a newer request succeeds", async () => {
+      const harness = createLedgerRequestHarness();
+      const oldFailure = deferred<string>();
+      const newSuccess = deferred<string>();
+      const oldRequest = harness.load(() => oldFailure.promise);
+      const newRequest = harness.load(() => newSuccess.promise);
+
+      newSuccess.resolve("filtered ledger");
+      await newRequest;
+      oldFailure.reject(new Error("stale request failed"));
+      await oldRequest;
+
+      expect(harness.state.ledger).toBe("filtered ledger");
+      expect(harness.state.error).toBe("");
+      expect(harness.state.loading).toBe(false);
+      expect(harness.state.refreshing).toBe(false);
+    });
+
+    it("keeps loading active when an old request completes while the latest is pending", async () => {
+      const harness = createLedgerRequestHarness();
+      const oldRequestResult = deferred<string>();
+      const latestRequestResult = deferred<string>();
+      const oldRequest = harness.load(() => oldRequestResult.promise);
+      const latestRequest = harness.load(() => latestRequestResult.promise);
+
+      oldRequestResult.resolve("stale ledger");
+      await oldRequest;
+
+      expect(harness.state.ledger).toBeNull();
+      expect(harness.state.loading).toBe(true);
+      expect(harness.state.refreshing).toBe(true);
+
+      latestRequestResult.resolve("latest ledger");
+      await latestRequest;
+
+      expect(harness.state.ledger).toBe("latest ledger");
+      expect(harness.state.loading).toBe(false);
+      expect(harness.state.refreshing).toBe(false);
+    });
+  });
 
   it("includes posted activity only and aggregates each account using exact cents", () => {
     const ledger = buildGeneralLedger([

@@ -83,6 +83,33 @@ export type LedgerTieOut = {
   message: string;
 };
 
+export async function runLatestLedgerRequest<T>(
+  requestId: number,
+  latestRequestId: { current: number },
+  request: () => Promise<T>,
+  callbacks: {
+    onSuccess: (result: T) => void;
+    onError: (error: unknown) => void;
+    onComplete: () => void;
+  }
+): Promise<void> {
+  try {
+    const result = await request();
+
+    if (requestId === latestRequestId.current) {
+      callbacks.onSuccess(result);
+    }
+  } catch (error) {
+    if (requestId === latestRequestId.current) {
+      callbacks.onError(error);
+    }
+  } finally {
+    if (requestId === latestRequestId.current) {
+      callbacks.onComplete();
+    }
+  }
+}
+
 export function attachLedgerParentAccounts(
   ledger: GeneralLedgerResponse,
   parentAccounts: LedgerParentAccount[]

@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import LogoutButton from "@/components/logout-button";
 import UserProfile from "@/components/user-profile";
@@ -10,6 +10,7 @@ import { formatMonetaryAmount } from "@/src/lib/journal-entry-validation";
 import {
   getLedgerParentContext,
   getLedgerTieOut,
+  runLatestLedgerRequest,
 } from "@/src/lib/general-ledger";
 import type {
   GeneralLedgerAccount,
@@ -476,42 +477,53 @@ function GeneralLedgerPanel() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const latestLedgerRequestId = useRef(0);
 
   const loadLedger = useCallback(async (range: LedgerDateRange) => {
-    try {
-      setError("");
+    const requestId = ++latestLedgerRequestId.current;
+    setError("");
 
-      const params = new URLSearchParams();
+    await runLatestLedgerRequest(
+      requestId,
+      latestLedgerRequestId,
+      async () => {
+        const params = new URLSearchParams();
 
-      if (range.startDate) params.set("start_date", range.startDate);
-      if (range.endDate) params.set("end_date", range.endDate);
+        if (range.startDate) params.set("start_date", range.startDate);
+        if (range.endDate) params.set("end_date", range.endDate);
 
-      const query = params.toString();
-      const url = query
-        ? `/api/accounting/general-ledger?${query}`
-        : "/api/accounting/general-ledger";
-      const response = await fetch(url, {
-        cache: "no-store",
-      });
-      const data = await response.json();
+        const query = params.toString();
+        const url = query
+          ? `/api/accounting/general-ledger?${query}`
+          : "/api/accounting/general-ledger";
+        const response = await fetch(url, {
+          cache: "no-store",
+        });
+        const data = await response.json();
 
-      if (!response.ok) {
-        throw new Error(data.error || "Unable to load the General Ledger.");
+        if (!response.ok) {
+          throw new Error(data.error || "Unable to load the General Ledger.");
+        }
+
+        return data.ledger;
+      },
+      {
+        onSuccess: setLedger,
+        onError: (err) => {
+          console.error("General Ledger loading error:", err);
+          setError(
+            err instanceof Error
+              ? err.message
+              : "An unexpected error occurred."
+          );
+        },
+        onComplete: () => {
+          setLoading(false);
+          setRefreshing(false);
+        },
       }
-
-      setLedger(data.ledger);
-    } catch (err) {
-      console.error("General Ledger loading error:", err);
-      setError(
-        err instanceof Error
-          ? err.message
-          : "An unexpected error occurred."
-      );
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+    );
+  }, [latestLedgerRequestId]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
