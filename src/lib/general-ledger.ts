@@ -21,7 +21,13 @@ export type LedgerAccount = {
   account_name_ar: string | null;
   account_type: string;
   normal_balance: string;
+  parent_id: string | null;
 };
+
+export type LedgerParentAccount = Pick<
+  LedgerAccount,
+  "id" | "account_code" | "account_name" | "account_name_ku" | "account_name_ar"
+>;
 
 export type LedgerJournalLine = {
   id: string;
@@ -57,6 +63,7 @@ export type LedgerTransaction = {
 export type GeneralLedgerAccount = LedgerAccount & {
   debit_total: string;
   credit_total: string;
+  parent_account: LedgerParentAccount | null;
   transactions: LedgerTransaction[];
 };
 
@@ -75,6 +82,40 @@ export type LedgerTieOut = {
   balanced: boolean;
   message: string;
 };
+
+export function attachLedgerParentAccounts(
+  ledger: GeneralLedgerResponse,
+  parentAccounts: LedgerParentAccount[]
+): GeneralLedgerResponse {
+  const parentsById = new Map(
+    parentAccounts.map((parentAccount) => [
+      parentAccount.id,
+      parentAccount,
+    ])
+  );
+
+  return {
+    ...ledger,
+    accounts: ledger.accounts.map((account) => ({
+      ...account,
+      parent_account: account.parent_id
+        ? (parentsById.get(account.parent_id) ?? null)
+        : null,
+    })),
+  };
+}
+
+export function getLedgerParentContext(
+  account: Pick<GeneralLedgerAccount, "parent_id" | "parent_account">
+): string {
+  if (account.parent_account) {
+    return `Parent account: ${account.parent_account.account_code} · ${account.parent_account.account_name}`;
+  }
+
+  return account.parent_id
+    ? "Parent account details unavailable."
+    : "Top-level account.";
+}
 
 export function validateGeneralLedgerDateRange(
   startDate: string | null,
@@ -191,6 +232,7 @@ export function buildGeneralLedger(
       ...account,
       debit_total: totalFor(transactions, "debit"),
       credit_total: totalFor(transactions, "credit"),
+      parent_account: null,
       transactions: transactions.sort(
         (left, right) =>
           left.date.localeCompare(right.date) ||

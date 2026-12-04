@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/src/lib/supabase-server";
 import { requirePermission } from "@/src/lib/authorization";
 import {
+  attachLedgerParentAccounts,
   buildGeneralLedger,
   validateGeneralLedgerDateRange,
+  type LedgerParentAccount,
   type LedgerJournalEntry,
 } from "@/src/lib/general-ledger";
 
@@ -61,7 +63,8 @@ export async function GET(request: Request) {
               account_name_ku,
               account_name_ar,
               account_type,
-              normal_balance
+              normal_balance,
+              parent_id
             )
           )
         `)
@@ -97,9 +100,39 @@ export async function GET(request: Request) {
       offset += PAGE_SIZE;
     }
 
+    const ledger = buildGeneralLedger(entries, validation.data);
+    const parentIds = Array.from(
+      new Set(
+        ledger.accounts.flatMap((account) =>
+          account.parent_id ? [account.parent_id] : []
+        )
+      )
+    );
+    let parentAccounts: LedgerParentAccount[] = [];
+
+    if (parentIds.length > 0) {
+      const { data, error } = await supabase
+        .from("chart_of_accounts")
+        .select(
+          "id, account_code, account_name, account_name_ku, account_name_ar"
+        )
+        .in("id", parentIds);
+
+      if (error) {
+        console.error("General Ledger parent account database error:", error);
+
+        return NextResponse.json(
+          { error: "Unable to retrieve the General Ledger." },
+          { status: 500 }
+        );
+      }
+
+      parentAccounts = data ?? [];
+    }
+
     return NextResponse.json({
       success: true,
-      ledger: buildGeneralLedger(entries, validation.data),
+      ledger: attachLedgerParentAccounts(ledger, parentAccounts),
     });
   } catch (error) {
     console.error("General Ledger API error:", error);

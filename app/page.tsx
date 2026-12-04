@@ -7,7 +7,10 @@ import LogoutButton from "@/components/logout-button";
 import UserProfile from "@/components/user-profile";
 import { canAccessModule } from "@/src/lib/module-permissions";
 import { formatMonetaryAmount } from "@/src/lib/journal-entry-validation";
-import { getLedgerTieOut } from "@/src/lib/general-ledger";
+import {
+  getLedgerParentContext,
+  getLedgerTieOut,
+} from "@/src/lib/general-ledger";
 import type {
   GeneralLedgerAccount,
   GeneralLedgerResponse,
@@ -739,6 +742,9 @@ function LedgerAccountActivity({
           <p className="mt-1 text-xs text-slate-500">
             {account.account_type} · normal {account.normal_balance}
           </p>
+          <p className="mt-1 text-xs text-slate-500">
+            {getLedgerParentContext(account)}
+          </p>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <p className="text-sm text-slate-500">Posted Debits</p>
@@ -771,7 +777,7 @@ function LedgerAccountActivity({
             >
               {accounts.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.account_code} · {item.account_name}
+                  {`${item.account_code} · ${item.account_name} (${getLedgerParentContext(item)})`}
                 </option>
               ))}
             </select>

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  attachLedgerParentAccounts,
   buildGeneralLedger,
+  getLedgerParentContext,
   getLedgerTieOut,
   validateGeneralLedgerDateRange,
   type LedgerJournalEntry,
@@ -14,6 +16,7 @@ const ACCOUNT_A = {
   account_name_ar: null,
   account_type: "asset",
   normal_balance: "debit",
+  parent_id: null,
 };
 const ACCOUNT_B = {
   ...ACCOUNT_A,
@@ -22,6 +25,14 @@ const ACCOUNT_B = {
   account_name: "Payables",
   account_type: "liability",
   normal_balance: "credit",
+  parent_id: null,
+};
+const PARENT_ACCOUNT = {
+  id: "33333333-3333-4333-8333-333333333333",
+  account_code: "1100",
+  account_name: "Current Assets",
+  account_name_ku: "Current Assets Ku",
+  account_name_ar: null,
 };
 
 function entry(
@@ -56,6 +67,25 @@ function entry(
         chart_of_accounts: ACCOUNT_B,
       },
     ],
+  };
+}
+
+function entryWithParent(): LedgerJournalEntry {
+  const sourceEntry = entry("posted", "parented", "1.25", "1.25");
+
+  return {
+    ...sourceEntry,
+    journal_entry_lines: (sourceEntry.journal_entry_lines ?? []).map((line) =>
+      line.account_id === ACCOUNT_A.id
+        ? {
+            ...line,
+            chart_of_accounts: {
+              ...ACCOUNT_A,
+              parent_id: PARENT_ACCOUNT.id,
+            },
+          }
+        : line
+    ),
   };
 }
 
@@ -97,6 +127,57 @@ describe("buildGeneralLedger", () => {
       debit_total: "0.00",
       credit_total: "0.30",
     });
+  });
+
+  it("attaches verified parent context without changing ledger amounts or activity", () => {
+    const ledger = buildGeneralLedger([entryWithParent()]);
+    const enrichedLedger = attachLedgerParentAccounts(ledger, [
+      PARENT_ACCOUNT,
+    ]);
+    const childAccount = enrichedLedger.accounts.find(
+      (account) => account.id === ACCOUNT_A.id
+    );
+
+    if (!childAccount) {
+      throw new Error("Expected posted child account in ledger.");
+    }
+
+    expect(childAccount).toMatchObject({
+      parent_id: PARENT_ACCOUNT.id,
+      parent_account: PARENT_ACCOUNT,
+    });
+    expect(getLedgerParentContext(childAccount)).toBe(
+      "Parent account: 1100 · Current Assets"
+    );
+    expect(enrichedLedger.debit_total).toBe(ledger.debit_total);
+    expect(enrichedLedger.credit_total).toBe(ledger.credit_total);
+    expect(enrichedLedger.transaction_count).toBe(ledger.transaction_count);
+    expect(enrichedLedger.accounts[0].transactions).toEqual(
+      ledger.accounts[0].transactions
+    );
+  });
+
+  it("distinguishes top-level accounts from unavailable parent metadata", () => {
+    const ledger = buildGeneralLedger([entryWithParent()]);
+    const withoutParentMetadata = attachLedgerParentAccounts(ledger, []);
+    const child = withoutParentMetadata.accounts.find(
+      (account) => account.id === ACCOUNT_A.id
+    );
+    const parent = withoutParentMetadata.accounts.find(
+      (account) => account.id === ACCOUNT_B.id
+    );
+
+    if (!child || !parent) {
+      throw new Error("Expected both child and top-level accounts in ledger.");
+    }
+
+    expect(getLedgerParentContext(parent)).toBe(
+      "Top-level account."
+    );
+    expect(getLedgerParentContext(child)).toBe(
+      "Parent account details unavailable."
+    );
+    expect(child.parent_account).toBeNull();
   });
 
   it("preserves unfiltered behavior when no date range is supplied", () => {
