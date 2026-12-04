@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatMonetaryAmount,
   formatMonetaryTotal,
   isIsoDateWithinPeriod,
   validateAccountingPeriod,
@@ -9,6 +10,27 @@ import {
 
 const ACCOUNT_A = "11111111-1111-4111-8111-111111111111";
 const ACCOUNT_B = "22222222-2222-4222-8222-222222222222";
+
+describe("formatMonetaryAmount", () => {
+  it("preserves exact cents for large database decimal strings", () => {
+    expect(formatMonetaryAmount("90071992547409.93")).toBe(
+      "90,071,992,547,409.93"
+    );
+    expect(formatMonetaryAmount("90071992547409.94")).toBe(
+      "90,071,992,547,409.94"
+    );
+    expect(formatMonetaryAmount("999999999999999999.99")).toBe(
+      "999,999,999,999,999,999.99"
+    );
+  });
+
+  it("fails safely for unsafe JavaScript numbers and out-of-range values", () => {
+    const roundedDatabaseValue = Number("90071992547409.93");
+    expect(roundedDatabaseValue).toBe(90071992547409.94);
+    expect(formatMonetaryAmount(roundedDatabaseValue)).toBeNull();
+    expect(formatMonetaryAmount("1000000000000000000.00")).toBeNull();
+  });
+});
 
 describe("formatMonetaryTotal", () => {
   it("preserves the exact total for the verified three-line example", () => {
@@ -26,10 +48,17 @@ describe("formatMonetaryTotal", () => {
     expect(formatMonetaryTotal(["999999999999.99", "0.01"])).toBe(
       "1,000,000,000,000.00"
     );
+    expect(formatMonetaryTotal(["90071992547409.93", "0.01"])).toBe(
+      "90,071,992,547,409.94"
+    );
   });
 
   it("returns an explicit failure for malformed amounts", () => {
     expect(formatMonetaryTotal(["10.001"])).toBeNull();
+  });
+
+  it("fails safely when a large database value arrives as an unsafe number", () => {
+    expect(formatMonetaryTotal([90071992547409.94, "1.00"])).toBeNull();
   });
 });
 

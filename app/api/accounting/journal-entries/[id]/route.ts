@@ -49,8 +49,8 @@ export async function GET(
           id,
           line_number,
           description,
-          debit,
-          credit,
+          debit:debit::text,
+          credit:credit::text,
           chart_of_accounts (
             id,
             account_code,

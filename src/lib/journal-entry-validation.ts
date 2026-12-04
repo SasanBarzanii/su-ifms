@@ -35,6 +35,7 @@ function isIsoDate(value: string): boolean {
 
 // Keep dollar values below 2^46 so every cent survives JSON number serialization.
 const MAX_SAFE_CENTS = "7036874417766399";
+const MAX_NUMERIC_20_2_CENTS = "99999999999999999999";
 
 function normalizeCents(value: string): string {
   const normalized = value.replace(/^0+(?=\d)/, "");
@@ -76,8 +77,9 @@ function addCents(left: string, right: string): string {
 
 function parseDecimalCents(value: unknown): string | null {
   let text: string;
+  const isNumber = typeof value === "number";
 
-  if (typeof value === "number") {
+  if (isNumber) {
     if (!Number.isFinite(value)) return null;
     text = String(value);
   } else if (typeof value === "string") {
@@ -94,6 +96,9 @@ function parseDecimalCents(value: unknown): string | null {
   const cents = normalizeCents(
     `${normalizeCents(whole)}${fraction.padEnd(2, "0")}`
   );
+
+  if (compareCents(cents, MAX_NUMERIC_20_2_CENTS) > 0) return null;
+  if (isNumber && compareCents(cents, MAX_SAFE_CENTS) > 0) return null;
 
   return cents;
 }
@@ -119,7 +124,17 @@ export function formatMonetaryTotal(
     totalCents = addCents(totalCents, cents);
   }
 
-  const paddedCents = normalizeCents(totalCents).padStart(3, "0");
+  return formatCents(totalCents);
+}
+
+export function formatMonetaryAmount(value: number | string): string | null {
+  const cents = parseDecimalCents(value);
+
+  return cents === null ? null : formatCents(cents);
+}
+
+function formatCents(cents: string): string {
+  const paddedCents = normalizeCents(cents).padStart(3, "0");
   const whole = paddedCents.slice(0, -2);
   const fraction = paddedCents.slice(-2);
 

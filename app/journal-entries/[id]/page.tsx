@@ -3,14 +3,17 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { formatMonetaryTotal } from "@/src/lib/journal-entry-validation";
+import {
+  formatMonetaryAmount,
+  formatMonetaryTotal,
+} from "@/src/lib/journal-entry-validation";
 
 type JournalLine = {
   id: string;
   line_number: number;
   description: string | null;
-  debit: number | string;
-  credit: number | string;
+  debit: string;
+  credit: string;
   chart_of_accounts: {
     id: string;
     account_code: string;
@@ -48,13 +51,6 @@ type DetailsResponse = {
   period: AccountingPeriod | null;
   error?: string;
 };
-
-function formatAmount(value: number | string) {
-  return new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(Number(value || 0));
-}
 
 function formatDate(value: string) {
   if (!value) return "—";
@@ -216,10 +212,10 @@ function JournalEntryDetailsContent() {
                   </td>
                   <td className="p-3">{line.description || "—"}</td>
                   <td className="p-3 text-right tabular-nums">
-                    {formatAmount(line.debit)}
+                    {formatMonetaryAmount(line.debit) ?? "Unable to display"}
                   </td>
                   <td className="p-3 text-right tabular-nums">
-                    {formatAmount(line.credit)}
+                    {formatMonetaryAmount(line.credit) ?? "Unable to display"}
                   </td>
                 </tr>
               ))}
