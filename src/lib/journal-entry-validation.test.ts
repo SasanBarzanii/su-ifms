@@ -10,6 +10,8 @@ import {
 
 const ACCOUNT_A = "11111111-1111-4111-8111-111111111111";
 const ACCOUNT_B = "22222222-2222-4222-8222-222222222222";
+const HEX_ACCOUNT_A = "abcdefab-cdef-4abc-8def-abcdefabcdef";
+const HEX_ACCOUNT_B = "abcdefcd-abcd-4abc-8def-abcdefabcdef";
 
 describe("formatMonetaryAmount", () => {
   it("preserves exact cents for large database decimal strings", () => {
@@ -83,6 +85,45 @@ describe("validateJournalEntryBody", () => {
     expect(result.error).toBeUndefined();
     expect(result.data?.lines[0].debit).toBe(100.25);
     expect(result.data?.lines[1].credit).toBe(100.25);
+  });
+
+  it("normalizes uppercase account UUIDs before lookup", () => {
+    const result = validateJournalEntryBody(
+      validBody({
+        lines: [
+          {
+            account_id: HEX_ACCOUNT_A.toUpperCase(),
+            debit: "100.25",
+            credit: 0,
+          },
+          {
+            account_id: HEX_ACCOUNT_B.toUpperCase(),
+            debit: 0,
+            credit: "100.25",
+          },
+        ],
+      })
+    );
+
+    expect(result.data?.lines.map((line) => line.account_id)).toEqual([
+      HEX_ACCOUNT_A,
+      HEX_ACCOUNT_B,
+    ]);
+    expect(
+      validateJournalAccounts(
+        [HEX_ACCOUNT_A.toUpperCase(), HEX_ACCOUNT_B.toUpperCase()],
+        [
+          { id: HEX_ACCOUNT_A, is_active: true, is_postable: true },
+          { id: HEX_ACCOUNT_B, is_active: true, is_postable: true },
+        ]
+      )
+    ).toBeNull();
+    expect(
+      validateJournalAccounts(
+        [HEX_ACCOUNT_A],
+        [{ id: HEX_ACCOUNT_A.toUpperCase(), is_active: true, is_postable: true }]
+      )
+    ).toBeNull();
   });
 
   it("preserves cents at the maximum JSON-safe monetary amount", () => {

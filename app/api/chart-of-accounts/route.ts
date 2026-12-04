@@ -128,7 +128,7 @@ function validateAccountInput(
       return { error: "The selected parent account is invalid." };
     }
 
-    data.parent_id = value;
+    data.parent_id = value === null ? null : value.toLowerCase();
   }
 
   if ("description" in body || !partial) {

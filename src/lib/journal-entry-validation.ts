@@ -250,7 +250,7 @@ export function validateJournalEntryBody(body: unknown): ValidationResult {
     totalDebit = addCents(totalDebit, debit);
     totalCredit = addCents(totalCredit, credit);
     validatedLines.push({
-      account_id: accountId,
+      account_id: accountId.toLowerCase(),
       description:
         typeof lineDescription === "string"
           ? lineDescription.trim() || null
@@ -305,11 +305,11 @@ export function validateJournalAccounts(
   }> | null
 ): string | null {
   const accountsById = new Map(
-    (accounts ?? []).map((account) => [account.id, account])
+    (accounts ?? []).map((account) => [account.id.toLowerCase(), account])
   );
 
   for (const accountId of accountIds) {
-    const account = accountsById.get(accountId);
+    const account = accountsById.get(accountId.toLowerCase());
 
     if (!account) {
       return "One or more journal accounts do not exist.";

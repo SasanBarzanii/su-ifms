@@ -9,6 +9,9 @@ import {
 const PARENT = "11111111-1111-4111-8111-111111111111";
 const CHILD = "22222222-2222-4222-8222-222222222222";
 const GRANDCHILD = "33333333-3333-4333-8333-333333333333";
+const HEX_PARENT = "abcdefab-cdef-4abc-8def-abcdefabcdef";
+const HEX_CHILD = "abcdefcd-abcd-4abc-8def-abcdefabcdef";
+const HEX_GRANDCHILD = "abcdefde-abcd-4abc-8def-abcdefabcdef";
 
 describe("validateAccountChildTransitions", () => {
   const activeParent = account({ id: PARENT });
@@ -119,6 +122,62 @@ describe("validateAccountParent", () => {
         [account({ id: CHILD })]
       )
     ).toBe("An account cannot be its own parent.");
+  });
+
+  it("finds uppercase parent UUIDs using lowercase database IDs", () => {
+    expect(
+      validateAccountParent(
+        HEX_CHILD.toUpperCase(),
+        "asset",
+        HEX_PARENT.toUpperCase(),
+        [account({ id: HEX_PARENT })]
+      )
+    ).toBeNull();
+  });
+
+  it("normalizes mixed-case database account IDs before Map lookup", () => {
+    expect(
+      validateAccountParent(
+        HEX_CHILD,
+        "asset",
+        HEX_PARENT,
+        [account({ id: HEX_PARENT.toUpperCase() })]
+      )
+    ).toBeNull();
+  });
+
+  it("uses canonical UUIDs for self-parent and hierarchy comparisons", () => {
+    expect(
+      validateAccountParent(
+        HEX_CHILD.toUpperCase(),
+        "asset",
+        HEX_CHILD,
+        [account({ id: HEX_CHILD })]
+      )
+    ).toBe("An account cannot be its own parent.");
+
+    expect(
+      validateAccountParent(
+        HEX_CHILD.toUpperCase(),
+        "asset",
+        HEX_PARENT.toUpperCase(),
+        [
+          account({ id: HEX_PARENT, parent_id: HEX_GRANDCHILD.toUpperCase() }),
+          account({ id: HEX_GRANDCHILD, parent_id: HEX_CHILD }),
+        ]
+      )
+    ).toBe("The selected parent would create a circular account hierarchy.");
+  });
+
+  it("checks inactive status after resolving an uppercase parent UUID", () => {
+    expect(
+      validateAccountParent(
+        HEX_CHILD,
+        "asset",
+        HEX_PARENT.toUpperCase(),
+        [account({ id: HEX_PARENT, is_active: false })]
+      )
+    ).toBe("The selected parent account must be active.");
   });
 
   it("accepts a postable child under a valid non-postable parent", () => {

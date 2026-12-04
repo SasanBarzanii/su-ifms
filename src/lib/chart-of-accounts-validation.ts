@@ -62,14 +62,23 @@ export function validateAccountParent(
 ): string | null {
   if (!parentId) return null;
 
-  if (accountId && parentId === accountId) {
+  const canonicalAccountId = accountId?.toLowerCase() ?? null;
+  const canonicalParentId = parentId.toLowerCase();
+  const accountsById = new Map(
+    accounts.map((account) => [
+      account.id.toLowerCase(),
+      {
+        ...account,
+        parent_id: account.parent_id?.toLowerCase() ?? null,
+      },
+    ])
+  );
+
+  if (canonicalAccountId && canonicalParentId === canonicalAccountId) {
     return "An account cannot be its own parent.";
   }
 
-  const accountsById = new Map(
-    accounts.map((account) => [account.id, account])
-  );
-  const parent = accountsById.get(parentId);
+  const parent = accountsById.get(canonicalParentId);
 
   if (!parent) {
     return "The selected parent account does not exist.";
@@ -97,7 +106,7 @@ export function validateAccountParent(
 
     visited.add(currentId);
 
-    if (accountId && currentId === accountId) {
+    if (canonicalAccountId && currentId === canonicalAccountId) {
       return "The selected parent would create a circular account hierarchy.";
     }
 
