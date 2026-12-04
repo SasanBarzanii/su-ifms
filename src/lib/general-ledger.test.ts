@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildGeneralLedger, type LedgerJournalEntry } from "./general-ledger";
+import {
+  buildGeneralLedger,
+  getLedgerTieOut,
+  type LedgerJournalEntry,
+} from "./general-ledger";
 
 const ACCOUNT_A = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -80,6 +84,40 @@ describe("buildGeneralLedger", () => {
       ...ACCOUNT_B,
       debit_total: "0.00",
       credit_total: "0.30",
+    });
+  });
+
+  describe("getLedgerTieOut", () => {
+    it("reports when posted debit and credit totals agree", () => {
+      expect(getLedgerTieOut("0.30", "0.30")).toEqual({
+        balanced: true,
+        message: "Posted debit and credit totals agree.",
+      });
+    });
+
+    it("visibly identifies an unexpected debit and credit mismatch", () => {
+      expect(getLedgerTieOut("0.30", "0.31")).toEqual({
+        balanced: false,
+        message: "Posted debit and credit totals do not agree.",
+      });
+    });
+
+    it("compares the API's exact decimal representation without losing cents", () => {
+      expect(
+        getLedgerTieOut(
+          "90,071,992,547,409.93",
+          "90,071,992,547,409.94"
+        )
+      ).toEqual({
+        balanced: false,
+        message: "Posted debit and credit totals do not agree.",
+      });
+      expect(
+        getLedgerTieOut(
+          "999,999,999,999,999,999.99",
+          "999,999,999,999,999,999.99"
+        ).balanced
+      ).toBe(true);
     });
   });
 

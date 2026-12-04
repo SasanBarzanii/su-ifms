@@ -61,6 +61,11 @@ export type GeneralLedgerResponse = {
   accounts: GeneralLedgerAccount[];
 };
 
+export type LedgerTieOut = {
+  balanced: boolean;
+  message: string;
+};
+
 type AccountActivity = {
   account: LedgerAccount;
   transactions: LedgerTransaction[];
@@ -83,6 +88,20 @@ function totalFor(
   }
 
   return total;
+}
+
+export function getLedgerTieOut(
+  debitTotal: string,
+  creditTotal: string
+): LedgerTieOut {
+  const balanced = debitTotal === creditTotal;
+
+  return {
+    balanced,
+    message: balanced
+      ? "Posted debit and credit totals agree."
+      : "Posted debit and credit totals do not agree.",
+  };
 }
 
 export function buildGeneralLedger(

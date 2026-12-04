@@ -7,6 +7,7 @@ import LogoutButton from "@/components/logout-button";
 import UserProfile from "@/components/user-profile";
 import { canAccessModule } from "@/src/lib/module-permissions";
 import { formatMonetaryAmount } from "@/src/lib/journal-entry-validation";
+import { getLedgerTieOut } from "@/src/lib/general-ledger";
 import type {
   GeneralLedgerAccount,
   GeneralLedgerResponse,
@@ -545,19 +546,66 @@ function GeneralLedgerPanel() {
             {ledger.credit_total}
           </p>
         </div>
-      ) : selectedAccount ? (
-        <LedgerAccountActivity
-          account={selectedAccount}
-          refreshing={refreshing}
-          onRefresh={() => {
-            setRefreshing(true);
-            void loadLedger();
-          }}
-          onSelectAccount={setSelectedAccountId}
-          accounts={ledger?.accounts ?? []}
-          openingBalanceNote={ledger?.opening_balance_note ?? ""}
-        />
+      ) : ledger && selectedAccount ? (
+        <>
+          <LedgerTotalsSummary
+            debitTotal={ledger.debit_total}
+            creditTotal={ledger.credit_total}
+          />
+          <LedgerAccountActivity
+            account={selectedAccount}
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              void loadLedger();
+            }}
+            onSelectAccount={setSelectedAccountId}
+            accounts={ledger.accounts}
+            openingBalanceNote={ledger.opening_balance_note}
+          />
+        </>
       ) : null}
+    </div>
+  );
+}
+
+function LedgerTotalsSummary({
+  debitTotal,
+  creditTotal,
+}: {
+  debitTotal: string;
+  creditTotal: string;
+}) {
+  const tieOut = getLedgerTieOut(debitTotal, creditTotal);
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <h3 className="font-bold text-[#10294b]">Global Posted Totals</h3>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div>
+          <p className="text-sm text-slate-500">Posted debits</p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-[#10294b]">
+            {debitTotal}
+          </p>
+        </div>
+        <div>
+          <p className="text-sm text-slate-500">Posted credits</p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-[#10294b]">
+            {creditTotal}
+          </p>
+        </div>
+      </div>
+      <p
+        role="status"
+        aria-live="polite"
+        className={`mt-4 rounded-lg px-3 py-2 text-sm font-semibold ${
+          tieOut.balanced
+            ? "bg-green-50 text-green-800"
+            : "bg-red-50 text-red-800"
+        }`}
+      >
+        {tieOut.message}
+      </p>
     </div>
   );
 }
