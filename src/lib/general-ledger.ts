@@ -1,0 +1,162 @@
+import {
+  formatMonetaryAmount,
+  formatMonetaryTotal,
+} from "@/src/lib/journal-entry-validation";
+
+export type LedgerAccount = {
+  id: string;
+  account_code: string;
+  account_name: string;
+  account_name_ku: string | null;
+  account_name_ar: string | null;
+  account_type: string;
+  normal_balance: string;
+};
+
+export type LedgerJournalLine = {
+  id: string;
+  account_id: string;
+  description: string | null;
+  debit: string | number;
+  credit: string | number;
+  chart_of_accounts: LedgerAccount | LedgerAccount[] | null;
+};
+
+export type LedgerJournalEntry = {
+  id: string;
+  entry_number: string;
+  entry_date: string;
+  description: string;
+  reference_number: string | null;
+  status: string;
+  journal_entry_lines: LedgerJournalLine[] | null;
+};
+
+export type LedgerTransaction = {
+  line_id: string;
+  date: string;
+  journal_entry_id: string;
+  journal_number: string;
+  journal_description: string;
+  reference_number: string | null;
+  line_description: string | null;
+  debit: string | number;
+  credit: string | number;
+};
+
+export type GeneralLedgerAccount = LedgerAccount & {
+  debit_total: string;
+  credit_total: string;
+  transactions: LedgerTransaction[];
+};
+
+export type GeneralLedgerResponse = {
+  scope: "posted_journal_lines";
+  opening_balance: null;
+  opening_balance_available: false;
+  opening_balance_note: string;
+  debit_total: string;
+  credit_total: string;
+  transaction_count: number;
+  accounts: GeneralLedgerAccount[];
+};
+
+type AccountActivity = {
+  account: LedgerAccount;
+  transactions: LedgerTransaction[];
+};
+
+function isValidAmount(value: string | number): boolean {
+  return formatMonetaryAmount(value) !== null;
+}
+
+function totalFor(
+  transactions: LedgerTransaction[],
+  side: "debit" | "credit"
+): string {
+  const total = formatMonetaryTotal(
+    transactions.map((transaction) => transaction[side])
+  );
+
+  if (total === null) {
+    throw new Error("General Ledger contains an invalid monetary amount.");
+  }
+
+  return total;
+}
+
+export function buildGeneralLedger(
+  entries: LedgerJournalEntry[]
+): GeneralLedgerResponse {
+  const activityByAccount = new Map<string, AccountActivity>();
+  const allTransactions: LedgerTransaction[] = [];
+
+  for (const entry of entries) {
+    if (entry.status !== "posted") continue;
+
+    for (const line of entry.journal_entry_lines ?? []) {
+      const account = Array.isArray(line.chart_of_accounts)
+        ? line.chart_of_accounts.length === 1
+          ? line.chart_of_accounts[0]
+          : null
+        : line.chart_of_accounts;
+
+      if (
+        !account ||
+        account.id !== line.account_id ||
+        !isValidAmount(line.debit) ||
+        !isValidAmount(line.credit)
+      ) {
+        throw new Error("General Ledger contains invalid journal line data.");
+      }
+
+      const transaction: LedgerTransaction = {
+        line_id: line.id,
+        date: entry.entry_date,
+        journal_entry_id: entry.id,
+        journal_number: entry.entry_number,
+        journal_description: entry.description,
+        reference_number: entry.reference_number,
+        line_description: line.description,
+        debit: line.debit,
+        credit: line.credit,
+      };
+      const accountActivity = activityByAccount.get(line.account_id) ?? {
+        account,
+        transactions: [],
+      };
+
+      accountActivity.transactions.push(transaction);
+      activityByAccount.set(line.account_id, accountActivity);
+      allTransactions.push(transaction);
+    }
+  }
+
+  const accounts = Array.from(activityByAccount.values())
+    .map(({ account, transactions }) => ({
+      ...account,
+      debit_total: totalFor(transactions, "debit"),
+      credit_total: totalFor(transactions, "credit"),
+      transactions: transactions.sort(
+        (left, right) =>
+          left.date.localeCompare(right.date) ||
+          left.journal_number.localeCompare(right.journal_number) ||
+          left.journal_entry_id.localeCompare(right.journal_entry_id)
+      ),
+    }))
+    .sort((left, right) =>
+      left.account_code.localeCompare(right.account_code)
+    );
+
+  return {
+    scope: "posted_journal_lines",
+    opening_balance: null,
+    opening_balance_available: false,
+    opening_balance_note:
+      "Unavailable because historical completeness has not been established.",
+    debit_total: totalFor(allTransactions, "debit"),
+    credit_total: totalFor(allTransactions, "credit"),
+    transaction_count: allTransactions.length,
+    accounts,
+  };
+}
