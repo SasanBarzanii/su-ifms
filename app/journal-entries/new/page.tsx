@@ -61,7 +61,9 @@ export default function NewJournalEntryPage() {
   const [success, setSuccess] = useState("");
 
   useEffect(() => {
-    setEntryDate(localDate());
+    const timeoutId = window.setTimeout(() => {
+      setEntryDate(localDate());
+    }, 0);
 
     async function loadOptions() {
       try {
@@ -90,6 +92,8 @@ export default function NewJournalEntryPage() {
     }
 
     loadOptions();
+
+    return () => window.clearTimeout(timeoutId);
   }, []);
 
   const totalDebit = lines.reduce(
@@ -368,7 +372,7 @@ export default function NewJournalEntryPage() {
               {accounts.length === 0 ? (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
                   No active, postable accounts are available. Add the
-                  institution's approved Chart of Accounts before creating
+                  institution&apos;s approved Chart of Accounts before creating
                   journal entries.
                 </div>
               ) : (

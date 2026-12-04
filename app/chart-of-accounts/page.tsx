@@ -178,11 +178,17 @@ export default function ChartOfAccountsPage() {
   }, [search, type, status]);
 
   useEffect(() => {
-    if (permissionsLoaded && canView) {
-      loadAccounts();
-    } else if (permissionsLoaded && !canView) {
-      setLoading(false);
-    }
+    if (!permissionsLoaded) return;
+
+    const timeoutId = window.setTimeout(() => {
+      if (canView) {
+        void loadAccounts();
+      } else {
+        setLoading(false);
+      }
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
   }, [permissionsLoaded, canView, loadAccounts]);
 
   const activeCount = summaryAccounts.filter(
