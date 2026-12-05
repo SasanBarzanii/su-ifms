@@ -1085,7 +1085,9 @@ export default function Home() {
                 canCreate={permissions?.includes("accounting.create") ?? false}
               />
             ) : displayedActive === "Accounting Periods" ? (
-              <AccountingPeriodsPanel />
+              <AccountingPeriodsPanel
+                canCreate={permissions?.includes("accounting.create") ?? false}
+              />
             ) : (
               <>
                 <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

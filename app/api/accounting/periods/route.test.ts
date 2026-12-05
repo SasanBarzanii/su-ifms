@@ -13,12 +13,31 @@ vi.mock("@/src/lib/authorization", () => ({
   requirePermission: requirePermissionMock,
 }));
 
-import { GET } from "./route";
+import { GET, POST } from "./route";
 
 beforeEach(() => {
   vi.clearAllMocks();
   requirePermissionMock.mockResolvedValue(true);
 });
+
+function validPeriodBody(overrides: Record<string, unknown> = {}) {
+  return {
+    period_name: "March 2026",
+    financial_year: 2026,
+    period_type: "monthly",
+    start_date: "2026-03-01",
+    end_date: "2026-03-31",
+    ...overrides,
+  };
+}
+
+function createPeriodRequest(body: unknown) {
+  return new Request("http://localhost/api/accounting/periods", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
 
 describe("Accounting periods API", () => {
   it("denies users without accounting.view before querying data", async () => {
@@ -100,6 +119,159 @@ describe("Accounting periods API", () => {
     await expect(response.json()).resolves.toEqual({
       success: true,
       periods: [],
+    });
+  });
+
+  describe("Accounting period creation API", () => {
+    it("denies users without accounting.create before querying data", async () => {
+      requirePermissionMock.mockResolvedValue(false);
+
+      const response = await POST(createPeriodRequest(validPeriodBody()));
+
+      expect(requirePermissionMock).toHaveBeenCalledWith(
+        "accounting",
+        "create"
+      );
+      expect(response.status).toBe(403);
+      expect(createClientMock).not.toHaveBeenCalled();
+    });
+
+    it.each(["monthly", "quarterly", "annual"])(
+      "creates a %s period as open without protected fields",
+      async (periodType) => {
+        const insert = vi.fn().mockResolvedValue({ error: null });
+        const from = vi.fn().mockReturnValue({ insert });
+        createClientMock.mockResolvedValue({ from });
+
+        const response = await POST(
+          createPeriodRequest(validPeriodBody({ period_type: periodType }))
+        );
+        const payload = await response.json();
+
+        expect(response.status).toBe(201);
+        expect(payload).toEqual({
+          success: true,
+          message: "Accounting period created as open.",
+        });
+        expect(from).toHaveBeenCalledWith("accounting_periods");
+        expect(insert).toHaveBeenCalledWith({
+          period_name: "March 2026",
+          financial_year: 2026,
+          period_type: periodType,
+          start_date: "2026-03-01",
+          end_date: "2026-03-31",
+          status: "open",
+        });
+      }
+    );
+
+    it("allows a period whose start and end dates are equal", async () => {
+      const insert = vi.fn().mockResolvedValue({ error: null });
+      createClientMock.mockResolvedValue({
+        from: vi.fn().mockReturnValue({ insert }),
+      });
+
+      const response = await POST(
+        createPeriodRequest(
+          validPeriodBody({
+            start_date: "2026-03-15",
+            end_date: "2026-03-15",
+          })
+        )
+      );
+
+      expect(response.status).toBe(201);
+      expect(insert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          start_date: "2026-03-15",
+          end_date: "2026-03-15",
+          status: "open",
+        })
+      );
+    });
+
+    it.each([
+      "status",
+      "created_by",
+      "created_at",
+      "updated_at",
+      "closed_by",
+      "closed_at",
+      "id",
+    ])("rejects a client-supplied %s field", async (field) => {
+      const response = await POST(
+        createPeriodRequest(validPeriodBody({ [field]: "client value" }))
+      );
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toEqual({
+        error: "Unsupported accounting period field.",
+      });
+      expect(createClientMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["blank name", { period_name: "   " }],
+      ["missing period name", { period_name: undefined }],
+      ["missing financial year", { financial_year: undefined }],
+      ["missing period type", { period_type: undefined }],
+      ["missing start date", { start_date: undefined }],
+      ["missing end date", { end_date: undefined }],
+      ["null financial year", { financial_year: null }],
+      ["non-numeric financial year", { financial_year: "2026" }],
+      ["unsupported period type", { period_type: "weekly" }],
+      ["invalid start date", { start_date: "2026-02-30" }],
+      ["invalid end date", { end_date: "2026-03-32" }],
+      ["end date before start date", { end_date: "2026-02-28" }],
+    ])("rejects %s before database access", async (_label, overrides) => {
+      const response = await POST(
+        createPeriodRequest(validPeriodBody(overrides))
+      );
+
+      expect(response.status).toBe(400);
+      expect(createClientMock).not.toHaveBeenCalled();
+    });
+
+    it("returns a safe conflict when the unique period key already exists", async () => {
+      const insert = vi.fn().mockResolvedValue({
+        error: {
+          code: "23505",
+          message: "private duplicate constraint details",
+        },
+      });
+      createClientMock.mockResolvedValue({
+        from: vi.fn().mockReturnValue({ insert }),
+      });
+
+      const response = await POST(createPeriodRequest(validPeriodBody()));
+      const payload = await response.json();
+
+      expect(response.status).toBe(409);
+      expect(payload).toEqual({
+        error: "A period with this name and financial year already exists.",
+      });
+      expect(JSON.stringify(payload)).not.toContain("private duplicate");
+    });
+
+    it("does not expose other database errors", async () => {
+      const insert = vi.fn().mockResolvedValue({
+        error: {
+          code: "42501",
+          message: "private row-level security policy detail",
+        },
+      });
+      createClientMock.mockResolvedValue({
+        from: vi.fn().mockReturnValue({ insert }),
+      });
+
+      const response = await POST(createPeriodRequest(validPeriodBody()));
+      const payload = await response.json();
+
+      expect(response.status).toBe(500);
+      expect(payload).toEqual({
+        error: "Unable to create accounting period.",
+      });
+      expect(JSON.stringify(payload)).not.toContain("private row-level");
     });
   });
 
