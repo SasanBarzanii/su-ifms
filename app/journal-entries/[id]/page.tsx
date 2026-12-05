@@ -69,6 +69,8 @@ function JournalEntryDetailsContent() {
   const [error, setError] = useState("");
   const [posting, setPosting] = useState(false);
   const [postingError, setPostingError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
@@ -172,6 +174,33 @@ function JournalEntryDetailsContent() {
     }
   }
 
+  async function submitJournalEntry() {
+    setSubmitting(true);
+    setSubmissionError("");
+
+    try {
+      const response = await fetch(
+        `/api/accounting/journal-entries/${entry.id}/submit`,
+        { method: "POST" }
+      );
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to submit the journal entry.");
+      }
+
+      setRefreshKey((current) => current + 1);
+    } catch (err) {
+      setSubmissionError(
+        err instanceof Error
+          ? err.message
+          : "Unable to submit the journal entry."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-slate-100 text-slate-800">
       <header className="bg-[#10294b] px-5 py-6 text-white md:px-8">
@@ -213,6 +242,29 @@ function JournalEntryDetailsContent() {
             </p>
           </div>
         </section>
+
+        {entry.status === "draft" && (
+          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-slate-600">
+                Submit this Draft journal for approval.
+              </p>
+              <button
+                type="button"
+                onClick={submitJournalEntry}
+                disabled={submitting}
+                className="rounded-lg bg-[#10294b] px-5 py-3 text-sm font-bold text-white hover:bg-[#193b66] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {submitting ? "Submitting..." : "Submit Journal"}
+              </button>
+            </div>
+            {submissionError && (
+              <p className="mt-3 text-sm text-red-700" role="alert">
+                {submissionError}
+              </p>
+            )}
+          </section>
+        )}
 
         {entry.status === "submitted" && (
           <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">

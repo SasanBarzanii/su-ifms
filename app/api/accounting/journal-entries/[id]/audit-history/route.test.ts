@@ -154,6 +154,14 @@ describe("Journal entry audit history API", () => {
       {
         action: "UPDATE",
         module: "accounting",
+        table_name: "journal_entries",
+        record_id: journalId,
+        description: "Journal entry submitted",
+        created_at: "2026-12-05T13:01:30Z",
+      },
+      {
+        action: "UPDATE",
+        module: "accounting",
         table_name: "journal_entry_lines",
         record_id: unrelatedLineId,
         description: "Unrelated journal line",
@@ -214,6 +222,13 @@ describe("Journal entry audit history API", () => {
     expect(payload).toEqual({
       success: true,
       audit_history: [
+        {
+          action: "UPDATE",
+          table_name: "journal_entries",
+          record_id: journalId,
+          description: "Journal entry submitted",
+          created_at: "2026-12-05T13:01:30Z",
+        },
         {
           action: "INSERT",
           table_name: "journal_entry_lines",
