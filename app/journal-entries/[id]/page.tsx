@@ -8,6 +8,11 @@ import {
   formatMonetaryTotal,
 } from "@/src/lib/journal-entry-validation";
 import { JournalEntryAuditHistory } from "@/components/journal-entry-audit-history";
+import {
+  handleJournalActionResponse,
+  JournalEntryWorkflowActions,
+  loadJournalActionPermissions,
+} from "@/components/journal-entry-workflow-actions";
 
 type JournalLine = {
   id: string;
@@ -72,6 +77,24 @@ function JournalEntryDetailsContent() {
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
+  const [actionPermissions, setActionPermissions] = useState({
+    canSubmit: false,
+    canApprove: false,
+  });
+
+  useEffect(() => {
+    let active = true;
+
+    void loadJournalActionPermissions().then((permissions) => {
+      if (active) {
+        setActionPermissions(permissions);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!id) return;
@@ -156,13 +179,11 @@ function JournalEntryDetailsContent() {
         `/api/accounting/journal-entries/${entry.id}/post`,
         { method: "POST" }
       );
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || "Unable to post the journal entry.");
-      }
-
-      setRefreshKey((current) => current + 1);
+      await handleJournalActionResponse(
+        response,
+        "Unable to post the journal entry.",
+        () => setRefreshKey((current) => current + 1)
+      );
     } catch (err) {
       setPostingError(
         err instanceof Error
@@ -183,13 +204,11 @@ function JournalEntryDetailsContent() {
         `/api/accounting/journal-entries/${entry.id}/submit`,
         { method: "POST" }
       );
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || "Unable to submit the journal entry.");
-      }
-
-      setRefreshKey((current) => current + 1);
+      await handleJournalActionResponse(
+        response,
+        "Unable to submit the journal entry.",
+        () => setRefreshKey((current) => current + 1)
+      );
     } catch (err) {
       setSubmissionError(
         err instanceof Error
@@ -243,51 +262,17 @@ function JournalEntryDetailsContent() {
           </div>
         </section>
 
-        {entry.status === "draft" && (
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-slate-600">
-                Submit this Draft journal for approval.
-              </p>
-              <button
-                type="button"
-                onClick={submitJournalEntry}
-                disabled={submitting}
-                className="rounded-lg bg-[#10294b] px-5 py-3 text-sm font-bold text-white hover:bg-[#193b66] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {submitting ? "Submitting..." : "Submit Journal"}
-              </button>
-            </div>
-            {submissionError && (
-              <p className="mt-3 text-sm text-red-700" role="alert">
-                {submissionError}
-              </p>
-            )}
-          </section>
-        )}
-
-        {entry.status === "submitted" && (
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-slate-600">
-                Approve and post this submitted journal.
-              </p>
-              <button
-                type="button"
-                onClick={postJournalEntry}
-                disabled={posting}
-                className="rounded-lg bg-[#10294b] px-5 py-3 text-sm font-bold text-white hover:bg-[#193b66] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {posting ? "Posting..." : "Approve and Post"}
-              </button>
-            </div>
-            {postingError && (
-              <p className="mt-3 text-sm text-red-700" role="alert">
-                {postingError}
-              </p>
-            )}
-          </section>
-        )}
+        <JournalEntryWorkflowActions
+          status={entry.status}
+          canSubmit={actionPermissions.canSubmit}
+          canApprove={actionPermissions.canApprove}
+          submitting={submitting}
+          posting={posting}
+          submissionError={submissionError}
+          postingError={postingError}
+          onSubmit={() => void submitJournalEntry()}
+          onPost={() => void postJournalEntry()}
+        />
 
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-lg font-bold text-[#10294b]">Description</h2>

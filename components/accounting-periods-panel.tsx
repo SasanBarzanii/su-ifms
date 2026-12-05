@@ -2,8 +2,10 @@
 
 import {
   Fragment,
+  useCallback,
   useEffect,
   useReducer,
+  useRef,
   useState,
   type ChangeEvent,
   type FormEvent,
@@ -17,6 +19,77 @@ type AccountingPeriod = {
   end_date: string;
   status: "open" | "closed" | "locked";
 };
+
+export type PeriodListState = {
+  periods: AccountingPeriod[];
+  loading: boolean;
+  error: string;
+  requestVersion: number;
+};
+
+type PeriodListAction =
+  | { type: "request-started"; requestVersion: number }
+  | {
+      type: "request-succeeded";
+      requestVersion: number;
+      periods: AccountingPeriod[];
+    }
+  | {
+      type: "request-failed";
+      requestVersion: number;
+      error: string;
+    }
+  | {
+      type: "period-transition-succeeded";
+      requestVersion: number;
+      periodId: string;
+      status: "closed" | "locked";
+    };
+
+export const INITIAL_PERIOD_LIST_STATE: PeriodListState = {
+  periods: [],
+  loading: true,
+  error: "",
+  requestVersion: 0,
+};
+
+export function periodListReducer(
+  state: PeriodListState,
+  action: PeriodListAction
+): PeriodListState {
+  switch (action.type) {
+    case "request-started":
+      return action.requestVersion > state.requestVersion
+        ? { ...state, requestVersion: action.requestVersion }
+        : state;
+    case "request-succeeded":
+      return action.requestVersion === state.requestVersion
+        ? {
+            ...state,
+            periods: action.periods,
+            loading: false,
+            error: "",
+          }
+        : state;
+    case "request-failed":
+      return action.requestVersion === state.requestVersion
+        ? { ...state, loading: false, error: action.error }
+        : state;
+    case "period-transition-succeeded":
+      return action.requestVersion > state.requestVersion
+        ? {
+            ...state,
+            requestVersion: action.requestVersion,
+            loading: false,
+            periods: state.periods.map((period) =>
+              period.id === action.periodId
+                ? { ...period, status: action.status }
+                : period
+            ),
+          }
+        : state;
+  }
+}
 
 type AuditHistoryRecord = {
   action: string;
@@ -529,9 +602,11 @@ export default function AccountingPeriodsPanel({
   canClose: boolean;
   canViewAuditHistory: boolean;
 }) {
-  const [periods, setPeriods] = useState<AccountingPeriod[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [periodList, dispatchPeriodList] = useReducer(
+    periodListReducer,
+    INITIAL_PERIOD_LIST_STATE
+  );
+  const periodListRequestVersion = useRef(0);
   const [creating, setCreating] = useState(false);
   const [closingPeriodId, setClosingPeriodId] = useState<string | null>(null);
   const [lockingPeriodId, setLockingPeriodId] = useState<string | null>(null);
@@ -547,23 +622,37 @@ export default function AccountingPeriodsPanel({
     EMPTY_PERIOD_AUDIT_HISTORY
   );
 
+  const refreshPeriods = useCallback(async () => {
+    const requestVersion = ++periodListRequestVersion.current;
+    dispatchPeriodList({ type: "request-started", requestVersion });
+
+    try {
+      const currentPeriods = await fetchAccountingPeriods();
+      dispatchPeriodList({
+        type: "request-succeeded",
+        requestVersion,
+        periods: currentPeriods,
+      });
+    } catch (err) {
+      console.error("Accounting periods loading error:", err);
+      dispatchPeriodList({
+        type: "request-failed",
+        requestVersion,
+        error:
+          err instanceof Error
+            ? err.message
+            : "Unable to load accounting periods.",
+      });
+    }
+  }, []);
+
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
-      void fetchAccountingPeriods()
-        .then(setPeriods)
-        .catch((err: unknown) => {
-          console.error("Accounting periods loading error:", err);
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Unable to load accounting periods."
-          );
-        })
-        .finally(() => setLoading(false));
+      void refreshPeriods();
     }, 0);
 
     return () => window.clearTimeout(timeoutId);
-  }, []);
+  }, [refreshPeriods]);
 
   async function createPeriod(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -591,18 +680,7 @@ export default function AccountingPeriodsPanel({
 
       setCreateSuccess(data.message || "Accounting period created as open.");
       setDraft(EMPTY_PERIOD_DRAFT);
-
-      try {
-        setPeriods(await fetchAccountingPeriods());
-        setError("");
-      } catch (refreshError) {
-        console.error("Accounting periods refresh error:", refreshError);
-        setError(
-          refreshError instanceof Error
-            ? refreshError.message
-            : "Unable to load accounting periods."
-        );
-      }
+      await refreshPeriods();
     } catch (err) {
       console.error("Accounting period creation error:", err);
       setCreateError(
@@ -655,12 +733,13 @@ export default function AccountingPeriodsPanel({
 
     try {
       const data = await closeAccountingPeriodRequest(periodId);
-
-      setPeriods((current) =>
-        current.map((period) =>
-          period.id === periodId ? { ...period, status: "closed" } : period
-        )
-      );
+      const requestVersion = ++periodListRequestVersion.current;
+      dispatchPeriodList({
+        type: "period-transition-succeeded",
+        requestVersion,
+        periodId,
+        status: "closed",
+      });
       setCloseSuccess(data.message || "Accounting period closed.");
       dispatchAuditHistory({ type: "period-closed", periodId });
     } catch (err) {
@@ -682,12 +761,13 @@ export default function AccountingPeriodsPanel({
 
     try {
       const data = await lockAccountingPeriodRequest(periodId);
-
-      setPeriods((current) =>
-        current.map((period) =>
-          period.id === periodId ? { ...period, status: "locked" } : period
-        )
-      );
+      const requestVersion = ++periodListRequestVersion.current;
+      dispatchPeriodList({
+        type: "period-transition-succeeded",
+        requestVersion,
+        periodId,
+        status: "locked",
+      });
       setLockSuccess(data.message || "Accounting period locked.");
       dispatchAuditHistory({ type: "period-locked", periodId });
     } catch (err) {
@@ -704,9 +784,9 @@ export default function AccountingPeriodsPanel({
 
   return (
     <AccountingPeriodRegister
-      periods={periods}
-      loading={loading}
-      error={error}
+      periods={periodList.periods}
+      loading={periodList.loading}
+      error={periodList.error}
       canCreate={canCreate}
       canClose={canClose}
       lockingPeriodId={lockingPeriodId}

@@ -4,9 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AccountingPeriodRegister,
   EMPTY_PERIOD_AUDIT_HISTORY,
+  INITIAL_PERIOD_LIST_STATE,
   closeAccountingPeriodRequest,
   lockAccountingPeriodRequest,
   periodAuditHistoryReducer,
+  periodListReducer,
 } from "./accounting-periods-panel";
 
 type RegisterProps = ComponentProps<typeof AccountingPeriodRegister>;
@@ -75,8 +77,176 @@ function loadedAuditHistory(periodId: string) {
   });
 }
 
+function loadedPeriodList(
+  periods: RegisterProps["periods"],
+  requestVersion = 1
+) {
+  const started = periodListReducer(INITIAL_PERIOD_LIST_STATE, {
+    type: "request-started",
+    requestVersion,
+  });
+
+  return periodListReducer(started, {
+    type: "request-succeeded",
+    requestVersion,
+    periods,
+  });
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("Accounting period list request freshness", () => {
+  const openPeriodA = {
+    id: "period-a",
+    period_name: "Period A",
+    financial_year: 2026,
+    start_date: "2026-03-01",
+    end_date: "2026-03-31",
+    status: "open" as const,
+  };
+  const closedPeriodA = { ...openPeriodA, status: "closed" as const };
+  const lockedPeriodA = { ...openPeriodA, status: "locked" as const };
+
+  it("does not let a stale Open response overwrite a completed close", () => {
+    const listWithOpenPeriod = loadedPeriodList([openPeriodA]);
+    const pendingList = periodListReducer(listWithOpenPeriod, {
+      type: "request-started",
+      requestVersion: 2,
+    });
+    const afterClose = periodListReducer(pendingList, {
+      type: "period-transition-succeeded",
+      requestVersion: 3,
+      periodId: "period-a",
+      status: "closed",
+    });
+
+    expect(
+      periodListReducer(afterClose, {
+        type: "request-succeeded",
+        requestVersion: 2,
+        periods: [openPeriodA],
+      })
+    ).toBe(afterClose);
+    expect(afterClose.periods).toEqual([closedPeriodA]);
+  });
+
+  it("does not let a stale Closed response overwrite a completed lock", () => {
+    const listWithClosedPeriod = loadedPeriodList([closedPeriodA]);
+    const pendingList = periodListReducer(listWithClosedPeriod, {
+      type: "request-started",
+      requestVersion: 2,
+    });
+    const afterLock = periodListReducer(pendingList, {
+      type: "period-transition-succeeded",
+      requestVersion: 3,
+      periodId: "period-a",
+      status: "locked",
+    });
+
+    expect(
+      periodListReducer(afterLock, {
+        type: "request-succeeded",
+        requestVersion: 2,
+        periods: [closedPeriodA],
+      })
+    ).toBe(afterLock);
+    expect(afterLock.periods).toEqual([lockedPeriodA]);
+  });
+
+  it("does not let a pre-creation response remove a newly created period", () => {
+    const initialRequest = periodListReducer(INITIAL_PERIOD_LIST_STATE, {
+      type: "request-started",
+      requestVersion: 1,
+    });
+    const creationRefresh = periodListReducer(initialRequest, {
+      type: "request-started",
+      requestVersion: 2,
+    });
+    const createdPeriod = {
+      ...openPeriodA,
+      id: "period-created",
+      period_name: "Created period",
+    };
+    const afterStaleResponse = periodListReducer(creationRefresh, {
+      type: "request-succeeded",
+      requestVersion: 1,
+      periods: [],
+    });
+    const afterCurrentResponse = periodListReducer(afterStaleResponse, {
+      type: "request-succeeded",
+      requestVersion: 2,
+      periods: [createdPeriod],
+    });
+
+    expect(afterStaleResponse).toBe(creationRefresh);
+    expect(afterCurrentResponse.periods).toEqual([createdPeriod]);
+  });
+
+  it("applies the newest list response and ignores older success and failure", () => {
+    const firstRequest = periodListReducer(INITIAL_PERIOD_LIST_STATE, {
+      type: "request-started",
+      requestVersion: 1,
+    });
+    const secondRequest = periodListReducer(firstRequest, {
+      type: "request-started",
+      requestVersion: 2,
+    });
+    const newestPeriods = [{ ...openPeriodA, period_name: "Newest result" }];
+    const afterNewestResponse = periodListReducer(secondRequest, {
+      type: "request-succeeded",
+      requestVersion: 2,
+      periods: newestPeriods,
+    });
+
+    expect(
+      periodListReducer(afterNewestResponse, {
+        type: "request-succeeded",
+        requestVersion: 1,
+        periods: [openPeriodA],
+      })
+    ).toBe(afterNewestResponse);
+    expect(
+      periodListReducer(afterNewestResponse, {
+        type: "request-failed",
+        requestVersion: 1,
+        error: "stale failure",
+      })
+    ).toBe(afterNewestResponse);
+    expect(afterNewestResponse.periods).toEqual(newestPeriods);
+    expect(afterNewestResponse.loading).toBe(false);
+    expect(afterNewestResponse.error).toBe("");
+  });
+
+  it("keeps loading and error state unchanged for stale failures", () => {
+    const firstRequest = periodListReducer(INITIAL_PERIOD_LIST_STATE, {
+      type: "request-started",
+      requestVersion: 1,
+    });
+    const currentRequest = periodListReducer(firstRequest, {
+      type: "request-started",
+      requestVersion: 2,
+    });
+
+    expect(
+      periodListReducer(currentRequest, {
+        type: "request-failed",
+        requestVersion: 1,
+        error: "stale failure",
+      })
+    ).toBe(currentRequest);
+    expect(currentRequest.loading).toBe(true);
+
+    const currentFailure = periodListReducer(currentRequest, {
+      type: "request-failed",
+      requestVersion: 2,
+      error: "current failure",
+    });
+
+    expect(currentFailure.loading).toBe(false);
+    expect(currentFailure.error).toBe("current failure");
+  });
 });
 
 describe("Accounting period audit-history lifecycle updates", () => {
