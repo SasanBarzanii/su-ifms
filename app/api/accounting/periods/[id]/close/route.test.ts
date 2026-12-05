@@ -36,6 +36,21 @@ function createRequest(body?: string) {
   );
 }
 
+function createEmptyBodyRequest() {
+  return new Request(
+    `http://localhost/api/accounting/periods/${periodId}/close`,
+    {
+      method: "POST",
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.close();
+        },
+      }),
+      duplex: "half",
+    } as RequestInit & { duplex: "half" }
+  );
+}
+
 function configureClient({
   period = { id: periodId, status: "open" },
   periodError = null,
@@ -141,6 +156,18 @@ describe("Close accounting period API", () => {
     expect(closeQuery.select).toHaveBeenCalledWith("id");
     expect(response.status).toBe(200);
     expect(payload).toEqual({
+      success: true,
+      message: "Accounting period closed.",
+    });
+  });
+
+  it("accepts an empty but non-null request stream", async () => {
+    configureClient();
+
+    const response = await POST(createEmptyBodyRequest(), routeContext());
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
       success: true,
       message: "Accounting period closed.",
     });

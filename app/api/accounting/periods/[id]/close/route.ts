@@ -11,6 +11,26 @@ function conflict(message: string) {
   return NextResponse.json({ error: message }, { status: 409 });
 }
 
+async function hasRequestBody(request: Request): Promise<boolean> {
+  const reader = request.body?.getReader();
+
+  if (!reader) return false;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done) return false;
+      if (value.byteLength > 0) {
+        await reader.cancel();
+        return true;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export async function POST(request: Request, context: RouteContext) {
   try {
     const canView = await requirePermission("accounting", "view");
@@ -40,7 +60,7 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
-    if (request.body !== null) {
+    if (await hasRequestBody(request)) {
       return NextResponse.json(
         { error: "Closing an accounting period does not accept a request body." },
         { status: 400 }

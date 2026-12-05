@@ -102,6 +102,20 @@ async function fetchAccountingPeriodAuditHistory(
   };
 }
 
+export async function closeAccountingPeriodRequest(periodId: string) {
+  const response = await fetch(
+    `/api/accounting/periods/${encodeURIComponent(periodId)}/close`,
+    { method: "POST", body: null }
+  );
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || "Unable to close accounting period.");
+  }
+
+  return data;
+}
+
 export function AccountingPeriodRegister({
   periods,
   loading,
@@ -525,15 +539,7 @@ export default function AccountingPeriodsPanel({
     setClosingPeriodId(periodId);
 
     try {
-      const response = await fetch(
-        `/api/accounting/periods/${encodeURIComponent(periodId)}/close`,
-        { method: "POST" }
-      );
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || "Unable to close accounting period.");
-      }
+      const data = await closeAccountingPeriodRequest(periodId);
 
       setPeriods((current) =>
         current.map((period) =>

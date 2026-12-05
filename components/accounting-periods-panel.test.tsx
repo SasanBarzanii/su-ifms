@@ -1,7 +1,10 @@
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { AccountingPeriodRegister } from "./accounting-periods-panel";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  AccountingPeriodRegister,
+  closeAccountingPeriodRequest,
+} from "./accounting-periods-panel";
 
 type RegisterProps = ComponentProps<typeof AccountingPeriodRegister>;
 
@@ -44,6 +47,10 @@ function renderRegister(overrides: Partial<RegisterProps> = {}) {
     })
   );
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("Accounting Period register display", () => {
   it("renders the empty state when no periods are available", () => {
@@ -129,6 +136,24 @@ describe("Accounting Period register display", () => {
     expect(viewOnlyMarkup).not.toContain("Close period");
     expect(closeMarkup).toContain("Close period");
     expect(closeMarkup.match(/Close period/g)).toHaveLength(1);
+  });
+
+  it("sends the close request with an explicitly empty body", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        message: "Accounting period closed.",
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await closeAccountingPeriodRequest("period-id");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/accounting/periods/period-id/close",
+      { method: "POST", body: null }
+    );
   });
 
   it("does not expose audit records without audit.view", () => {
