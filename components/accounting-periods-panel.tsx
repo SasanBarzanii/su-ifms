@@ -1,0 +1,815 @@
+"use client";
+
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
+
+type AccountingPeriod = {
+  id: string;
+  period_name: string;
+  financial_year: number;
+  start_date: string;
+  end_date: string;
+  status: "open" | "closed" | "locked";
+};
+
+export type PeriodListState = {
+  periods: AccountingPeriod[];
+  loading: boolean;
+  error: string;
+  requestVersion: number;
+};
+
+type PeriodListAction =
+  | { type: "request-started"; requestVersion: number }
+  | {
+      type: "request-succeeded";
+      requestVersion: number;
+      periods: AccountingPeriod[];
+    }
+  | {
+      type: "request-failed";
+      requestVersion: number;
+      error: string;
+    }
+  | {
+      type: "period-transition-succeeded";
+      requestVersion: number;
+      periodId: string;
+      status: "closed" | "locked";
+    };
+
+export const INITIAL_PERIOD_LIST_STATE: PeriodListState = {
+  periods: [],
+  loading: true,
+  error: "",
+  requestVersion: 0,
+};
+
+export function periodListReducer(
+  state: PeriodListState,
+  action: PeriodListAction
+): PeriodListState {
+  switch (action.type) {
+    case "request-started":
+      return action.requestVersion > state.requestVersion
+        ? { ...state, requestVersion: action.requestVersion }
+        : state;
+    case "request-succeeded":
+      return action.requestVersion === state.requestVersion
+        ? {
+            ...state,
+            periods: action.periods,
+            loading: false,
+            error: "",
+          }
+        : state;
+    case "request-failed":
+      return action.requestVersion === state.requestVersion
+        ? { ...state, loading: false, error: action.error }
+        : state;
+    case "period-transition-succeeded":
+      return action.requestVersion > state.requestVersion
+        ? {
+            ...state,
+            requestVersion: action.requestVersion,
+            loading: false,
+            periods: state.periods.map((period) =>
+              period.id === action.periodId
+                ? { ...period, status: action.status }
+                : period
+            ),
+          }
+        : state;
+  }
+}
+
+type AuditHistoryRecord = {
+  action: string;
+  description: string | null;
+  created_at: string;
+};
+
+export type PeriodAuditHistoryState = {
+  periodId: string | null;
+  records: AuditHistoryRecord[];
+  available: boolean | null;
+  loading: boolean;
+  error: string;
+};
+
+type PeriodAuditHistoryAction =
+  | { type: "select"; periodId: string }
+  | {
+      type: "loaded";
+      periodId: string;
+      available: boolean;
+      records: AuditHistoryRecord[];
+    }
+  | { type: "failed"; periodId: string; error: string }
+  | { type: "period-closed"; periodId: string }
+  | { type: "period-locked"; periodId: string }
+  | { type: "toggle-closed"; periodId: string };
+
+export const EMPTY_PERIOD_AUDIT_HISTORY: PeriodAuditHistoryState = {
+  periodId: null,
+  records: [],
+  available: null,
+  loading: false,
+  error: "",
+};
+
+export function periodAuditHistoryReducer(
+  state: PeriodAuditHistoryState,
+  action: PeriodAuditHistoryAction
+): PeriodAuditHistoryState {
+  switch (action.type) {
+    case "select":
+      return {
+        ...EMPTY_PERIOD_AUDIT_HISTORY,
+        periodId: action.periodId,
+        loading: true,
+      };
+    case "loaded":
+      return state.periodId === action.periodId
+        ? {
+            ...state,
+            records: action.records,
+            available: action.available,
+            loading: false,
+            error: "",
+          }
+        : state;
+    case "failed":
+      return state.periodId === action.periodId
+        ? {
+            ...state,
+            records: [],
+            available: null,
+            loading: false,
+            error: action.error,
+          }
+        : state;
+    case "period-closed":
+    case "period-locked":
+    case "toggle-closed":
+      return state.periodId === action.periodId
+        ? EMPTY_PERIOD_AUDIT_HISTORY
+        : state;
+  }
+}
+
+type AccountingPeriodRegisterProps = {
+  periods: AccountingPeriod[];
+  loading: boolean;
+  error: string;
+  canCreate: boolean;
+  canClose: boolean;
+  lockingPeriodId: string | null;
+  canViewAuditHistory: boolean;
+  creating: boolean;
+  closingPeriodId: string | null;
+  createError: string;
+  createSuccess: string;
+  closeError: string;
+  closeSuccess: string;
+  lockError: string;
+  lockSuccess: string;
+  auditHistoryPeriodId: string | null;
+  auditHistory: AuditHistoryRecord[];
+  auditHistoryAvailable: boolean | null;
+  auditHistoryLoading: boolean;
+  auditHistoryError: string;
+  draft: PeriodDraft;
+  onCreate: (event: FormEvent<HTMLFormElement>) => void;
+  onClosePeriod: (periodId: string) => void;
+  onLockPeriod: (periodId: string) => void;
+  onDraftChange: (field: keyof PeriodDraft, value: string) => void;
+  onToggleAuditHistory: (periodId: string) => void;
+};
+
+type PeriodDraft = {
+  period_name: string;
+  financial_year: string;
+  period_type: string;
+  start_date: string;
+  end_date: string;
+};
+
+const EMPTY_PERIOD_DRAFT: PeriodDraft = {
+  period_name: "",
+  financial_year: "",
+  period_type: "",
+  start_date: "",
+  end_date: "",
+};
+
+async function fetchAccountingPeriods(): Promise<AccountingPeriod[]> {
+  const response = await fetch("/api/accounting/periods", {
+    cache: "no-store",
+  });
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || "Unable to load accounting periods.");
+  }
+
+  return data.periods ?? [];
+}
+
+async function fetchAccountingPeriodAuditHistory(
+  periodId: string
+): Promise<{ available: boolean; records: AuditHistoryRecord[] }> {
+  const response = await fetch(
+    `/api/accounting/periods/${encodeURIComponent(periodId)}/audit-history`,
+    { cache: "no-store" }
+  );
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      data.error || "Unable to load accounting period audit history."
+    );
+  }
+
+  if (data.audit_history_available !== true) {
+    return { available: false, records: [] };
+  }
+
+  return {
+    available: true,
+    records: Array.isArray(data.audit_history) ? data.audit_history : [],
+  };
+}
+
+export async function closeAccountingPeriodRequest(periodId: string) {
+  const response = await fetch(
+    `/api/accounting/periods/${encodeURIComponent(periodId)}/close`,
+    { method: "POST", body: null }
+  );
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || "Unable to close accounting period.");
+  }
+
+  return data;
+}
+
+export async function lockAccountingPeriodRequest(periodId: string) {
+  const response = await fetch(
+    `/api/accounting/periods/${encodeURIComponent(periodId)}/lock`,
+    { method: "POST", body: null }
+  );
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || "Unable to lock accounting period.");
+  }
+
+  return data;
+}
+
+export function AccountingPeriodRegister({
+  periods,
+  loading,
+  error,
+  canCreate,
+  canClose,
+  lockingPeriodId,
+  canViewAuditHistory,
+  creating,
+  closingPeriodId,
+  createError,
+  createSuccess,
+  closeError,
+  closeSuccess,
+  lockError,
+  lockSuccess,
+  auditHistoryPeriodId,
+  auditHistory,
+  auditHistoryAvailable,
+  auditHistoryLoading,
+  auditHistoryError,
+  draft,
+  onCreate,
+  onClosePeriod,
+  onLockPeriod,
+  onDraftChange,
+  onToggleAuditHistory,
+}: AccountingPeriodRegisterProps) {
+  function updateDraft(
+    field: keyof PeriodDraft,
+    event: ChangeEvent<HTMLInputElement | HTMLSelectElement>
+  ) {
+    onDraftChange(field, event.target.value);
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h3 className="font-bold text-[#10294b]">Accounting Period Register</h3>
+        <p className="mt-1 text-xs text-slate-500">
+          View accounting periods and their statuses.
+        </p>
+      </div>
+
+      {canCreate && (
+        <form
+          onSubmit={onCreate}
+          className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+        >
+          <h4 className="font-bold text-[#10294b]">Create Accounting Period</h4>
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="block">
+              <span className="mb-2 block text-sm font-semibold">
+                Period Name *
+              </span>
+              <input
+                required
+                value={draft.period_name}
+                onChange={(event) => updateDraft("period_name", event)}
+                className="w-full rounded-lg border border-slate-300 p-3"
+              />
+            </label>
+
+            <label className="block">
+              <span className="mb-2 block text-sm font-semibold">
+                Financial Year *
+              </span>
+              <input
+                type="number"
+                step="any"
+                required
+                value={draft.financial_year}
+                onChange={(event) => updateDraft("financial_year", event)}
+                className="w-full rounded-lg border border-slate-300 p-3"
+              />
+            </label>
+
+            <label className="block">
+              <span className="mb-2 block text-sm font-semibold">
+                Period Type *
+              </span>
+              <select
+                required
+                value={draft.period_type}
+                onChange={(event) => updateDraft("period_type", event)}
+                className="w-full rounded-lg border border-slate-300 bg-white p-3"
+              >
+                <option value="">Select a period type</option>
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="annual">Annual</option>
+              </select>
+            </label>
+
+            <label className="block">
+              <span className="mb-2 block text-sm font-semibold">
+                Start Date *
+              </span>
+              <input
+                type="date"
+                required
+                value={draft.start_date}
+                onChange={(event) => updateDraft("start_date", event)}
+                className="w-full rounded-lg border border-slate-300 p-3"
+              />
+            </label>
+
+            <label className="block">
+              <span className="mb-2 block text-sm font-semibold">
+                End Date *
+              </span>
+              <input
+                type="date"
+                required
+                value={draft.end_date}
+                onChange={(event) => updateDraft("end_date", event)}
+                className="w-full rounded-lg border border-slate-300 p-3"
+              />
+            </label>
+          </div>
+
+          {createError && (
+            <p role="alert" className="text-sm text-red-700">
+              {createError}
+            </p>
+          )}
+          {createSuccess && (
+            <p role="status" className="text-sm text-green-700">
+              {createSuccess}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={creating}
+            className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#193b66] disabled:opacity-50"
+          >
+            {creating ? "Creating..." : "Create Period"}
+          </button>
+        </form>
+      )}
+
+      {closeError && (
+        <p role="alert" className="text-sm text-red-700">
+          {closeError}
+        </p>
+      )}
+      {closeSuccess && (
+        <p role="status" className="text-sm text-green-700">
+          {closeSuccess}
+        </p>
+      )}
+      {lockError && (
+        <p role="alert" className="text-sm text-red-700">
+          {lockError}
+        </p>
+      )}
+      {lockSuccess && (
+        <p role="status" className="text-sm text-green-700">
+          {lockSuccess}
+        </p>
+      )}
+
+      {loading ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-12 text-center">
+          Loading accounting periods...
+        </div>
+      ) : error ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800"
+        >
+          {error}
+        </div>
+      ) : periods.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">
+          No accounting periods are available.
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+          <table className="w-full min-w-[800px] text-left text-sm">
+            <thead className="bg-slate-100 text-xs text-slate-500">
+              <tr>
+                <th className="p-3">Period</th>
+                <th className="p-3">Financial Year</th>
+                <th className="p-3">Start Date</th>
+                <th className="p-3">End Date</th>
+                <th className="p-3">Status</th>
+                <th className="p-3">Audit History</th>
+                <th className="p-3">Period Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {periods.map((period) => {
+                const isAuditHistoryOpen =
+                  canViewAuditHistory && auditHistoryPeriodId === period.id;
+
+                return (
+                  <Fragment key={period.id}>
+                    <tr>
+                      <td className="p-3 font-medium text-[#10294b]">
+                        {period.period_name}
+                      </td>
+                      <td className="p-3">{period.financial_year}</td>
+                      <td className="p-3">{period.start_date}</td>
+                      <td className="p-3">{period.end_date}</td>
+                      <td className="p-3 capitalize">{period.status}</td>
+                      <td className="p-3">
+                        {canViewAuditHistory ? (
+                          <button
+                            type="button"
+                            aria-expanded={isAuditHistoryOpen}
+                            disabled={auditHistoryLoading}
+                            onClick={() => onToggleAuditHistory(period.id)}
+                            className="font-semibold text-blue-800 underline disabled:opacity-50"
+                          >
+                            {isAuditHistoryOpen
+                              ? "Hide history"
+                              : "View history"}
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-500">
+                            Audit history permission required
+                          </span>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        {canClose && period.status === "open" ? (
+                          <button
+                            type="button"
+                            disabled={
+                              closingPeriodId !== null ||
+                              lockingPeriodId !== null
+                            }
+                            onClick={() => onClosePeriod(period.id)}
+                            className="font-semibold text-red-700 underline disabled:opacity-50"
+                          >
+                            {closingPeriodId === period.id
+                              ? "Closing..."
+                              : "Close period"}
+                          </button>
+                        ) : canClose && period.status === "closed" ? (
+                          <button
+                            type="button"
+                            disabled={
+                              closingPeriodId !== null ||
+                              lockingPeriodId !== null
+                            }
+                            onClick={() => onLockPeriod(period.id)}
+                            className="font-semibold text-amber-700 underline disabled:opacity-50"
+                          >
+                            {lockingPeriodId === period.id
+                              ? "Locking..."
+                              : "Lock period"}
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
+                      </td>
+                    </tr>
+                    {isAuditHistoryOpen && (
+                      <tr>
+                        <td colSpan={7} className="bg-slate-50 p-4">
+                          {auditHistoryLoading ? (
+                            <p role="status">Loading audit history...</p>
+                          ) : auditHistoryError ? (
+                            <p role="alert" className="text-sm text-red-700">
+                              {auditHistoryError}
+                            </p>
+                          ) : auditHistoryAvailable === false ? (
+                            <p className="text-sm text-amber-800">
+                              You do not have permission to view audit history.
+                            </p>
+                          ) : auditHistory.length === 0 ? (
+                            <p className="text-sm text-slate-500">
+                              No audit history is available for this period.
+                            </p>
+                          ) : (
+                            <ul className="space-y-3">
+                              {auditHistory.map((record, index) => (
+                                <li
+                                  key={`${record.created_at}-${index}`}
+                                  className="rounded-lg border border-slate-200 bg-white p-3"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-xs font-bold uppercase text-blue-800">
+                                      {record.action}
+                                    </span>
+                                    <time
+                                      className="text-xs text-slate-500"
+                                      dateTime={record.created_at}
+                                    >
+                                      {record.created_at}
+                                    </time>
+                                  </div>
+                                  <p className="mt-2 text-sm text-slate-800">
+                                    {record.description ||
+                                      "No description available."}
+                                  </p>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function AccountingPeriodsPanel({
+  canCreate,
+  canClose,
+  canViewAuditHistory,
+}: {
+  canCreate: boolean;
+  canClose: boolean;
+  canViewAuditHistory: boolean;
+}) {
+  const [periodList, dispatchPeriodList] = useReducer(
+    periodListReducer,
+    INITIAL_PERIOD_LIST_STATE
+  );
+  const periodListRequestVersion = useRef(0);
+  const [creating, setCreating] = useState(false);
+  const [closingPeriodId, setClosingPeriodId] = useState<string | null>(null);
+  const [lockingPeriodId, setLockingPeriodId] = useState<string | null>(null);
+  const [createError, setCreateError] = useState("");
+  const [createSuccess, setCreateSuccess] = useState("");
+  const [closeError, setCloseError] = useState("");
+  const [closeSuccess, setCloseSuccess] = useState("");
+  const [lockError, setLockError] = useState("");
+  const [lockSuccess, setLockSuccess] = useState("");
+  const [draft, setDraft] = useState<PeriodDraft>(EMPTY_PERIOD_DRAFT);
+  const [auditHistory, dispatchAuditHistory] = useReducer(
+    periodAuditHistoryReducer,
+    EMPTY_PERIOD_AUDIT_HISTORY
+  );
+
+  const refreshPeriods = useCallback(async () => {
+    const requestVersion = ++periodListRequestVersion.current;
+    dispatchPeriodList({ type: "request-started", requestVersion });
+
+    try {
+      const currentPeriods = await fetchAccountingPeriods();
+      dispatchPeriodList({
+        type: "request-succeeded",
+        requestVersion,
+        periods: currentPeriods,
+      });
+    } catch (err) {
+      console.error("Accounting periods loading error:", err);
+      dispatchPeriodList({
+        type: "request-failed",
+        requestVersion,
+        error:
+          err instanceof Error
+            ? err.message
+            : "Unable to load accounting periods.",
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      void refreshPeriods();
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [refreshPeriods]);
+
+  async function createPeriod(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setCreateError("");
+    setCreateSuccess("");
+    setCreating(true);
+
+    try {
+      const response = await fetch("/api/accounting/periods", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          period_name: draft.period_name,
+          financial_year: Number(draft.financial_year),
+          period_type: draft.period_type,
+          start_date: draft.start_date,
+          end_date: draft.end_date,
+        }),
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Unable to create accounting period.");
+      }
+
+      setCreateSuccess(data.message || "Accounting period created as open.");
+      setDraft(EMPTY_PERIOD_DRAFT);
+      await refreshPeriods();
+    } catch (err) {
+      console.error("Accounting period creation error:", err);
+      setCreateError(
+        err instanceof Error
+          ? err.message
+          : "Unable to create accounting period."
+      );
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  function updateDraft(field: keyof PeriodDraft, value: string) {
+    setDraft((current) => ({ ...current, [field]: value }));
+  }
+
+  async function toggleAuditHistory(periodId: string) {
+    if (auditHistory.periodId === periodId) {
+      dispatchAuditHistory({ type: "toggle-closed", periodId });
+      return;
+    }
+
+    dispatchAuditHistory({ type: "select", periodId });
+
+    try {
+      const result = await fetchAccountingPeriodAuditHistory(periodId);
+      dispatchAuditHistory({
+        type: "loaded",
+        periodId,
+        records: result.records,
+        available: result.available,
+      });
+    } catch (err) {
+      console.error("Accounting period audit history loading failed.");
+      dispatchAuditHistory({
+        type: "failed",
+        periodId,
+        error:
+          err instanceof Error
+            ? err.message
+            : "Unable to load accounting period audit history.",
+      });
+    }
+  }
+
+  async function closePeriod(periodId: string) {
+    setCloseError("");
+    setCloseSuccess("");
+    setClosingPeriodId(periodId);
+
+    try {
+      const data = await closeAccountingPeriodRequest(periodId);
+      const requestVersion = ++periodListRequestVersion.current;
+      dispatchPeriodList({
+        type: "period-transition-succeeded",
+        requestVersion,
+        periodId,
+        status: "closed",
+      });
+      setCloseSuccess(data.message || "Accounting period closed.");
+      dispatchAuditHistory({ type: "period-closed", periodId });
+    } catch (err) {
+      console.error("Accounting period close request failed.");
+      setCloseError(
+        err instanceof Error
+          ? err.message
+          : "Unable to close accounting period."
+      );
+    } finally {
+      setClosingPeriodId(null);
+    }
+  }
+
+  async function lockPeriod(periodId: string) {
+    setLockError("");
+    setLockSuccess("");
+    setLockingPeriodId(periodId);
+
+    try {
+      const data = await lockAccountingPeriodRequest(periodId);
+      const requestVersion = ++periodListRequestVersion.current;
+      dispatchPeriodList({
+        type: "period-transition-succeeded",
+        requestVersion,
+        periodId,
+        status: "locked",
+      });
+      setLockSuccess(data.message || "Accounting period locked.");
+      dispatchAuditHistory({ type: "period-locked", periodId });
+    } catch (err) {
+      console.error("Accounting period lock request failed.");
+      setLockError(
+        err instanceof Error
+          ? err.message
+          : "Unable to lock accounting period."
+      );
+    } finally {
+      setLockingPeriodId(null);
+    }
+  }
+
+  return (
+    <AccountingPeriodRegister
+      periods={periodList.periods}
+      loading={periodList.loading}
+      error={periodList.error}
+      canCreate={canCreate}
+      canClose={canClose}
+      lockingPeriodId={lockingPeriodId}
+      canViewAuditHistory={canViewAuditHistory}
+      creating={creating}
+      closingPeriodId={closingPeriodId}
+      createError={createError}
+      createSuccess={createSuccess}
+      closeError={closeError}
+      closeSuccess={closeSuccess}
+      lockError={lockError}
+      lockSuccess={lockSuccess}
+      auditHistoryPeriodId={auditHistory.periodId}
+      auditHistory={auditHistory.records}
+      auditHistoryAvailable={auditHistory.available}
+      auditHistoryLoading={auditHistory.loading}
+      auditHistoryError={auditHistory.error}
+      draft={draft}
+      onCreate={createPeriod}
+      onClosePeriod={closePeriod}
+      onLockPeriod={lockPeriod}
+      onDraftChange={updateDraft}
+      onToggleAuditHistory={toggleAuditHistory}
+    />
+  );
+}

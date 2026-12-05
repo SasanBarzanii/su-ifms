@@ -3,6 +3,7 @@ export const modulePermissions: Record<string, string[]> = {
   "Executive Dashboard": ["dashboard.view"],
   "General Ledger": ["accounting.view"],
   "Journal Entries": ["accounting.view"],
+  "Accounting Periods": ["accounting.view"],
   "Chart of Accounts": ["accounting.view"],
   "Student Finance": ["student_finance.view"],
   "Tuition & Installments": ["student_finance.view"],

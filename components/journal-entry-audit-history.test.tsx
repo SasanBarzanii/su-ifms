@@ -1,0 +1,70 @@
+import { createElement, type ComponentProps } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { JournalAuditHistoryPanel } from "./journal-entry-audit-history";
+
+type PanelProps = ComponentProps<typeof JournalAuditHistoryPanel>;
+
+const defaultProps: PanelProps = {
+  expanded: true,
+  loading: false,
+  error: "",
+  available: true,
+  records: [],
+  onToggle: () => {},
+};
+
+function renderPanel(overrides: Partial<PanelProps> = {}) {
+  return renderToStaticMarkup(
+    createElement(JournalAuditHistoryPanel, {
+      ...defaultProps,
+      ...overrides,
+    })
+  );
+}
+
+describe("Journal audit history presentation", () => {
+  it("renders only the approved presentation fields", () => {
+    const markup = renderPanel({
+      records: [
+        {
+          action: "UPDATE",
+          table_name: "journal_entry_lines",
+          record_id: "line-1",
+          description: "Journal line updated",
+          created_at: "2026-12-05T13:00:00Z",
+        },
+      ],
+    });
+
+    expect(markup).toContain("UPDATE");
+    expect(markup).toContain("journal_entry_lines");
+    expect(markup).toContain("line-1");
+    expect(markup).toContain("Journal line updated");
+    expect(markup).toContain("2026-12-05T13:00:00Z");
+  });
+
+  it("renders an empty-history state", () => {
+    expect(renderPanel()).toContain(
+      "No audit history is available for this journal."
+    );
+  });
+
+  it("renders a permission-denied state without audit records", () => {
+    const markup = renderPanel({
+      available: false,
+      records: [],
+    });
+
+    expect(markup).toContain("You do not have permission to view audit history.");
+  });
+
+  it("renders safe loading and error states", () => {
+    expect(
+      renderPanel({ loading: true }).toLowerCase()
+    ).toContain("loading journal audit history");
+    expect(
+      renderPanel({ error: "Unable to retrieve journal audit history." })
+    ).toContain("Unable to retrieve journal audit history.");
+  });
+});
