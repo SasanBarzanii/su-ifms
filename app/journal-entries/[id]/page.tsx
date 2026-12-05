@@ -7,6 +7,7 @@ import {
   formatMonetaryAmount,
   formatMonetaryTotal,
 } from "@/src/lib/journal-entry-validation";
+import { JournalEntryAuditHistory } from "@/components/journal-entry-audit-history";
 
 type JournalLine = {
   id: string;
@@ -239,6 +240,8 @@ function JournalEntryDetailsContent() {
             ? new Date(entry.posted_at).toLocaleString()
             : "Not posted"}
         </p>
+
+        <JournalEntryAuditHistory key={entry.id} journalEntryId={entry.id} />
       </div>
     </main>
   );
