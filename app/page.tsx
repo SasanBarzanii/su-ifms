@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import LogoutButton from "@/components/logout-button";
 import UserProfile from "@/components/user-profile";
+import AccountingPeriodsPanel from "@/components/accounting-periods-panel";
 import { canAccessModule } from "@/src/lib/module-permissions";
 import { formatMonetaryAmount } from "@/src/lib/journal-entry-validation";
 import {
@@ -22,6 +23,7 @@ const modules = [
   { name: "Executive Dashboard", icon: "◫", group: "OVERVIEW" },
   { name: "General Ledger", icon: "▤", group: "FINANCE" },
   { name: "Journal Entries", icon: "≡", group: "FINANCE" },
+  { name: "Accounting Periods", icon: "◷", group: "FINANCE" },
   { name: "Chart of Accounts", icon: "▦", group: "FINANCE" },
   { name: "Student Finance", icon: "♙", group: "UNIVERSITY" },
   { name: "Tuition & Installments", icon: "▣", group: "UNIVERSITY" },
@@ -1082,6 +1084,8 @@ export default function Home() {
               <JournalEntriesPanel
                 canCreate={permissions?.includes("accounting.create") ?? false}
               />
+            ) : displayedActive === "Accounting Periods" ? (
+              <AccountingPeriodsPanel />
             ) : (
               <>
                 <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
