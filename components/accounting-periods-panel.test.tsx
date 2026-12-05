@@ -3,8 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AccountingPeriodRegister,
+  EMPTY_PERIOD_AUDIT_HISTORY,
   closeAccountingPeriodRequest,
   lockAccountingPeriodRequest,
+  periodAuditHistoryReducer,
 } from "./accounting-periods-panel";
 
 type RegisterProps = ComponentProps<typeof AccountingPeriodRegister>;
@@ -53,8 +55,105 @@ function renderRegister(overrides: Partial<RegisterProps> = {}) {
   );
 }
 
+function loadedAuditHistory(periodId: string) {
+  const selected = periodAuditHistoryReducer(
+    EMPTY_PERIOD_AUDIT_HISTORY,
+    { type: "select", periodId }
+  );
+
+  return periodAuditHistoryReducer(selected, {
+    type: "loaded",
+    periodId,
+    available: true,
+    records: [
+      {
+        action: "INSERT",
+        description: `${periodId} period created`,
+        created_at: "2026-12-05T12:00:00Z",
+      },
+    ],
+  });
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("Accounting period audit-history lifecycle updates", () => {
+  it("preserves period B history when a pending close of A succeeds", () => {
+    const historyWhileCloseIsPending = loadedAuditHistory("period-a");
+    const historyForB = periodAuditHistoryReducer(
+      historyWhileCloseIsPending,
+      { type: "select", periodId: "period-b" }
+    );
+    const loadedHistoryForB = periodAuditHistoryReducer(historyForB, {
+      type: "loaded",
+      periodId: "period-b",
+      available: true,
+      records: [
+        {
+          action: "INSERT",
+          description: "period-b period created",
+          created_at: "2026-12-05T12:00:00Z",
+        },
+      ],
+    });
+
+    const result = periodAuditHistoryReducer(loadedHistoryForB, {
+      type: "period-closed",
+      periodId: "period-a",
+    });
+
+    expect(result).toBe(loadedHistoryForB);
+    expect(result.periodId).toBe("period-b");
+    expect(result.records[0].description).toBe("period-b period created");
+    expect(historyWhileCloseIsPending.periodId).toBe("period-a");
+  });
+
+  it("preserves period B history when a pending lock of A succeeds", () => {
+    const historyWhileLockIsPending = loadedAuditHistory("period-a");
+    const historyForB = periodAuditHistoryReducer(
+      historyWhileLockIsPending,
+      { type: "select", periodId: "period-b" }
+    );
+    const loadedHistoryForB = periodAuditHistoryReducer(historyForB, {
+      type: "loaded",
+      periodId: "period-b",
+      available: true,
+      records: [
+        {
+          action: "INSERT",
+          description: "period-b period created",
+          created_at: "2026-12-05T12:00:00Z",
+        },
+      ],
+    });
+
+    const result = periodAuditHistoryReducer(loadedHistoryForB, {
+      type: "period-locked",
+      periodId: "period-a",
+    });
+
+    expect(result).toBe(loadedHistoryForB);
+    expect(result.periodId).toBe("period-b");
+    expect(result.records[0].description).toBe("period-b period created");
+    expect(historyWhileLockIsPending.periodId).toBe("period-a");
+  });
+
+  it.each([
+    ["close", "period-closed"],
+    ["lock", "period-locked"],
+  ] as const)("clears selected A history after a successful %s", (_, type) => {
+    const selectedHistory = loadedAuditHistory("period-a");
+
+    expect(
+      periodAuditHistoryReducer(selectedHistory, {
+        type,
+        periodId: "period-a",
+      })
+    ).toEqual(EMPTY_PERIOD_AUDIT_HISTORY);
+  });
+
 });
 
 describe("Accounting Period register display", () => {
@@ -180,6 +279,36 @@ describe("Accounting Period register display", () => {
     expect(lockMarkup).toContain("Close period");
   });
 
+  it("keeps close and lock failures visible alongside selected audit history", () => {
+    const markup = renderRegister({
+      canViewAuditHistory: true,
+      closeError: "Unable to close accounting period.",
+      lockError: "Unable to lock accounting period.",
+      periods: [
+        {
+          id: "period-a",
+          period_name: "Open period",
+          financial_year: 2026,
+          start_date: "2026-03-01",
+          end_date: "2026-03-31",
+          status: "open",
+        },
+      ],
+      auditHistoryPeriodId: "period-a",
+      auditHistory: [
+        {
+          action: "INSERT",
+          description: "Period created",
+          created_at: "2026-03-01T12:00:00Z",
+        },
+      ],
+    });
+
+    expect(markup).toContain("Unable to close accounting period.");
+    expect(markup).toContain("Unable to lock accounting period.");
+    expect(markup).toContain("Period created");
+  });
+
   it("sends the close request with an explicitly empty body", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -214,6 +343,19 @@ describe("Accounting Period register display", () => {
       "/api/accounting/periods/period-id/lock",
       { method: "POST", body: null }
     );
+  });
+
+  it.each([
+    ["close", closeAccountingPeriodRequest, "Unable to close accounting period."],
+    ["lock", lockAccountingPeriodRequest, "Unable to lock accounting period."],
+  ] as const)("surfaces %s request failures to its handler", async (_, request, error) => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      json: async () => ({ error }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(request("period-id")).rejects.toThrow(error);
   });
 
   it("does not expose audit records without audit.view", () => {

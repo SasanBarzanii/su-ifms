@@ -3,6 +3,7 @@
 import {
   Fragment,
   useEffect,
+  useReducer,
   useState,
   type ChangeEvent,
   type FormEvent,
@@ -22,6 +23,75 @@ type AuditHistoryRecord = {
   description: string | null;
   created_at: string;
 };
+
+export type PeriodAuditHistoryState = {
+  periodId: string | null;
+  records: AuditHistoryRecord[];
+  available: boolean | null;
+  loading: boolean;
+  error: string;
+};
+
+type PeriodAuditHistoryAction =
+  | { type: "select"; periodId: string }
+  | {
+      type: "loaded";
+      periodId: string;
+      available: boolean;
+      records: AuditHistoryRecord[];
+    }
+  | { type: "failed"; periodId: string; error: string }
+  | { type: "period-closed"; periodId: string }
+  | { type: "period-locked"; periodId: string }
+  | { type: "toggle-closed"; periodId: string };
+
+export const EMPTY_PERIOD_AUDIT_HISTORY: PeriodAuditHistoryState = {
+  periodId: null,
+  records: [],
+  available: null,
+  loading: false,
+  error: "",
+};
+
+export function periodAuditHistoryReducer(
+  state: PeriodAuditHistoryState,
+  action: PeriodAuditHistoryAction
+): PeriodAuditHistoryState {
+  switch (action.type) {
+    case "select":
+      return {
+        ...EMPTY_PERIOD_AUDIT_HISTORY,
+        periodId: action.periodId,
+        loading: true,
+      };
+    case "loaded":
+      return state.periodId === action.periodId
+        ? {
+            ...state,
+            records: action.records,
+            available: action.available,
+            loading: false,
+            error: "",
+          }
+        : state;
+    case "failed":
+      return state.periodId === action.periodId
+        ? {
+            ...state,
+            records: [],
+            available: null,
+            loading: false,
+            error: action.error,
+          }
+        : state;
+    case "period-closed":
+    case "period-locked":
+    case "toggle-closed":
+      return state.periodId === action.periodId
+        ? EMPTY_PERIOD_AUDIT_HISTORY
+        : state;
+  }
+}
 
 type AccountingPeriodRegisterProps = {
   periods: AccountingPeriod[];
@@ -472,15 +542,10 @@ export default function AccountingPeriodsPanel({
   const [lockError, setLockError] = useState("");
   const [lockSuccess, setLockSuccess] = useState("");
   const [draft, setDraft] = useState<PeriodDraft>(EMPTY_PERIOD_DRAFT);
-  const [auditHistoryPeriodId, setAuditHistoryPeriodId] = useState<
-    string | null
-  >(null);
-  const [auditHistory, setAuditHistory] = useState<AuditHistoryRecord[]>([]);
-  const [auditHistoryAvailable, setAuditHistoryAvailable] = useState<
-    boolean | null
-  >(null);
-  const [auditHistoryLoading, setAuditHistoryLoading] = useState(false);
-  const [auditHistoryError, setAuditHistoryError] = useState("");
+  const [auditHistory, dispatchAuditHistory] = useReducer(
+    periodAuditHistoryReducer,
+    EMPTY_PERIOD_AUDIT_HISTORY
+  );
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -555,33 +620,31 @@ export default function AccountingPeriodsPanel({
   }
 
   async function toggleAuditHistory(periodId: string) {
-    if (auditHistoryPeriodId === periodId) {
-      setAuditHistoryPeriodId(null);
-      setAuditHistory([]);
-      setAuditHistoryAvailable(null);
-      setAuditHistoryError("");
+    if (auditHistory.periodId === periodId) {
+      dispatchAuditHistory({ type: "toggle-closed", periodId });
       return;
     }
 
-    setAuditHistoryPeriodId(periodId);
-    setAuditHistory([]);
-    setAuditHistoryAvailable(null);
-    setAuditHistoryError("");
-    setAuditHistoryLoading(true);
+    dispatchAuditHistory({ type: "select", periodId });
 
     try {
       const result = await fetchAccountingPeriodAuditHistory(periodId);
-      setAuditHistory(result.records);
-      setAuditHistoryAvailable(result.available);
+      dispatchAuditHistory({
+        type: "loaded",
+        periodId,
+        records: result.records,
+        available: result.available,
+      });
     } catch (err) {
       console.error("Accounting period audit history loading failed.");
-      setAuditHistoryError(
-        err instanceof Error
-          ? err.message
-          : "Unable to load accounting period audit history."
-      );
-    } finally {
-      setAuditHistoryLoading(false);
+      dispatchAuditHistory({
+        type: "failed",
+        periodId,
+        error:
+          err instanceof Error
+            ? err.message
+            : "Unable to load accounting period audit history.",
+      });
     }
   }
 
@@ -599,13 +662,7 @@ export default function AccountingPeriodsPanel({
         )
       );
       setCloseSuccess(data.message || "Accounting period closed.");
-
-      if (auditHistoryPeriodId === periodId) {
-        setAuditHistoryPeriodId(null);
-        setAuditHistory([]);
-        setAuditHistoryAvailable(null);
-        setAuditHistoryError("");
-      }
+      dispatchAuditHistory({ type: "period-closed", periodId });
     } catch (err) {
       console.error("Accounting period close request failed.");
       setCloseError(
@@ -632,13 +689,7 @@ export default function AccountingPeriodsPanel({
         )
       );
       setLockSuccess(data.message || "Accounting period locked.");
-
-      if (auditHistoryPeriodId === periodId) {
-        setAuditHistoryPeriodId(null);
-        setAuditHistory([]);
-        setAuditHistoryAvailable(null);
-        setAuditHistoryError("");
-      }
+      dispatchAuditHistory({ type: "period-locked", periodId });
     } catch (err) {
       console.error("Accounting period lock request failed.");
       setLockError(
@@ -668,11 +719,11 @@ export default function AccountingPeriodsPanel({
       closeSuccess={closeSuccess}
       lockError={lockError}
       lockSuccess={lockSuccess}
-      auditHistoryPeriodId={auditHistoryPeriodId}
-      auditHistory={auditHistory}
-      auditHistoryAvailable={auditHistoryAvailable}
-      auditHistoryLoading={auditHistoryLoading}
-      auditHistoryError={auditHistoryError}
+      auditHistoryPeriodId={auditHistory.periodId}
+      auditHistory={auditHistory.records}
+      auditHistoryAvailable={auditHistory.available}
+      auditHistoryLoading={auditHistory.loading}
+      auditHistoryError={auditHistory.error}
       draft={draft}
       onCreate={createPeriod}
       onClosePeriod={closePeriod}
