@@ -67,6 +67,9 @@ function JournalEntryDetailsContent() {
   const [data, setData] = useState<DetailsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [posting, setPosting] = useState(false);
+  const [postingError, setPostingError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     if (!id) return;
@@ -100,7 +103,7 @@ function JournalEntryDetailsContent() {
     }
 
     void loadDetails();
-  }, [id]);
+  }, [id, refreshKey]);
 
   if (loading) {
     return (
@@ -141,6 +144,33 @@ function JournalEntryDetailsContent() {
     .sort((a, b) => a.line_number - b.line_number);
   const totalDebit = formatMonetaryTotal(lines.map((line) => line.debit));
   const totalCredit = formatMonetaryTotal(lines.map((line) => line.credit));
+
+  async function postJournalEntry() {
+    setPosting(true);
+    setPostingError("");
+
+    try {
+      const response = await fetch(
+        `/api/accounting/journal-entries/${entry.id}/post`,
+        { method: "POST" }
+      );
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to post the journal entry.");
+      }
+
+      setRefreshKey((current) => current + 1);
+    } catch (err) {
+      setPostingError(
+        err instanceof Error
+          ? err.message
+          : "Unable to post the journal entry."
+      );
+    } finally {
+      setPosting(false);
+    }
+  }
 
   return (
     <main className="min-h-screen bg-slate-100 text-slate-800">
@@ -183,6 +213,29 @@ function JournalEntryDetailsContent() {
             </p>
           </div>
         </section>
+
+        {entry.status === "submitted" && (
+          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-slate-600">
+                Approve and post this submitted journal.
+              </p>
+              <button
+                type="button"
+                onClick={postJournalEntry}
+                disabled={posting}
+                className="rounded-lg bg-[#10294b] px-5 py-3 text-sm font-bold text-white hover:bg-[#193b66] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {posting ? "Posting..." : "Approve and Post"}
+              </button>
+            </div>
+            {postingError && (
+              <p className="mt-3 text-sm text-red-700" role="alert">
+                {postingError}
+              </p>
+            )}
+          </section>
+        )}
 
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-lg font-bold text-[#10294b]">Description</h2>
