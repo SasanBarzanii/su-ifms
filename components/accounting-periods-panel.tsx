@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   useEffect,
   useState,
   type ChangeEvent,
@@ -16,17 +17,30 @@ type AccountingPeriod = {
   status: "open" | "closed" | "locked";
 };
 
+type AuditHistoryRecord = {
+  action: string;
+  description: string | null;
+  created_at: string;
+};
+
 type AccountingPeriodRegisterProps = {
   periods: AccountingPeriod[];
   loading: boolean;
   error: string;
   canCreate: boolean;
+  canViewAuditHistory: boolean;
   creating: boolean;
   createError: string;
   createSuccess: string;
+  auditHistoryPeriodId: string | null;
+  auditHistory: AuditHistoryRecord[];
+  auditHistoryAvailable: boolean | null;
+  auditHistoryLoading: boolean;
+  auditHistoryError: string;
   draft: PeriodDraft;
   onCreate: (event: FormEvent<HTMLFormElement>) => void;
   onDraftChange: (field: keyof PeriodDraft, value: string) => void;
+  onToggleAuditHistory: (periodId: string) => void;
 };
 
 type PeriodDraft = {
@@ -58,17 +72,49 @@ async function fetchAccountingPeriods(): Promise<AccountingPeriod[]> {
   return data.periods ?? [];
 }
 
+async function fetchAccountingPeriodAuditHistory(
+  periodId: string
+): Promise<{ available: boolean; records: AuditHistoryRecord[] }> {
+  const response = await fetch(
+    `/api/accounting/periods/${encodeURIComponent(periodId)}/audit-history`,
+    { cache: "no-store" }
+  );
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      data.error || "Unable to load accounting period audit history."
+    );
+  }
+
+  if (data.audit_history_available !== true) {
+    return { available: false, records: [] };
+  }
+
+  return {
+    available: true,
+    records: Array.isArray(data.audit_history) ? data.audit_history : [],
+  };
+}
+
 export function AccountingPeriodRegister({
   periods,
   loading,
   error,
   canCreate,
+  canViewAuditHistory,
   creating,
   createError,
   createSuccess,
+  auditHistoryPeriodId,
+  auditHistory,
+  auditHistoryAvailable,
+  auditHistoryLoading,
+  auditHistoryError,
   draft,
   onCreate,
   onDraftChange,
+  onToggleAuditHistory,
 }: AccountingPeriodRegisterProps) {
   function updateDraft(
     field: keyof PeriodDraft,
@@ -200,7 +246,7 @@ export function AccountingPeriodRegister({
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-          <table className="w-full min-w-[700px] text-left text-sm">
+          <table className="w-full min-w-[800px] text-left text-sm">
             <thead className="bg-slate-100 text-xs text-slate-500">
               <tr>
                 <th className="p-3">Period</th>
@@ -208,20 +254,93 @@ export function AccountingPeriodRegister({
                 <th className="p-3">Start Date</th>
                 <th className="p-3">End Date</th>
                 <th className="p-3">Status</th>
+                <th className="p-3">Audit History</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {periods.map((period) => (
-                <tr key={period.id}>
-                  <td className="p-3 font-medium text-[#10294b]">
-                    {period.period_name}
-                  </td>
-                  <td className="p-3">{period.financial_year}</td>
-                  <td className="p-3">{period.start_date}</td>
-                  <td className="p-3">{period.end_date}</td>
-                  <td className="p-3 capitalize">{period.status}</td>
-                </tr>
-              ))}
+              {periods.map((period) => {
+                const isAuditHistoryOpen =
+                  canViewAuditHistory && auditHistoryPeriodId === period.id;
+
+                return (
+                  <Fragment key={period.id}>
+                    <tr>
+                      <td className="p-3 font-medium text-[#10294b]">
+                        {period.period_name}
+                      </td>
+                      <td className="p-3">{period.financial_year}</td>
+                      <td className="p-3">{period.start_date}</td>
+                      <td className="p-3">{period.end_date}</td>
+                      <td className="p-3 capitalize">{period.status}</td>
+                      <td className="p-3">
+                        {canViewAuditHistory ? (
+                          <button
+                            type="button"
+                            aria-expanded={isAuditHistoryOpen}
+                            disabled={auditHistoryLoading}
+                            onClick={() => onToggleAuditHistory(period.id)}
+                            className="font-semibold text-blue-800 underline disabled:opacity-50"
+                          >
+                            {isAuditHistoryOpen
+                              ? "Hide history"
+                              : "View history"}
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-500">
+                            Audit history permission required
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                    {isAuditHistoryOpen && (
+                      <tr>
+                        <td colSpan={6} className="bg-slate-50 p-4">
+                          {auditHistoryLoading ? (
+                            <p role="status">Loading audit history...</p>
+                          ) : auditHistoryError ? (
+                            <p role="alert" className="text-sm text-red-700">
+                              {auditHistoryError}
+                            </p>
+                          ) : auditHistoryAvailable === false ? (
+                            <p className="text-sm text-amber-800">
+                              You do not have permission to view audit history.
+                            </p>
+                          ) : auditHistory.length === 0 ? (
+                            <p className="text-sm text-slate-500">
+                              No audit history is available for this period.
+                            </p>
+                          ) : (
+                            <ul className="space-y-3">
+                              {auditHistory.map((record, index) => (
+                                <li
+                                  key={`${record.created_at}-${index}`}
+                                  className="rounded-lg border border-slate-200 bg-white p-3"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-xs font-bold uppercase text-blue-800">
+                                      {record.action}
+                                    </span>
+                                    <time
+                                      className="text-xs text-slate-500"
+                                      dateTime={record.created_at}
+                                    >
+                                      {record.created_at}
+                                    </time>
+                                  </div>
+                                  <p className="mt-2 text-sm text-slate-800">
+                                    {record.description ||
+                                      "No description available."}
+                                  </p>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -232,8 +351,10 @@ export function AccountingPeriodRegister({
 
 export default function AccountingPeriodsPanel({
   canCreate,
+  canViewAuditHistory,
 }: {
   canCreate: boolean;
+  canViewAuditHistory: boolean;
 }) {
   const [periods, setPeriods] = useState<AccountingPeriod[]>([]);
   const [loading, setLoading] = useState(true);
@@ -242,6 +363,15 @@ export default function AccountingPeriodsPanel({
   const [createError, setCreateError] = useState("");
   const [createSuccess, setCreateSuccess] = useState("");
   const [draft, setDraft] = useState<PeriodDraft>(EMPTY_PERIOD_DRAFT);
+  const [auditHistoryPeriodId, setAuditHistoryPeriodId] = useState<
+    string | null
+  >(null);
+  const [auditHistory, setAuditHistory] = useState<AuditHistoryRecord[]>([]);
+  const [auditHistoryAvailable, setAuditHistoryAvailable] = useState<
+    boolean | null
+  >(null);
+  const [auditHistoryLoading, setAuditHistoryLoading] = useState(false);
+  const [auditHistoryError, setAuditHistoryError] = useState("");
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -315,18 +445,56 @@ export default function AccountingPeriodsPanel({
     setDraft((current) => ({ ...current, [field]: value }));
   }
 
+  async function toggleAuditHistory(periodId: string) {
+    if (auditHistoryPeriodId === periodId) {
+      setAuditHistoryPeriodId(null);
+      setAuditHistory([]);
+      setAuditHistoryAvailable(null);
+      setAuditHistoryError("");
+      return;
+    }
+
+    setAuditHistoryPeriodId(periodId);
+    setAuditHistory([]);
+    setAuditHistoryAvailable(null);
+    setAuditHistoryError("");
+    setAuditHistoryLoading(true);
+
+    try {
+      const result = await fetchAccountingPeriodAuditHistory(periodId);
+      setAuditHistory(result.records);
+      setAuditHistoryAvailable(result.available);
+    } catch (err) {
+      console.error("Accounting period audit history loading failed.");
+      setAuditHistoryError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load accounting period audit history."
+      );
+    } finally {
+      setAuditHistoryLoading(false);
+    }
+  }
+
   return (
     <AccountingPeriodRegister
       periods={periods}
       loading={loading}
       error={error}
       canCreate={canCreate}
+      canViewAuditHistory={canViewAuditHistory}
       creating={creating}
       createError={createError}
       createSuccess={createSuccess}
+      auditHistoryPeriodId={auditHistoryPeriodId}
+      auditHistory={auditHistory}
+      auditHistoryAvailable={auditHistoryAvailable}
+      auditHistoryLoading={auditHistoryLoading}
+      auditHistoryError={auditHistoryError}
       draft={draft}
       onCreate={createPeriod}
       onDraftChange={updateDraft}
+      onToggleAuditHistory={toggleAuditHistory}
     />
   );
 }

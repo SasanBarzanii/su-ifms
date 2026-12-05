@@ -10,9 +10,15 @@ const defaultProps: RegisterProps = {
   loading: false,
   error: "",
   canCreate: false,
+  canViewAuditHistory: false,
   creating: false,
   createError: "",
   createSuccess: "",
+  auditHistoryPeriodId: null,
+  auditHistory: [],
+  auditHistoryAvailable: null,
+  auditHistoryLoading: false,
+  auditHistoryError: "",
   draft: {
     period_name: "",
     financial_year: "",
@@ -22,6 +28,7 @@ const defaultProps: RegisterProps = {
   },
   onCreate: () => {},
   onDraftChange: () => {},
+  onToggleAuditHistory: () => {},
 };
 
 function renderRegister(overrides: Partial<RegisterProps> = {}) {
@@ -89,5 +96,84 @@ describe("Accounting Period register display", () => {
     expect(createMarkup).toContain("annual");
     expect(createMarkup).not.toContain("closed_by");
     expect(createMarkup).not.toContain("created_by");
+  });
+
+  it("does not expose audit records without audit.view", () => {
+    const markup = renderRegister({
+      periods: [
+        {
+          id: "period-1",
+          period_name: "December 2026",
+          financial_year: 2026,
+          start_date: "2026-12-01",
+          end_date: "2026-12-31",
+          status: "open",
+        },
+      ],
+      auditHistoryPeriodId: "period-1",
+      auditHistory: [
+        {
+          action: "INSERT",
+          description: "Period created",
+          created_at: "2026-12-05T12:00:00Z",
+        },
+      ],
+    });
+
+    expect(markup).toContain("Audit history permission required");
+    expect(markup).not.toContain("View history");
+    expect(markup).not.toContain("Period created");
+  });
+
+  it("shows only the approved audit-history fields", () => {
+    const markup = renderRegister({
+      canViewAuditHistory: true,
+      periods: [
+        {
+          id: "period-1",
+          period_name: "December 2026",
+          financial_year: 2026,
+          start_date: "2026-12-01",
+          end_date: "2026-12-31",
+          status: "open",
+        },
+      ],
+      auditHistoryPeriodId: "period-1",
+      auditHistory: [
+        {
+          action: "INSERT",
+          description: "Period created",
+          created_at: "2026-12-05T12:00:00Z",
+        },
+      ],
+    });
+
+    expect(markup).toContain("Period created");
+    expect(markup).toContain("2026-12-05T12:00:00Z");
+    expect(markup).not.toContain("User ID");
+    expect(markup).not.toContain("Previous Values");
+    expect(markup).not.toContain("New Values");
+  });
+
+  it("shows the empty state for an expanded period with no audit records", () => {
+    const markup = renderRegister({
+      canViewAuditHistory: true,
+      periods: [
+        {
+          id: "period-1",
+          period_name: "December 2026",
+          financial_year: 2026,
+          start_date: "2026-12-01",
+          end_date: "2026-12-31",
+          status: "open",
+        },
+      ],
+      auditHistoryPeriodId: "period-1",
+      auditHistoryAvailable: true,
+    });
+
+    expect(markup).toContain(
+      "No audit history is available for this period."
+    );
   });
 });
