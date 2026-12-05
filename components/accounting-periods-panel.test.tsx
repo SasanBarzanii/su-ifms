@@ -10,10 +10,14 @@ const defaultProps: RegisterProps = {
   loading: false,
   error: "",
   canCreate: false,
+  canClose: false,
   canViewAuditHistory: false,
   creating: false,
+  closingPeriodId: null,
   createError: "",
   createSuccess: "",
+  closeError: "",
+  closeSuccess: "",
   auditHistoryPeriodId: null,
   auditHistory: [],
   auditHistoryAvailable: null,
@@ -27,6 +31,7 @@ const defaultProps: RegisterProps = {
     end_date: "",
   },
   onCreate: () => {},
+  onClosePeriod: () => {},
   onDraftChange: () => {},
   onToggleAuditHistory: () => {},
 };
@@ -96,6 +101,34 @@ describe("Accounting Period register display", () => {
     expect(createMarkup).toContain("annual");
     expect(createMarkup).not.toContain("closed_by");
     expect(createMarkup).not.toContain("created_by");
+  });
+
+  it("shows closing controls only for open periods to users with accounting.close_period", () => {
+    const periods = [
+      {
+        id: "open",
+        period_name: "Open period",
+        financial_year: 2026,
+        start_date: "2026-03-01",
+        end_date: "2026-03-31",
+        status: "open" as const,
+      },
+      {
+        id: "closed",
+        period_name: "Closed period",
+        financial_year: 2026,
+        start_date: "2026-02-01",
+        end_date: "2026-02-28",
+        status: "closed" as const,
+      },
+    ];
+
+    const viewOnlyMarkup = renderRegister({ periods });
+    const closeMarkup = renderRegister({ periods, canClose: true });
+
+    expect(viewOnlyMarkup).not.toContain("Close period");
+    expect(closeMarkup).toContain("Close period");
+    expect(closeMarkup.match(/Close period/g)).toHaveLength(1);
   });
 
   it("does not expose audit records without audit.view", () => {

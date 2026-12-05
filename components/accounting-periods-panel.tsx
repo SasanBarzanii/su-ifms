@@ -28,10 +28,14 @@ type AccountingPeriodRegisterProps = {
   loading: boolean;
   error: string;
   canCreate: boolean;
+  canClose: boolean;
   canViewAuditHistory: boolean;
   creating: boolean;
+  closingPeriodId: string | null;
   createError: string;
   createSuccess: string;
+  closeError: string;
+  closeSuccess: string;
   auditHistoryPeriodId: string | null;
   auditHistory: AuditHistoryRecord[];
   auditHistoryAvailable: boolean | null;
@@ -39,6 +43,7 @@ type AccountingPeriodRegisterProps = {
   auditHistoryError: string;
   draft: PeriodDraft;
   onCreate: (event: FormEvent<HTMLFormElement>) => void;
+  onClosePeriod: (periodId: string) => void;
   onDraftChange: (field: keyof PeriodDraft, value: string) => void;
   onToggleAuditHistory: (periodId: string) => void;
 };
@@ -102,10 +107,14 @@ export function AccountingPeriodRegister({
   loading,
   error,
   canCreate,
+  canClose,
   canViewAuditHistory,
   creating,
+  closingPeriodId,
   createError,
   createSuccess,
+  closeError,
+  closeSuccess,
   auditHistoryPeriodId,
   auditHistory,
   auditHistoryAvailable,
@@ -113,6 +122,7 @@ export function AccountingPeriodRegister({
   auditHistoryError,
   draft,
   onCreate,
+  onClosePeriod,
   onDraftChange,
   onToggleAuditHistory,
 }: AccountingPeriodRegisterProps) {
@@ -229,6 +239,17 @@ export function AccountingPeriodRegister({
         </form>
       )}
 
+      {closeError && (
+        <p role="alert" className="text-sm text-red-700">
+          {closeError}
+        </p>
+      )}
+      {closeSuccess && (
+        <p role="status" className="text-sm text-green-700">
+          {closeSuccess}
+        </p>
+      )}
+
       {loading ? (
         <div className="rounded-xl border border-slate-200 bg-white p-12 text-center">
           Loading accounting periods...
@@ -255,6 +276,7 @@ export function AccountingPeriodRegister({
                 <th className="p-3">End Date</th>
                 <th className="p-3">Status</th>
                 <th className="p-3">Audit History</th>
+                <th className="p-3">Period Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -291,10 +313,26 @@ export function AccountingPeriodRegister({
                           </span>
                         )}
                       </td>
+                      <td className="p-3">
+                        {canClose && period.status === "open" ? (
+                          <button
+                            type="button"
+                            disabled={closingPeriodId !== null}
+                            onClick={() => onClosePeriod(period.id)}
+                            className="font-semibold text-red-700 underline disabled:opacity-50"
+                          >
+                            {closingPeriodId === period.id
+                              ? "Closing..."
+                              : "Close period"}
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
+                      </td>
                     </tr>
                     {isAuditHistoryOpen && (
                       <tr>
-                        <td colSpan={6} className="bg-slate-50 p-4">
+                        <td colSpan={7} className="bg-slate-50 p-4">
                           {auditHistoryLoading ? (
                             <p role="status">Loading audit history...</p>
                           ) : auditHistoryError ? (
@@ -351,17 +389,22 @@ export function AccountingPeriodRegister({
 
 export default function AccountingPeriodsPanel({
   canCreate,
+  canClose,
   canViewAuditHistory,
 }: {
   canCreate: boolean;
+  canClose: boolean;
   canViewAuditHistory: boolean;
 }) {
   const [periods, setPeriods] = useState<AccountingPeriod[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
+  const [closingPeriodId, setClosingPeriodId] = useState<string | null>(null);
   const [createError, setCreateError] = useState("");
   const [createSuccess, setCreateSuccess] = useState("");
+  const [closeError, setCloseError] = useState("");
+  const [closeSuccess, setCloseSuccess] = useState("");
   const [draft, setDraft] = useState<PeriodDraft>(EMPTY_PERIOD_DRAFT);
   const [auditHistoryPeriodId, setAuditHistoryPeriodId] = useState<
     string | null
@@ -476,16 +519,61 @@ export default function AccountingPeriodsPanel({
     }
   }
 
+  async function closePeriod(periodId: string) {
+    setCloseError("");
+    setCloseSuccess("");
+    setClosingPeriodId(periodId);
+
+    try {
+      const response = await fetch(
+        `/api/accounting/periods/${encodeURIComponent(periodId)}/close`,
+        { method: "POST" }
+      );
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Unable to close accounting period.");
+      }
+
+      setPeriods((current) =>
+        current.map((period) =>
+          period.id === periodId ? { ...period, status: "closed" } : period
+        )
+      );
+      setCloseSuccess(data.message || "Accounting period closed.");
+
+      if (auditHistoryPeriodId === periodId) {
+        setAuditHistoryPeriodId(null);
+        setAuditHistory([]);
+        setAuditHistoryAvailable(null);
+        setAuditHistoryError("");
+      }
+    } catch (err) {
+      console.error("Accounting period close request failed.");
+      setCloseError(
+        err instanceof Error
+          ? err.message
+          : "Unable to close accounting period."
+      );
+    } finally {
+      setClosingPeriodId(null);
+    }
+  }
+
   return (
     <AccountingPeriodRegister
       periods={periods}
       loading={loading}
       error={error}
       canCreate={canCreate}
+      canClose={canClose}
       canViewAuditHistory={canViewAuditHistory}
       creating={creating}
+      closingPeriodId={closingPeriodId}
       createError={createError}
       createSuccess={createSuccess}
+      closeError={closeError}
+      closeSuccess={closeSuccess}
       auditHistoryPeriodId={auditHistoryPeriodId}
       auditHistory={auditHistory}
       auditHistoryAvailable={auditHistoryAvailable}
@@ -493,6 +581,7 @@ export default function AccountingPeriodsPanel({
       auditHistoryError={auditHistoryError}
       draft={draft}
       onCreate={createPeriod}
+      onClosePeriod={closePeriod}
       onDraftChange={updateDraft}
       onToggleAuditHistory={toggleAuditHistory}
     />

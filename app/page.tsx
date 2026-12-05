@@ -1087,6 +1087,7 @@ export default function Home() {
             ) : displayedActive === "Accounting Periods" ? (
               <AccountingPeriodsPanel
                 canCreate={permissions?.includes("accounting.create") ?? false}
+                canClose={permissions?.includes("accounting.close_period") ?? false}
                 canViewAuditHistory={
                   permissions?.includes("audit.view") ?? false
                 }
