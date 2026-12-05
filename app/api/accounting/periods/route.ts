@@ -156,10 +156,9 @@ export async function POST(request: Request) {
     }
 
     const supabase = await createClient();
-    const { error } = await supabase.from("accounting_periods").insert({
-      ...validation.data,
-      status: "open",
-    });
+    const { error } = await supabase
+      .from("accounting_periods")
+      .insert(validation.data);
 
     if (error) {
       console.error("Accounting period creation database error:", error);

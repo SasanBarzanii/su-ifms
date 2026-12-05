@@ -137,7 +137,7 @@ describe("Accounting periods API", () => {
     });
 
     it.each(["monthly", "quarterly", "annual"])(
-      "creates a %s period as open without protected fields",
+      "creates a %s period with only business fields and reports it as open",
       async (periodType) => {
         const insert = vi.fn().mockResolvedValue({ error: null });
         const from = vi.fn().mockReturnValue({ insert });
@@ -160,7 +160,6 @@ describe("Accounting periods API", () => {
           period_type: periodType,
           start_date: "2026-03-01",
           end_date: "2026-03-31",
-          status: "open",
         });
       }
     );
@@ -185,7 +184,6 @@ describe("Accounting periods API", () => {
         expect.objectContaining({
           start_date: "2026-03-15",
           end_date: "2026-03-15",
-          status: "open",
         })
       );
     });
