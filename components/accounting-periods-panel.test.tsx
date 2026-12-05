@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AccountingPeriodRegister,
   closeAccountingPeriodRequest,
+  lockAccountingPeriodRequest,
 } from "./accounting-periods-panel";
 
 type RegisterProps = ComponentProps<typeof AccountingPeriodRegister>;
@@ -14,6 +15,7 @@ const defaultProps: RegisterProps = {
   error: "",
   canCreate: false,
   canClose: false,
+  lockingPeriodId: null,
   canViewAuditHistory: false,
   creating: false,
   closingPeriodId: null,
@@ -21,6 +23,8 @@ const defaultProps: RegisterProps = {
   createSuccess: "",
   closeError: "",
   closeSuccess: "",
+  lockError: "",
+  lockSuccess: "",
   auditHistoryPeriodId: null,
   auditHistory: [],
   auditHistoryAvailable: null,
@@ -35,6 +39,7 @@ const defaultProps: RegisterProps = {
   },
   onCreate: () => {},
   onClosePeriod: () => {},
+  onLockPeriod: () => {},
   onDraftChange: () => {},
   onToggleAuditHistory: () => {},
 };
@@ -138,6 +143,43 @@ describe("Accounting Period register display", () => {
     expect(closeMarkup.match(/Close period/g)).toHaveLength(1);
   });
 
+  it("shows locking controls only for closed periods to users with accounting.close_period", () => {
+    const periods = [
+      {
+        id: "open",
+        period_name: "Open period",
+        financial_year: 2026,
+        start_date: "2026-03-01",
+        end_date: "2026-03-31",
+        status: "open" as const,
+      },
+      {
+        id: "closed",
+        period_name: "Closed period",
+        financial_year: 2026,
+        start_date: "2026-02-01",
+        end_date: "2026-02-28",
+        status: "closed" as const,
+      },
+      {
+        id: "locked",
+        period_name: "Locked period",
+        financial_year: 2026,
+        start_date: "2026-01-01",
+        end_date: "2026-01-31",
+        status: "locked" as const,
+      },
+    ];
+
+    const viewOnlyMarkup = renderRegister({ periods });
+    const lockMarkup = renderRegister({ periods, canClose: true });
+
+    expect(viewOnlyMarkup).not.toContain("Lock period");
+    expect(lockMarkup).toContain("Lock period");
+    expect(lockMarkup.match(/Lock period/g)).toHaveLength(1);
+    expect(lockMarkup).toContain("Close period");
+  });
+
   it("sends the close request with an explicitly empty body", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -152,6 +194,24 @@ describe("Accounting Period register display", () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/accounting/periods/period-id/close",
+      { method: "POST", body: null }
+    );
+  });
+
+  it("sends the lock request with an explicitly empty body", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        message: "Accounting period locked.",
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await lockAccountingPeriodRequest("period-id");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/accounting/periods/period-id/lock",
       { method: "POST", body: null }
     );
   });
