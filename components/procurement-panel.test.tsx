@@ -1,0 +1,44 @@
+import { createElement, type ComponentProps } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { ProcurementRegister } from "./procurement-panel";
+
+type Props = ComponentProps<typeof ProcurementRegister>;
+const supplier = { id: "supplier-1", supplier_code: "SUP-1", supplier_name: "Northwind", is_active: true };
+const order = { id: "po-1", po_number: "PO-1", supplier_id: "supplier-1", order_date: "2026-12-07", status: "draft", description: null };
+const defaults: Props = {
+  suppliers: [], purchaseOrders: [], loading: false, error: "", canCreate: false,
+  onCreateSupplier: vi.fn(), onCreatePurchaseOrder: vi.fn(),
+};
+function render(overrides: Partial<Props> = {}) {
+  return renderToStaticMarkup(createElement(ProcurementRegister, { ...defaults, ...overrides }));
+}
+
+describe("Procurement register", () => {
+  it("shows register rows with supplier names and order status", () => {
+    const markup = render({ suppliers: [supplier], purchaseOrders: [order] });
+    expect(markup).toContain("Northwind");
+    expect(markup).toContain("PO-1");
+    expect(markup).toContain("draft");
+  });
+
+  it("hides creation forms for view-only users", () => {
+    const markup = render({ suppliers: [supplier] });
+    expect(markup).not.toContain("Add supplier");
+    expect(markup).not.toContain("Create draft purchase order");
+  });
+
+  it("shows creation forms for procurement creators without status input", () => {
+    const markup = render({ canCreate: true, suppliers: [supplier] });
+    expect(markup).toContain("Add supplier");
+    expect(markup).toContain("Create draft purchase order");
+    expect(markup).toContain("New purchase orders are created as draft.");
+    expect(markup).not.toContain('name="status"');
+  });
+
+  it("renders loading, empty, and error states", () => {
+    expect(render({ loading: true })).toContain("Loading suppliers");
+    expect(render()).toContain("No suppliers found.");
+    expect(render({ error: "Unable to load procurement records." })).toContain('role="alert"');
+  });
+});

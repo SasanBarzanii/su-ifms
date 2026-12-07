@@ -1,0 +1,82 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { createClientMock, requirePermissionMock } = vi.hoisted(() => ({
+  createClientMock: vi.fn(), requirePermissionMock: vi.fn(),
+}));
+vi.mock("@/src/lib/supabase-server", () => ({ createClient: createClientMock }));
+vi.mock("@/src/lib/authorization", () => ({ requirePermission: requirePermissionMock }));
+import { GET, POST } from "./route";
+
+beforeEach(() => { vi.clearAllMocks(); requirePermissionMock.mockResolvedValue(true); });
+function request(body: unknown) {
+  return new Request("http://localhost/api/procurement/suppliers", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+}
+
+describe("Procurement suppliers API", () => {
+  it("requires procurement.view for listing", async () => {
+    requirePermissionMock.mockResolvedValue(false);
+    const response = await GET();
+    expect(requirePermissionMock).toHaveBeenCalledWith("procurement", "view");
+    expect(response.status).toBe(403);
+    expect(createClientMock).not.toHaveBeenCalled();
+  });
+
+  it("lists a limited set of supplier fields", async () => {
+    const rows = [{ id: "supplier", supplier_code: "S1", supplier_name: "Supplier", is_active: true }];
+    const query = { select: vi.fn(), order: vi.fn(), limit: vi.fn() };
+    query.select.mockReturnValue(query); query.order.mockReturnValue(query);
+    query.limit.mockResolvedValue({ data: rows, error: null });
+    createClientMock.mockResolvedValue({ from: vi.fn().mockReturnValue(query) });
+    const response = await GET();
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ success: true, suppliers: rows });
+    expect(query.select).toHaveBeenCalledWith("id, supplier_code, supplier_name, is_active");
+  });
+
+  it("requires procurement.create for creation", async () => {
+    requirePermissionMock.mockResolvedValue(false);
+    const response = await POST(request({ supplier_code: "S", supplier_name: "Supplier" }));
+    expect(requirePermissionMock).toHaveBeenCalledWith("procurement", "create");
+    expect(response.status).toBe(403);
+    expect(createClientMock).not.toHaveBeenCalled();
+  });
+
+  it("creates a supplier with allowlisted fields", async () => {
+    const supplier = { id: "id", supplier_code: "S", supplier_name: "Supplier", is_active: true };
+    const query = { insert: vi.fn(), select: vi.fn(), single: vi.fn() };
+    query.insert.mockReturnValue(query); query.select.mockReturnValue(query);
+    query.single.mockResolvedValue({ data: supplier, error: null });
+    createClientMock.mockResolvedValue({ from: vi.fn().mockReturnValue(query) });
+    const response = await POST(request({ supplier_code: " S ", supplier_name: " Supplier ", created_by: "forged" }));
+    expect(response.status).toBe(400);
+    expect(query.insert).not.toHaveBeenCalled();
+  });
+
+  it("creates a supplier and never trusts client ownership fields", async () => {
+    const supplier = { id: "id", supplier_code: "S", supplier_name: "Supplier", is_active: true };
+    const query = { insert: vi.fn(), select: vi.fn(), single: vi.fn() };
+    query.insert.mockReturnValue(query); query.select.mockReturnValue(query);
+    query.single.mockResolvedValue({ data: supplier, error: null });
+    createClientMock.mockResolvedValue({ from: vi.fn().mockReturnValue(query) });
+    const response = await POST(request({ supplier_code: "S", supplier_name: "Supplier" }));
+    expect(response.status).toBe(201);
+    expect(query.insert).toHaveBeenCalledWith({
+      supplier_code: "S", supplier_name: "Supplier", contact_person: null,
+      email: null, phone: null, address: null, tax_id: null,
+    });
+    expect(query.insert.mock.calls[0][0]).not.toHaveProperty("created_by");
+  });
+
+  it("inserts only validated business fields and maps duplicate codes", async () => {
+    const query = { insert: vi.fn(), select: vi.fn(), single: vi.fn() };
+    query.insert.mockReturnValue(query); query.select.mockReturnValue(query);
+    query.single.mockResolvedValue({ data: null, error: { code: "23505", message: "private" } });
+    createClientMock.mockResolvedValue({ from: vi.fn().mockReturnValue(query) });
+    const response = await POST(request({ supplier_code: " S ", supplier_name: " Supplier " }));
+    expect(response.status).toBe(409);
+    expect(query.insert).toHaveBeenCalledWith(expect.objectContaining({ supplier_code: "S", supplier_name: "Supplier" }));
+    expect(query.insert.mock.calls[0][0]).not.toHaveProperty("created_by");
+  });
+});

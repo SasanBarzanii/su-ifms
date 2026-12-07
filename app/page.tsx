@@ -6,6 +6,7 @@ import Link from "next/link";
 import LogoutButton from "@/components/logout-button";
 import UserProfile from "@/components/user-profile";
 import AccountingPeriodsPanel from "@/components/accounting-periods-panel";
+import ProcurementPanel from "@/components/procurement-panel";
 import { canAccessModule } from "@/src/lib/module-permissions";
 import { formatMonetaryAmount } from "@/src/lib/journal-entry-validation";
 import {
@@ -1091,6 +1092,10 @@ export default function Home() {
                 canViewAuditHistory={
                   permissions?.includes("audit.view") ?? false
                 }
+              />
+            ) : displayedActive === "Procurement" ? (
+              <ProcurementPanel
+                canCreate={permissions?.includes("procurement.create") ?? false}
               />
             ) : (
               <>

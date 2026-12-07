@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { validatePurchaseOrderInsert, validateSupplierInsert } from "./procurement-validation";
+
+const SUPPLIER_ID = "11111111-1111-4111-8111-111111111111";
+
+describe("validateSupplierInsert", () => {
+  it("trims required and optional fields and defaults active status at the database", () => {
+    expect(validateSupplierInsert({
+      supplier_code: " SUP-1 ", supplier_name: " Supplier One ", contact_person: " Contact ",
+      email: " person@example.com ", phone: " 123 ", address: " Address ", tax_id: " TAX ",
+    })).toEqual({ data: {
+      supplier_code: "SUP-1", supplier_name: "Supplier One", contact_person: "Contact",
+      email: "person@example.com", phone: "123", address: "Address", tax_id: "TAX",
+    } });
+  });
+
+  it("allows omitted nullable contact fields", () => {
+    expect(validateSupplierInsert({ supplier_code: "S", supplier_name: "Supplier" }).data)
+      .toMatchObject({ contact_person: null, email: null, phone: null, address: null, tax_id: null });
+  });
+
+  it.each([
+    ["empty body", {}],
+    ["blank code", { supplier_code: "  ", supplier_name: "Supplier" }],
+    ["blank name", { supplier_code: "S", supplier_name: "  " }],
+    ["overlong code", { supplier_code: "x".repeat(51), supplier_name: "Supplier" }],
+    ["overlong name", { supplier_code: "S", supplier_name: "x".repeat(201) }],
+    ["overlong contact", { supplier_code: "S", supplier_name: "Supplier", contact_person: "x".repeat(151) }],
+    ["unsupported inactive flag", { supplier_code: "S", supplier_name: "Supplier", is_active: false }],
+    ["system field", { supplier_code: "S", supplier_name: "Supplier", created_by: SUPPLIER_ID }],
+  ])("rejects %s", (_label, body) => {
+    expect(validateSupplierInsert(body).data).toBeUndefined();
+  });
+});
+
+describe("validatePurchaseOrderInsert", () => {
+  it("accepts supported fields, trims text, and normalizes supplier UUID", () => {
+    expect(validatePurchaseOrderInsert({
+      po_number: " PO-1 ", supplier_id: SUPPLIER_ID.toUpperCase(),
+      order_date: "2026-12-07", description: " Supplies ",
+    })).toEqual({ data: {
+      po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", description: "Supplies",
+    } });
+  });
+
+  it.each([
+    ["status", { po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", status: "approved" }],
+    ["created_by", { po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", created_by: SUPPLIER_ID }],
+    ["invalid supplier", { po_number: "PO-1", supplier_id: "nope", order_date: "2026-12-07" }],
+    ["invalid date", { po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-02-30" }],
+    ["missing number", { supplier_id: SUPPLIER_ID, order_date: "2026-12-07" }],
+    ["overlong number", { po_number: "x".repeat(51), supplier_id: SUPPLIER_ID, order_date: "2026-12-07" }],
+  ])("rejects %s", (_label, body) => {
+    expect(validatePurchaseOrderInsert(body).data).toBeUndefined();
+  });
+});
