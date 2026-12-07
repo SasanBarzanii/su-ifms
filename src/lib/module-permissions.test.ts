@@ -14,3 +14,17 @@ describe("Accounting Periods module permission", () => {
     );
   });
 });
+
+describe("Procurement and Expenses module permissions", () => {
+  it("requires procurement.view for Procurement", () => {
+    expect(modulePermissions["Procurement"]).toEqual(["procurement.view"]);
+    expect(canAccessModule("Procurement", ["procurement.view"])).toBe(true);
+    expect(canAccessModule("Procurement", ["procurement.create"])).toBe(false);
+  });
+
+  it("requires expenses.view for Expenses & Suppliers", () => {
+    expect(modulePermissions["Expenses & Suppliers"]).toEqual(["expenses.view"]);
+    expect(canAccessModule("Expenses & Suppliers", ["expenses.view"])).toBe(true);
+    expect(canAccessModule("Expenses & Suppliers", ["expenses.create"])).toBe(false);
+  });
+});
