@@ -14,7 +14,7 @@ function request(body: unknown) {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
 }
-const validOrder = { po_number: "PO-1", supplier_id: supplierId, order_date: "2026-12-07" };
+const validOrder = { po_number: "PO-1", supplier_id: supplierId, order_date: "2026-12-07", currency_code: "IQD" };
 
 describe("Procurement purchase orders API", () => {
   it("requires procurement.view for listing", async () => {
@@ -61,6 +61,19 @@ describe("Procurement purchase orders API", () => {
     expect(query.insert).toHaveBeenCalledWith({ ...validOrder, description: null });
     expect(query.insert.mock.calls[0][0]).not.toHaveProperty("status");
     await expect(response.json()).resolves.toEqual({ success: true, purchase_order: order });
+  });
+
+  it("creates a USD draft without amount or exchange-rate snapshot fields", async () => {
+    const order = { id: "id", ...validOrder, currency_code: "USD", status: "draft", description: null };
+    const query = { insert: vi.fn(), select: vi.fn(), single: vi.fn() };
+    query.insert.mockReturnValue(query); query.select.mockReturnValue(query);
+    query.single.mockResolvedValue({ data: order, error: null });
+    createClientMock.mockResolvedValue({ from: vi.fn().mockReturnValue(query) });
+    const response = await POST(request({ ...validOrder, currency_code: "USD" }));
+    expect(response.status).toBe(201);
+    expect(query.insert).toHaveBeenCalledWith({ ...validOrder, currency_code: "USD", description: null });
+    expect(query.insert.mock.calls[0][0]).not.toHaveProperty("rate_to_iqd");
+    expect(query.insert.mock.calls[0][0]).not.toHaveProperty("status");
   });
 
   it("maps duplicate PO numbers and unavailable suppliers safely", async () => {

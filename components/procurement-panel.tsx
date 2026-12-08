@@ -14,6 +14,7 @@ type PurchaseOrder = {
   po_number: string;
   supplier_id: string;
   order_date: string;
+  currency_code: "IQD" | "USD";
   status: string;
   description: string | null;
 };
@@ -61,6 +62,7 @@ export function ProcurementRegister({
             <h3 className="font-bold text-[#10294b]">Create draft purchase order</h3>
             <label className="block text-sm">PO number<input name="po_number" required maxLength={50} className="mt-1 w-full rounded-md border p-2" /></label>
             <label className="block text-sm">Supplier<select name="supplier_id" required defaultValue="" className="mt-1 w-full rounded-md border p-2"><option value="" disabled>Select a supplier</option>{suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.supplier_code} · {supplier.supplier_name}</option>)}</select></label>
+            <label className="block text-sm">Transaction currency<select name="currency_code" defaultValue="IQD" className="mt-1 w-full rounded-md border p-2"><option value="IQD">IQD · Iraqi Dinar</option><option value="USD">USD · US Dollar</option></select></label>
             <label className="block text-sm">Order date<input name="order_date" type="date" required className="mt-1 w-full rounded-md border p-2" /></label>
             <label className="block text-sm">Description<textarea name="description" className="mt-1 w-full rounded-md border p-2" /></label>
             <p className="text-xs text-slate-500">New purchase orders are created as draft.</p>
@@ -78,7 +80,7 @@ export function ProcurementRegister({
         <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="mb-4 font-bold text-[#10294b]">Purchase orders</h3>
           {loading ? <p className="text-sm text-slate-500">Loading purchase orders…</p> : purchaseOrders.length === 0 ? <p className="text-sm text-slate-500">No purchase orders found.</p> : (
-            <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="p-2">PO number</th><th className="p-2">Supplier</th><th className="p-2">Date</th><th className="p-2">Status</th></tr></thead><tbody>{purchaseOrders.map((order) => <tr key={order.id} className="border-b last:border-0"><td className="p-2">{order.po_number}</td><td className="p-2">{supplierNames.get(order.supplier_id) ?? "Supplier unavailable"}</td><td className="p-2">{order.order_date}</td><td className="p-2">{order.status}</td></tr>)}</tbody></table></div>
+            <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="p-2">PO number</th><th className="p-2">Supplier</th><th className="p-2">Currency</th><th className="p-2">Date</th><th className="p-2">Status</th></tr></thead><tbody>{purchaseOrders.map((order) => <tr key={order.id} className="border-b last:border-0"><td className="p-2">{order.po_number}</td><td className="p-2">{supplierNames.get(order.supplier_id) ?? "Supplier unavailable"}</td><td className="p-2">{order.currency_code}</td><td className="p-2">{order.order_date}</td><td className="p-2">{order.status}</td></tr>)}</tbody></table></div>
           )}
         </section>
       </div>

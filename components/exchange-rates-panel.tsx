@@ -1,0 +1,173 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+
+type Currency = { currency_code: string; currency_name: string };
+type ExchangeRate = {
+  id: string;
+  currency_code: string;
+  rate_to_iqd: string;
+  rate_type: string;
+  source: string;
+  effective_date: string;
+  created_at: string;
+};
+
+type ExchangeRatesRegisterProps = {
+  currencies: Currency[];
+  rates: ExchangeRate[];
+  loading: boolean;
+  error: string;
+  canManage: boolean;
+  onCreate: (event: FormEvent<HTMLFormElement>) => void;
+};
+
+export function ExchangeRatesRegister({
+  currencies,
+  rates,
+  loading,
+  error,
+  canManage,
+  onCreate,
+}: ExchangeRatesRegisterProps) {
+  const rateCurrencies = currencies.filter(
+    (currency) => currency.currency_code !== "IQD"
+  );
+
+  return (
+    <section className="mt-4 space-y-4">
+      <h3 className="font-semibold text-[#10294b]">Recorded exchange rates</h3>
+      <p className="text-sm text-slate-600">
+        Source records only. This register does not select a rate for transactions.
+      </p>
+      {error && (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+          {error}
+        </p>
+      )}
+      {canManage && (
+        <form onSubmit={onCreate} className="grid gap-3 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-2 xl:grid-cols-5">
+          <label className="text-sm">Currency
+            <select name="currency_code" required defaultValue="USD" className="mt-1 w-full rounded-md border p-2">
+              {rateCurrencies.map((currency) => (
+                <option key={currency.currency_code} value={currency.currency_code}>
+                  {currency.currency_code} · {currency.currency_name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm">Rate to IQD
+            <input name="rate_to_iqd" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,12})?" className="mt-1 w-full rounded-md border p-2" />
+          </label>
+          <label className="text-sm">Rate type
+            <input name="rate_type" required className="mt-1 w-full rounded-md border p-2" />
+          </label>
+          <label className="text-sm">Source
+            <input name="source" required className="mt-1 w-full rounded-md border p-2" />
+          </label>
+          <label className="text-sm">Effective date
+            <input name="effective_date" type="date" required className="mt-1 w-full rounded-md border p-2" />
+          </label>
+          <button disabled={rateCurrencies.length === 0} className="rounded-md bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 xl:col-span-5">
+            Record exchange-rate source
+          </button>
+        </form>
+      )}
+      {loading ? (
+        <p className="text-sm text-slate-500">Loading exchange-rate records…</p>
+      ) : rates.length === 0 ? (
+        <p className="text-sm text-slate-500">No exchange-rate records found.</p>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="border-b text-slate-500">
+                <th className="p-3">Currency</th>
+                <th className="p-3">Rate to IQD</th>
+                <th className="p-3">Rate type</th>
+                <th className="p-3">Source</th>
+                <th className="p-3">Effective date</th>
+                <th className="p-3">Recorded at</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rates.map((rate) => (
+                <tr key={rate.id} className="border-b last:border-0">
+                  <td className="p-3">{rate.currency_code}</td>
+                  <td className="p-3 font-mono">{rate.rate_to_iqd}</td>
+                  <td className="p-3">{rate.rate_type}</td>
+                  <td className="p-3">{rate.source}</td>
+                  <td className="p-3">{rate.effective_date}</td>
+                  <td className="p-3">{rate.created_at}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default function ExchangeRatesPanel({
+  canManage,
+}: {
+  canManage: boolean;
+}) {
+  const [currencies, setCurrencies] = useState<Currency[]>([]);
+  const [rates, setRates] = useState<ExchangeRate[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  async function loadRates() {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/exchange-rates", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to load exchange-rate records.");
+      setCurrencies(data.currencies ?? []);
+      setRates(data.exchange_rates ?? []);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Unable to load exchange-rate records.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => void loadRates(), 0);
+    return () => window.clearTimeout(timeoutId);
+  }, []);
+
+  async function createRate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    const form = event.currentTarget;
+    const payload = Object.fromEntries(new FormData(form).entries());
+    try {
+      const response = await fetch("/api/exchange-rates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to record the exchange rate.");
+      form.reset();
+      await loadRates();
+    } catch (createError) {
+      setError(createError instanceof Error ? createError.message : "Unable to record the exchange rate.");
+    }
+  }
+
+  return (
+    <ExchangeRatesRegister
+      currencies={currencies}
+      rates={rates}
+      loading={loading}
+      error={error}
+      canManage={canManage}
+      onCreate={(event) => void createRate(event)}
+    />
+  );
+}

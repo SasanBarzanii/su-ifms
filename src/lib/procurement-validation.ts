@@ -13,6 +13,7 @@ export type PurchaseOrderInsert = {
   supplier_id: string;
   order_date: string;
   description: string | null;
+  currency_code: "IQD" | "USD";
 };
 
 type Validation<T> = { data?: T; error?: string };
@@ -76,7 +77,9 @@ export function validateSupplierInsert(body: unknown): Validation<SupplierInsert
 
 export function validatePurchaseOrderInsert(body: unknown): Validation<PurchaseOrderInsert> {
   if (!isRecord(body)) return { error: "Invalid request body." };
-  const allowed = new Set(["po_number", "supplier_id", "order_date", "description"]);
+  const allowed = new Set([
+    "po_number", "supplier_id", "order_date", "description", "currency_code",
+  ]);
   if (Object.keys(body).some((field) => !allowed.has(field))) {
     return { error: "Unsupported purchase order field." };
   }
@@ -85,6 +88,10 @@ export function validatePurchaseOrderInsert(body: unknown): Validation<PurchaseO
   }
   if (typeof body.supplier_id !== "string" || !UUID_REGEX.test(body.supplier_id)) {
     return { error: "A valid supplier is required." };
+  }
+  const currencyCode = body.currency_code ?? "IQD";
+  if (currencyCode !== "IQD" && currencyCode !== "USD") {
+    return { error: "Select a supported transaction currency." };
   }
   if (typeof body.order_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.order_date)) {
     return { error: "A valid order date is required." };
@@ -101,6 +108,7 @@ export function validatePurchaseOrderInsert(body: unknown): Validation<PurchaseO
       supplier_id: body.supplier_id.toLowerCase(),
       order_date: body.order_date,
       description: description.data ?? null,
+      currency_code: currencyCode,
     },
   };
 }

@@ -40,7 +40,17 @@ describe("validatePurchaseOrderInsert", () => {
       order_date: "2026-12-07", description: " Supplies ",
     })).toEqual({ data: {
       po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", description: "Supplies",
+      currency_code: "IQD",
     } });
+  });
+
+  it("accepts USD and rejects currencies outside the initial catalog", () => {
+    expect(validatePurchaseOrderInsert({
+      po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", currency_code: "USD",
+    }).data?.currency_code).toBe("USD");
+    expect(validatePurchaseOrderInsert({
+      po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", currency_code: "EUR",
+    }).data).toBeUndefined();
   });
 
   it.each([

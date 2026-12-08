@@ -7,6 +7,7 @@ import LogoutButton from "@/components/logout-button";
 import UserProfile from "@/components/user-profile";
 import AccountingPeriodsPanel from "@/components/accounting-periods-panel";
 import ProcurementPanel from "@/components/procurement-panel";
+import ExchangeRatesPanel from "@/components/exchange-rates-panel";
 import { canAccessModule } from "@/src/lib/module-permissions";
 import { formatMonetaryAmount } from "@/src/lib/journal-entry-validation";
 import {
@@ -1069,7 +1070,21 @@ export default function Home() {
               </span>
             </div>
 
-            {permissions !== null && visibleModules.length === 0 ? (
+            {(permissions?.includes("exchange_rates.view") ||
+              permissions?.includes("exchange_rates.manage")) && (
+              <details className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <summary className="cursor-pointer font-semibold text-[#10294b]">
+                  Exchange-rate administration
+                </summary>
+                <ExchangeRatesPanel
+                  canManage={permissions?.includes("exchange_rates.manage") ?? false}
+                />
+              </details>
+            )}
+
+            {permissions !== null && visibleModules.length === 0 &&
+            !permissions.includes("exchange_rates.view") &&
+            !permissions.includes("exchange_rates.manage") ? (
               <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
                 <h3 className="font-bold text-[#10294b]">
                   No module access

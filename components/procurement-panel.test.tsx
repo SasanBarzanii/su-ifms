@@ -5,7 +5,7 @@ import { ProcurementRegister } from "./procurement-panel";
 
 type Props = ComponentProps<typeof ProcurementRegister>;
 const supplier = { id: "supplier-1", supplier_code: "SUP-1", supplier_name: "Northwind", is_active: true };
-const order = { id: "po-1", po_number: "PO-1", supplier_id: "supplier-1", order_date: "2026-12-07", status: "draft", description: null };
+const order = { id: "po-1", po_number: "PO-1", supplier_id: "supplier-1", order_date: "2026-12-07", currency_code: "IQD" as const, status: "draft", description: null };
 const defaults: Props = {
   suppliers: [], purchaseOrders: [], loading: false, error: "", canCreate: false,
   onCreateSupplier: vi.fn(), onCreatePurchaseOrder: vi.fn(),
@@ -34,6 +34,8 @@ describe("Procurement register", () => {
     expect(markup).toContain("Create draft purchase order");
     expect(markup).toContain("New purchase orders are created as draft.");
     expect(markup).not.toContain('name="status"');
+    expect(markup).toContain("USD · US Dollar");
+    expect(markup).toContain('name="currency_code"');
   });
 
   it("renders loading, empty, and error states", () => {
