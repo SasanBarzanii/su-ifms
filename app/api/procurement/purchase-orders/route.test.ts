@@ -34,6 +34,8 @@ describe("Procurement purchase orders API", () => {
     const response = await GET();
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ success: true, purchase_orders: rows });
+    expect(query.order).toHaveBeenNthCalledWith(1, "order_date", { ascending: false });
+    expect(query.order).toHaveBeenNthCalledWith(2, "po_number", { ascending: true });
   });
 
   it("requires procurement.create for creation", async () => {

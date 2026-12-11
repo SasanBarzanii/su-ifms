@@ -1,23 +1,14 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import {
+  filterPurchaseOrderRegisterRows,
+  filterSupplierRegisterRows,
+} from "@/src/lib/procurement-register";
 
-type Supplier = {
-  id: string;
-  supplier_code: string;
-  supplier_name: string;
-  is_active: boolean;
-};
+type Supplier = import("@/src/lib/procurement-register").SupplierRegisterRow;
 
-type PurchaseOrder = {
-  id: string;
-  po_number: string;
-  supplier_id: string;
-  order_date: string;
-  currency_code: "IQD" | "USD";
-  status: string;
-  description: string | null;
-};
+type PurchaseOrder = import("@/src/lib/procurement-register").PurchaseOrderRegisterRow;
 
 type ProcurementRegisterProps = {
   suppliers: Supplier[];
@@ -38,10 +29,24 @@ export function ProcurementRegister({
   onCreateSupplier,
   onCreatePurchaseOrder,
 }: ProcurementRegisterProps) {
+  const [supplierSearch, setSupplierSearch] = useState("");
+  const [supplierState, setSupplierState] = useState("all");
+  const [orderSearch, setOrderSearch] = useState("");
+  const [orderState, setOrderState] = useState("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const supplierNames = new Map(suppliers.map((supplier) => [
     supplier.id,
     `${supplier.supplier_code} · ${supplier.supplier_name}`,
   ]));
+  const visibleSuppliers = filterSupplierRegisterRows(suppliers, supplierSearch, supplierState as "all" | "active" | "inactive");
+  const visibleOrders = filterPurchaseOrderRegisterRows(purchaseOrders, supplierNames, {
+    search: orderSearch, status: orderState, dateFrom, dateTo,
+  });
+  const visibleStatusCounts = visibleOrders.reduce<Record<string, number>>((counts, order) => {
+    counts[order.status] = (counts[order.status] ?? 0) + 1;
+    return counts;
+  }, {});
   return (
     <div className="space-y-6">
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
@@ -73,15 +78,40 @@ export function ProcurementRegister({
       <div className="grid gap-5 xl:grid-cols-2">
         <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="mb-4 font-bold text-[#10294b]">Suppliers</h3>
-          {loading ? <p className="text-sm text-slate-500">Loading suppliers…</p> : suppliers.length === 0 ? <p className="text-sm text-slate-500">No suppliers found.</p> : (
-            <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="p-2">Code</th><th className="p-2">Supplier</th><th className="p-2">Status</th></tr></thead><tbody>{suppliers.map((supplier) => <tr key={supplier.id} className="border-b last:border-0"><td className="p-2">{supplier.supplier_code}</td><td className="p-2">{supplier.supplier_name}</td><td className="p-2">{supplier.is_active ? "Active" : "Inactive"}</td></tr>)}</tbody></table></div>
+          <div className="mb-3 grid gap-2 sm:grid-cols-2">
+            <label className="text-xs text-slate-600">Search loaded suppliers
+              <input aria-label="Search suppliers" value={supplierSearch} onChange={(event) => setSupplierSearch(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" />
+            </label>
+            <label className="text-xs text-slate-600">Stored supplier state
+              <select aria-label="Filter suppliers by stored state" value={supplierState} onChange={(event) => setSupplierState(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm">
+                <option value="all">All</option><option value="active">Active</option><option value="inactive">Inactive</option>
+              </select>
+            </label>
+          </div>
+          {loading ? <p className="text-sm text-slate-500">Loading suppliers…</p> : suppliers.length === 0 ? <p className="text-sm text-slate-500">No suppliers found.</p> : visibleSuppliers.length === 0 ? <p className="text-sm text-slate-500">No suppliers match these filters.</p> : (
+            <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="p-2">Code</th><th className="p-2">Supplier</th><th className="p-2">Status</th></tr></thead><tbody>{visibleSuppliers.map((supplier) => <tr key={supplier.id} className="border-b last:border-0"><td className="p-2">{supplier.supplier_code}</td><td className="p-2">{supplier.supplier_name}</td><td className="p-2">{supplier.is_active ? "Active" : "Inactive"}</td></tr>)}</tbody></table></div>
           )}
+          <p className="mt-2 text-xs text-slate-400">Search applies to the latest supplier rows returned by the permission-protected register.</p>
         </section>
         <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="mb-4 font-bold text-[#10294b]">Purchase orders</h3>
-          {loading ? <p className="text-sm text-slate-500">Loading purchase orders…</p> : purchaseOrders.length === 0 ? <p className="text-sm text-slate-500">No purchase orders found.</p> : (
-            <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="p-2">PO number</th><th className="p-2">Supplier</th><th className="p-2">Currency</th><th className="p-2">Date</th><th className="p-2">Status</th></tr></thead><tbody>{purchaseOrders.map((order) => <tr key={order.id} className="border-b last:border-0"><td className="p-2">{order.po_number}</td><td className="p-2">{supplierNames.get(order.supplier_id) ?? "Supplier unavailable"}</td><td className="p-2">{order.currency_code}</td><td className="p-2">{order.order_date}</td><td className="p-2">{order.status}</td></tr>)}</tbody></table></div>
+          <div className="mb-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            <label className="text-xs text-slate-600">Search loaded POs
+              <input aria-label="Search purchase orders" value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" />
+            </label>
+            <label className="text-xs text-slate-600">Stored status
+              <select aria-label="Filter purchase orders by status" value={orderState} onChange={(event) => setOrderState(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm">
+                <option value="all">All</option><option value="draft">Draft</option><option value="submitted">Submitted</option><option value="approved">Approved</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option>
+              </select>
+            </label>
+            <label className="text-xs text-slate-600">Order date from<input aria-label="Order date from" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
+            <label className="text-xs text-slate-600">Order date to<input aria-label="Order date to" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
+          </div>
+          <p className="mb-2 text-xs text-slate-500">Filtered rows among the latest records returned (up to 500): {visibleOrders.length}. Status counts in these rows: {Object.entries(visibleStatusCounts).map(([status, count]) => `${status} ${count}`).join(" · ") || "none"}.</p>
+          {loading ? <p className="text-sm text-slate-500">Loading purchase orders…</p> : purchaseOrders.length === 0 ? <p className="text-sm text-slate-500">No purchase orders found.</p> : visibleOrders.length === 0 ? <p className="text-sm text-slate-500">No purchase orders match these filters.</p> : (
+            <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="p-2">PO number</th><th className="p-2">Supplier</th><th className="p-2">Currency</th><th className="p-2">Date</th><th className="p-2">Stored status</th></tr></thead><tbody>{visibleOrders.map((order) => <tr key={order.id} className="border-b last:border-0"><td className="p-2">{order.po_number}</td><td className="p-2">{supplierNames.get(order.supplier_id) ?? "Supplier unavailable"}</td><td className="p-2">{order.currency_code}</td><td className="p-2">{order.order_date}</td><td className="p-2">{order.status === "draft" ? "draft · not approved" : `stored value: ${order.status}`}</td></tr>)}</tbody></table></div>
           )}
+          <p className="mt-2 text-xs text-slate-400">Filters only inspect the latest rows returned by the permission-protected register. Stored statuses are displayed as recorded; no transition is offered here.</p>
         </section>
       </div>
     </div>

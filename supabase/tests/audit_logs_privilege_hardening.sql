@@ -1,8 +1,20 @@
 -- Standalone local-only regression validation.
 -- Run with psql against the disposable local Supabase database after migrations.
 -- A synthetic audit row with id aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa must be
--- inserted before applying the privilege migration. The assertion checks its
--- ID, action, module, and description after migration.
+-- inserted before applying the privilege migration. Its complete row is
+-- compared against the expected values below after migration and test writes.
+-- Seed this exact row before that migration on a fresh disposable database:
+-- INSERT INTO public.audit_logs
+--   (id, user_id, action, module, table_name, record_id, description,
+--    old_values, new_values, ip_address, created_at)
+-- VALUES
+--   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', NULL, 'PRESERVATION_SENTINEL',
+--    'local_validation', 'audit_logs_test',
+--    'bbbbbbbb-aaaa-4bbb-8aaa-bbbbbbbbbbbb',
+--    'Synthetic row created before privilege migration',
+--    '{"before":"full-row-sentinel"}'::jsonb,
+--    '{"after":"full-row-sentinel"}'::jsonb, '192.0.2.10'::inet,
+--    TIMESTAMPTZ '2026-12-10 00:00:00+00');
 \set ON_ERROR_STOP on
 
 BEGIN;
@@ -10,6 +22,7 @@ BEGIN;
 DO $assert_privilege_matrix$
 DECLARE
   v_privilege text;
+  v_column text;
 BEGIN
   IF has_table_privilege('anon', 'public.audit_logs', 'SELECT')
      OR has_table_privilege('anon', 'public.audit_logs', 'INSERT')
@@ -42,6 +55,32 @@ BEGIN
     END IF;
   END LOOP;
 
+  -- Effective column checks include direct grants, role inheritance, and
+  -- PUBLIC. Table-level grants imply the corresponding column privileges.
+  FOR v_column IN
+    SELECT a.attname::text
+    FROM pg_attribute a
+    WHERE a.attrelid = 'public.audit_logs'::regclass
+      AND a.attnum > 0 AND NOT a.attisdropped
+  LOOP
+    FOREACH v_privilege IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES'] LOOP
+      IF has_column_privilege('anon', 'public.audit_logs', v_column, v_privilege) THEN
+        RAISE EXCEPTION 'anon has effective % on audit_logs.%', v_privilege, v_column;
+      END IF;
+
+      IF has_column_privilege('authenticated', 'public.audit_logs', v_column, v_privilege)
+         IS DISTINCT FROM (v_privilege = 'SELECT') THEN
+        RAISE EXCEPTION 'authenticated effective % on audit_logs.% is inconsistent',
+          v_privilege, v_column;
+      END IF;
+
+      IF NOT has_column_privilege('service_role', 'public.audit_logs', v_column, v_privilege) THEN
+        RAISE EXCEPTION 'service_role is missing effective % on audit_logs.%',
+          v_privilege, v_column;
+      END IF;
+    END LOOP;
+  END LOOP;
+
   IF NOT (SELECT relrowsecurity AND NOT relforcerowsecurity
           FROM pg_class WHERE oid = 'public.audit_logs'::regclass) THEN
     RAISE EXCEPTION 'audit_logs RLS mode changed unexpectedly';
@@ -66,8 +105,15 @@ BEGIN
       AND tgname = 'audit_logs_immutable'
       AND tgenabled = 'O'
       AND NOT tgisinternal
+      AND tgfoid = 'public.prevent_audit_log_changes()'::regprocedure
+      AND (tgtype & 1) = 1   -- FOR EACH ROW
+      AND (tgtype & 2) = 2   -- BEFORE
+      AND (tgtype & 8) = 8   -- DELETE
+      AND (tgtype & 16) = 16 -- UPDATE
+      AND (tgtype & 4) = 0   -- no INSERT event
+      AND (tgtype & 32) = 0  -- no TRUNCATE event
   ) THEN
-    RAISE EXCEPTION 'audit_logs immutable trigger is missing or disabled';
+    RAISE EXCEPTION 'audit_logs immutable trigger is missing, disabled, or misbound';
   END IF;
 
   IF NOT EXISTS (
@@ -81,8 +127,73 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'SECURITY DEFINER audit writer contract changed';
   END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_proc p
+    JOIN pg_trigger t ON t.tgfoid = p.oid
+    WHERE t.tgrelid = 'public.exchange_rates'::regclass
+      AND t.tgname = 'exchange_rates_audit_insert'
+      AND t.tgenabled = 'O'
+      AND NOT t.tgisinternal
+      AND p.oid = 'public.audit_exchange_rate_insert()'::regprocedure
+      AND p.prosecdef
+      AND pg_get_userbyid(p.proowner) = 'postgres'
+      AND p.proconfig @> ARRAY['search_path=""']
+      AND has_table_privilege('postgres', 'public.audit_logs', 'INSERT')
+  ) THEN
+    RAISE EXCEPTION 'SECURITY DEFINER exchange-rate audit trigger contract changed';
+  END IF;
 END;
 $assert_privilege_matrix$;
+
+-- The test executor is postgres, which has effective UPDATE/DELETE privileges.
+-- Confirm the immutable trigger, rather than the client ACL, rejects both.
+DO $assert_immutable_trigger_behavior$
+DECLARE
+  v_state text;
+  v_message text;
+  v_rejected boolean;
+BEGIN
+  IF NOT has_table_privilege(current_user, 'public.audit_logs', 'UPDATE')
+     OR NOT has_table_privilege(current_user, 'public.audit_logs', 'DELETE') THEN
+    RAISE EXCEPTION 'immutable-trigger test requires privileged UPDATE and DELETE';
+  END IF;
+
+  v_rejected := false;
+  BEGIN
+    UPDATE public.audit_logs
+    SET description = 'Unexpected mutation'
+    WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_message = MESSAGE_TEXT;
+    IF v_state <> 'P0001'
+       OR v_message <> 'Audit records cannot be modified or deleted.' THEN
+      RAISE EXCEPTION 'unexpected UPDATE rejection: SQLSTATE %, message %', v_state, v_message;
+    END IF;
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'privileged audit_logs UPDATE was not rejected by its immutable trigger';
+  END IF;
+
+  v_rejected := false;
+  BEGIN
+    DELETE FROM public.audit_logs
+    WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_message = MESSAGE_TEXT;
+    IF v_state <> 'P0001'
+       OR v_message <> 'Audit records cannot be modified or deleted.' THEN
+      RAISE EXCEPTION 'unexpected DELETE rejection: SQLSTATE %, message %', v_state, v_message;
+    END IF;
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'privileged audit_logs DELETE was not rejected by its immutable trigger';
+  END IF;
+END;
+$assert_immutable_trigger_behavior$;
 
 -- Seed only disposable, synthetic authorization fixtures. The enclosing
 -- transaction rolls them back after checks.
@@ -102,7 +213,8 @@ VALUES
   ('accounting', 'view', 'Synthetic local audit trigger test'),
   ('accounting', 'create', 'Synthetic local audit trigger test'),
   ('accounting', 'edit', 'Synthetic local audit trigger test'),
-  ('accounting', 'delete', 'Synthetic local audit trigger test')
+  ('accounting', 'delete', 'Synthetic local audit trigger test'),
+  ('exchange_rates', 'manage', 'Synthetic local exchange-rate audit test')
 ON CONFLICT (module, action) DO NOTHING;
 
 INSERT INTO public.roles (name, description)
@@ -115,28 +227,13 @@ CROSS JOIN public.permissions p
 WHERE r.name = 'audit-hardening-test-role'
   AND (p.module, p.action) IN (
     ('audit', 'view'), ('accounting', 'view'), ('accounting', 'create'),
-    ('accounting', 'edit'), ('accounting', 'delete')
+    ('accounting', 'edit'), ('accounting', 'delete'), ('exchange_rates', 'manage')
   );
 
 INSERT INTO public.user_roles (user_id, role_id)
 SELECT 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', r.id
 FROM public.roles r
 WHERE r.name = 'audit-hardening-test-role';
-
--- Verify the pre-migration synthetic record retains its expected key fields.
-DO $assert_preserved_record$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM public.audit_logs
-    WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-      AND action = 'PRESERVATION_SENTINEL'
-      AND module = 'local_validation'
-      AND description = 'Synthetic row created before privilege migration'
-  ) THEN
-    RAISE EXCEPTION 'pre-migration synthetic audit row is missing or changed';
-  END IF;
-END;
-$assert_preserved_record$;
 
 SET LOCAL ROLE anon;
 DO $assert_anon_denied$
@@ -216,6 +313,9 @@ DECLARE
   v_visible boolean;
   v_account_id uuid;
   v_event_count integer;
+  v_rate_id uuid;
+  v_rate_row jsonb;
+  v_rate_audit_count integer;
 BEGIN
   IF current_user <> 'authenticated' THEN
     RAISE EXCEPTION 'authorized authenticated test is running as %', current_user;
@@ -224,7 +324,8 @@ BEGIN
      OR NOT public.has_permission('accounting', 'view')
      OR NOT public.has_permission('accounting', 'create')
      OR NOT public.has_permission('accounting', 'edit')
-     OR NOT public.has_permission('accounting', 'delete') THEN
+     OR NOT public.has_permission('accounting', 'delete')
+     OR NOT public.has_permission('exchange_rates', 'manage') THEN
     RAISE EXCEPTION 'synthetic accounting permissions or JWT user context are unavailable';
   END IF;
 
@@ -233,6 +334,31 @@ BEGIN
     WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
   ) INTO v_visible;
   IF NOT v_visible THEN RAISE EXCEPTION 'audit.view user cannot read permitted sentinel row'; END IF;
+
+  INSERT INTO public.exchange_rates (
+    currency_code, rate_to_iqd, rate_type, source, effective_date
+  ) VALUES (
+    'USD', 1500.125, 'synthetic_test', 'local rollback regression', DATE '2026-12-10'
+  ) RETURNING id INTO v_rate_id;
+
+  SELECT to_jsonb(er) INTO v_rate_row
+  FROM public.exchange_rates er
+  WHERE er.id = v_rate_id;
+
+  SELECT count(*) INTO v_rate_audit_count
+  FROM public.audit_logs al
+  WHERE al.user_id = auth.uid()
+    AND al.action = 'INSERT'
+    AND al.module = 'exchange_rates'
+    AND al.table_name = 'exchange_rates'
+    AND al.record_id = v_rate_id
+    AND al.description = 'INSERT operation on exchange_rates'
+    AND al.new_values = v_rate_row;
+
+  IF v_rate_audit_count <> 1 THEN
+    RAISE EXCEPTION 'expected exactly one full exchange-rate audit row, got %',
+      v_rate_audit_count;
+  END IF;
 
   INSERT INTO public.chart_of_accounts (
     account_code, account_name, account_type, normal_balance, created_by
@@ -260,5 +386,29 @@ BEGIN
 END;
 $assert_authenticated_with_audit_view_and_trigger_write$;
 RESET ROLE;
+
+-- Compare every audit_logs column to the known pre-migration sentinel values.
+DO $assert_preserved_record$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.audit_logs
+    WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+      AND user_id IS NULL
+      AND action = 'PRESERVATION_SENTINEL'
+      AND module = 'local_validation'
+      AND table_name IS NOT DISTINCT FROM 'audit_logs_test'::varchar
+      AND record_id IS NOT DISTINCT FROM 'bbbbbbbb-aaaa-4bbb-8aaa-bbbbbbbbbbbb'::uuid
+      AND description IS NOT DISTINCT FROM
+        'Synthetic row created before privilege migration'::text
+      AND old_values IS NOT DISTINCT FROM '{"before":"full-row-sentinel"}'::jsonb
+      AND new_values IS NOT DISTINCT FROM '{"after":"full-row-sentinel"}'::jsonb
+      AND ip_address IS NOT DISTINCT FROM '192.0.2.10'::inet
+      AND created_at = TIMESTAMPTZ '2026-12-10 00:00:00+00'
+  ) THEN
+    RAISE EXCEPTION 'pre-migration synthetic audit sentinel is missing or any column changed';
+  END IF;
+END;
+$assert_preserved_record$;
 
 ROLLBACK;

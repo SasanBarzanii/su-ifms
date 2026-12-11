@@ -33,6 +33,8 @@ describe("Procurement suppliers API", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ success: true, suppliers: rows });
     expect(query.select).toHaveBeenCalledWith("id, supplier_code, supplier_name, is_active");
+    expect(query.order).toHaveBeenNthCalledWith(1, "supplier_name", { ascending: true });
+    expect(query.order).toHaveBeenNthCalledWith(2, "supplier_code", { ascending: true });
   });
 
   it("requires procurement.create for creation", async () => {

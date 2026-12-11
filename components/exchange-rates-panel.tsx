@@ -1,17 +1,10 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { filterExchangeRateRegisterRows } from "@/src/lib/procurement-register";
 
 type Currency = { currency_code: string; currency_name: string };
-type ExchangeRate = {
-  id: string;
-  currency_code: string;
-  rate_to_iqd: string;
-  rate_type: string;
-  source: string;
-  effective_date: string;
-  created_at: string;
-};
+type ExchangeRate = import("@/src/lib/procurement-register").ExchangeRateRegisterRow;
 
 type ExchangeRatesRegisterProps = {
   currencies: Currency[];
@@ -30,9 +23,16 @@ export function ExchangeRatesRegister({
   canManage,
   onCreate,
 }: ExchangeRatesRegisterProps) {
+  const [search, setSearch] = useState("");
+  const [currencyFilter, setCurrencyFilter] = useState("all");
+  const [effectiveFrom, setEffectiveFrom] = useState("");
+  const [effectiveTo, setEffectiveTo] = useState("");
   const rateCurrencies = currencies.filter(
     (currency) => currency.currency_code !== "IQD"
   );
+  const visibleRates = filterExchangeRateRegisterRows(rates, {
+    search, currency: currencyFilter, effectiveFrom, effectiveTo,
+  });
 
   return (
     <section className="mt-4 space-y-4">
@@ -73,10 +73,25 @@ export function ExchangeRatesRegister({
           </button>
         </form>
       )}
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <label className="text-xs text-slate-600">Search loaded source records
+          <input aria-label="Search exchange-rate records" value={search} onChange={(event) => setSearch(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" />
+        </label>
+        <label className="text-xs text-slate-600">Currency
+          <select aria-label="Filter exchange-rate records by currency" value={currencyFilter} onChange={(event) => setCurrencyFilter(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm">
+            <option value="all">All recorded currencies</option>{currencies.map((currency) => <option key={currency.currency_code} value={currency.currency_code}>{currency.currency_code}</option>)}
+          </select>
+        </label>
+        <label className="text-xs text-slate-600">Effective date from<input aria-label="Effective date from" type="date" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
+        <label className="text-xs text-slate-600">Effective date to<input aria-label="Effective date to" type="date" value={effectiveTo} onChange={(event) => setEffectiveTo(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
+      </div>
+      <p className="text-xs text-slate-500">Filtered source records among the latest records returned (up to 500): {visibleRates.length}. Rates remain source records and are not automatically selected.</p>
       {loading ? (
         <p className="text-sm text-slate-500">Loading exchange-rate records…</p>
       ) : rates.length === 0 ? (
         <p className="text-sm text-slate-500">No exchange-rate records found.</p>
+      ) : visibleRates.length === 0 ? (
+        <p className="text-sm text-slate-500">No exchange-rate records match these filters.</p>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
           <table className="w-full text-left text-sm">
@@ -87,17 +102,19 @@ export function ExchangeRatesRegister({
                 <th className="p-3">Rate type</th>
                 <th className="p-3">Source</th>
                 <th className="p-3">Effective date</th>
+                <th className="p-3">Recorded by</th>
                 <th className="p-3">Recorded at</th>
               </tr>
             </thead>
             <tbody>
-              {rates.map((rate) => (
+              {visibleRates.map((rate) => (
                 <tr key={rate.id} className="border-b last:border-0">
                   <td className="p-3">{rate.currency_code}</td>
                   <td className="p-3 font-mono">{rate.rate_to_iqd}</td>
                   <td className="p-3">{rate.rate_type}</td>
                   <td className="p-3">{rate.source}</td>
                   <td className="p-3">{rate.effective_date}</td>
+                  <td className="p-3 font-mono text-xs">{rate.created_by}</td>
                   <td className="p-3">{rate.created_at}</td>
                 </tr>
               ))}

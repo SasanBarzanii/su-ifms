@@ -56,7 +56,7 @@ describe("Exchange rates API", () => {
   it("allows a manage-only capability to read and returns numeric strings as provided", async () => {
     requirePermissionMock.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     const currencies = [{ currency_code: "USD", currency_name: "US Dollar" }];
-    const rates = [{ id: "rate-id", ...rateInput, created_at: "2026-12-08T00:00:00Z" }];
+    const rates = [{ id: "rate-id", ...rateInput, created_by: "user-1", created_at: "2026-12-08T00:00:00Z" }];
     const currencyQuery = { select: vi.fn(), order: vi.fn() };
     currencyQuery.select.mockReturnValue(currencyQuery);
     currencyQuery.order.mockResolvedValue({ data: currencies, error: null });
@@ -69,8 +69,10 @@ describe("Exchange rates API", () => {
     const response = await GET();
     expect(response.status).toBe(200);
     expect(rateQuery.select).toHaveBeenCalledWith(
-      "id, currency_code, rate_to_iqd::text, rate_type, source, effective_date, created_at"
+      "id, currency_code, rate_to_iqd::text, rate_type, source, effective_date, created_by, created_at"
     );
+    expect(rateQuery.order).toHaveBeenNthCalledWith(1, "effective_date", { ascending: false });
+    expect(rateQuery.order).toHaveBeenNthCalledWith(2, "created_at", { ascending: false });
     await expect(response.json()).resolves.toEqual({
       success: true, currencies, exchange_rates: rates,
     });

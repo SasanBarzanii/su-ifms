@@ -13,6 +13,7 @@ export async function GET() {
       .from("purchase_orders")
       .select("id, po_number, supplier_id, order_date, currency_code, status, description, created_at, updated_at")
       .order("order_date", { ascending: false })
+      .order("po_number", { ascending: true })
       .limit(500);
     if (error) {
       console.error("Purchase order list query failed.");

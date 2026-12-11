@@ -8,6 +8,7 @@ import UserProfile from "@/components/user-profile";
 import AccountingPeriodsPanel from "@/components/accounting-periods-panel";
 import ProcurementPanel from "@/components/procurement-panel";
 import ExchangeRatesPanel from "@/components/exchange-rates-panel";
+import PlannedBudgetPanel from "@/components/planned-budget-panel";
 import { canAccessModule } from "@/src/lib/module-permissions";
 import { formatMonetaryAmount } from "@/src/lib/journal-entry-validation";
 import {
@@ -1112,13 +1113,17 @@ export default function Home() {
               <ProcurementPanel
                 canCreate={permissions?.includes("procurement.create") ?? false}
               />
+            ) : displayedActive === "Budgets & Assets" ? (
+              <PlannedBudgetPanel
+                canView={permissions?.includes("budget.view") ?? false}
+              />
             ) : (
               <>
                 <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                   {[
                     ["Total University Revenue", "—", "Awaiting financial data"],
                     ["Total University Expenses", "—", "Awaiting financial data"],
-                    ["Available Budget", "—", "Awaiting budget records"],
+                    ["Planned Budget", "Open register", "Stored planned amounts only"],
                     ["Pending Approvals", "—", "Awaiting workflow setup"],
                   ].map(([label, value, note]) => (
                     <div

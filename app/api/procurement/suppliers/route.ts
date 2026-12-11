@@ -13,6 +13,7 @@ export async function GET() {
       .from("suppliers")
       .select("id, supplier_code, supplier_name, is_active")
       .order("supplier_name", { ascending: true })
+      .order("supplier_code", { ascending: true })
       .limit(500);
     if (error) {
       console.error("Supplier list query failed.");

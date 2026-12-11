@@ -8,7 +8,7 @@ const currency = { currency_code: "USD", currency_name: "US Dollar" };
 const rate = {
   id: "rate-1", currency_code: "USD", rate_to_iqd: "1310.123456789012",
   rate_type: "reference", source: "Synthetic source", effective_date: "2026-12-08",
-  created_at: "2026-12-08T00:00:00Z",
+  created_by: "synthetic-user-id", created_at: "2026-12-08T00:00:00Z",
 };
 const defaults: Props = {
   currencies: [], rates: [], loading: false, error: "", canManage: false,
@@ -23,7 +23,9 @@ describe("Exchange-rate registry panel", () => {
     const markup = render({ currencies: [currency], rates: [rate] });
     expect(markup).toContain("1310.123456789012");
     expect(markup).toContain("Synthetic source");
+    expect(markup).toContain("synthetic-user-id");
     expect(markup).toContain("Source records only.");
+    expect(markup).toContain('aria-label="Filter exchange-rate records by currency"');
     expect(markup).not.toMatch(/\b(current|approved|operational rate)\b/i);
   });
 
@@ -32,8 +34,10 @@ describe("Exchange-rate registry panel", () => {
       { currency_code: "IQD", currency_name: "Iraqi Dinar" }, currency,
     ], canManage: true });
     expect(markup).toContain("Record exchange-rate source");
-    expect(markup).toContain('value="USD"');
-    expect(markup).not.toContain('value="IQD"');
+    const recordCurrencyOptions = markup.match(/<select name="currency_code"[^>]*>(.*?)<\/select>/)?.[1] ?? "";
+    expect(recordCurrencyOptions).toContain('value="USD"');
+    expect(recordCurrencyOptions).not.toContain('value="IQD"');
+    expect(markup).toContain('aria-label="Filter exchange-rate records by currency"');
     expect(render({ currencies: [currency] })).not.toContain("Record exchange-rate source");
   });
 

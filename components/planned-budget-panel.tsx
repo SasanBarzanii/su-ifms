@@ -1,0 +1,119 @@
+"use client";
+
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+
+type PlannedBudgetLine = {
+  id: string;
+  financial_year: number;
+  account_id: string;
+  account_code: string | null;
+  account_name: string | null;
+  planned_amount: string;
+};
+
+type PlannedBudgetRegisterProps = {
+  lines: PlannedBudgetLine[];
+  loading: boolean;
+  error: string;
+  canView: boolean;
+  onFilter: (event: FormEvent<HTMLFormElement>) => void;
+};
+
+export function PlannedBudgetRegister({
+  lines,
+  loading,
+  error,
+  canView,
+  onFilter,
+}: PlannedBudgetRegisterProps) {
+  if (!canView) {
+    return (
+      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <h2 className="font-bold text-[#10294b]">Planned Budget</h2>
+        <p className="mt-2 text-sm text-slate-600" role="status">
+          Your account does not have budget.view permission.
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="space-y-5">
+      <header>
+        <h2 className="text-xl font-bold text-[#10294b]">Planned Budget</h2>
+        <p className="mt-1 text-sm text-slate-600">
+          Stored planned amounts only. This view does not show availability, reservations,
+          commitments, expenditure, liabilities, or payments. Up to 1,000 matching rows are shown.
+        </p>
+      </header>
+
+      <form onSubmit={onFilter} className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <label className="text-sm">Financial year
+          <input name="financial_year" inputMode="numeric" pattern="[1-9][0-9]{0,3}" maxLength={4} className="mt-1 block w-40 rounded-md border p-2" />
+        </label>
+        <label className="text-sm">Account ID
+          <input name="account_id" aria-label="Filter by account ID" className="mt-1 block w-72 max-w-full rounded-md border p-2 font-mono text-xs" />
+        </label>
+        <button className="rounded-md bg-[#10294b] px-4 py-2 text-sm font-semibold text-white">Filter planned rows</button>
+      </form>
+
+      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+        {loading ? <p className="p-5 text-sm text-slate-500">Loading planned budget rows…</p> : lines.length === 0 ? (
+          <p className="p-5 text-sm text-slate-500">No planned budget rows found.</p>
+        ) : (
+          <table className="w-full min-w-[600px] text-left text-sm">
+            <thead><tr className="border-b text-slate-500"><th className="p-3">Financial year</th><th className="p-3">Account</th><th className="p-3">Planned amount</th></tr></thead>
+            <tbody>{lines.map((line) => (
+              <tr key={line.id} className="border-b last:border-0">
+                <td className="p-3">{line.financial_year}</td>
+                <td className="p-3">{line.account_code && line.account_name ? `${line.account_code} · ${line.account_name}` : `Account ${line.account_id}`}</td>
+                <td className="p-3 font-mono tabular-nums">{line.planned_amount}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export default function PlannedBudgetPanel({ canView }: { canView: boolean }) {
+  const [lines, setLines] = useState<PlannedBudgetLine[]>([]);
+  const [loading, setLoading] = useState(canView);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async (params = "") => {
+    if (!canView) return;
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/budget/planned${params}`, { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to load planned budget rows.");
+      setLines(data.planned_budget_lines ?? []);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Unable to load planned budget rows.");
+    } finally {
+      setLoading(false);
+    }
+  }, [canView]);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timeoutId);
+  }, [load]);
+
+  function filter(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const params = new URLSearchParams();
+    for (const name of ["financial_year", "account_id"]) {
+      const value = String(values.get(name) ?? "").trim();
+      if (value) params.set(name, value);
+    }
+    void load(params.size ? `?${params.toString()}` : "");
+  }
+
+  return <PlannedBudgetRegister lines={lines} loading={loading} error={error} canView={canView} onFilter={filter} />;
+}

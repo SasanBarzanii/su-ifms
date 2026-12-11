@@ -16,10 +16,16 @@ function render(overrides: Partial<Props> = {}) {
 
 describe("Procurement register", () => {
   it("shows register rows with supplier names and order status", () => {
-    const markup = render({ suppliers: [supplier], purchaseOrders: [order] });
+    const storedApprovedValue = { ...order, id: "po-2", po_number: "PO-2", status: "approved" };
+    const markup = render({ suppliers: [supplier], purchaseOrders: [order, storedApprovedValue] });
     expect(markup).toContain("Northwind");
     expect(markup).toContain("PO-1");
-    expect(markup).toContain("draft");
+    expect(markup).toContain("draft · not approved");
+    expect(markup).toContain("stored value: approved");
+    expect(markup).toContain("Stored status");
+    expect(markup).toContain('aria-label="Search suppliers"');
+    expect(markup).toContain('aria-label="Filter purchase orders by status"');
+    expect(markup).toContain("Status counts in these rows");
   });
 
   it("hides creation forms for view-only users", () => {
