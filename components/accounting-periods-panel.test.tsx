@@ -19,6 +19,7 @@ const defaultProps: RegisterProps = {
   error: "",
   canCreate: false,
   canClose: false,
+  canReopen: false,
   lockingPeriodId: null,
   canViewAuditHistory: false,
   creating: false,
@@ -44,6 +45,7 @@ const defaultProps: RegisterProps = {
   onCreate: () => {},
   onClosePeriod: () => {},
   onLockPeriod: () => {},
+  onReopenPeriod: () => {},
   onDraftChange: () => {},
   onToggleAuditHistory: () => {},
 };

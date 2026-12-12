@@ -45,6 +45,8 @@ export async function GET(
         created_at,
         posted_at,
         accounting_period_id,
+        reversal_of_id,
+        reversal_reason,
         journal_entry_lines (
           id,
           line_number,
@@ -64,7 +66,7 @@ export async function GET(
       .maybeSingle();
 
     if (error) {
-      console.error("Journal entry details database error:", error);
+      console.error("Journal entry details database error:");
       return NextResponse.json(
         { error: "Unable to retrieve journal entry details." },
         { status: 500 }
@@ -76,6 +78,16 @@ export async function GET(
         { error: "Journal entry not found." },
         { status: 404 }
       );
+    }
+
+    const { data: reversal, error: reversalError } = await supabase
+      .from("journal_entries")
+      .select("id")
+      .eq("reversal_of_id", id)
+      .maybeSingle();
+    if (reversalError) {
+      console.error("Journal correction lookup failed.");
+      return NextResponse.json({ error: "Unable to retrieve journal correction status." }, { status: 500 });
     }
 
     let period = null;
@@ -90,7 +102,7 @@ export async function GET(
         .maybeSingle();
 
       if (periodError) {
-        console.error("Journal entry period lookup error:", periodError);
+        console.error("Journal entry period lookup error:");
         return NextResponse.json(
           { error: "Unable to retrieve the accounting period." },
           { status: 500 }
@@ -104,9 +116,10 @@ export async function GET(
       success: true,
       entry,
       period,
+      reversal_exists: Boolean(reversal),
     });
-  } catch (error) {
-    console.error("Journal entry details API error:", error);
+  } catch {
+    console.error("Journal entry details API error:");
     return NextResponse.json(
       { error: "Unable to load journal entry details." },
       { status: 500 }

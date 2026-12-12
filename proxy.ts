@@ -1,13 +1,22 @@
 
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { getPublicSupabaseConfig } from "@/src/lib/supabase-config";
 
 export async function proxy(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+  // Liveness reveals no dependency or deployment details and must work before
+  // authentication has been established.
+  if (pathname === "/api/health/live") {
+    return NextResponse.json({ status: "ok" }, { headers: { "Cache-Control": "no-store" } });
+  }
+
   let response = NextResponse.next({ request });
+  const { url, publishableKey } = getPublicSupabaseConfig();
 
   const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    url,
+    publishableKey,
     {
       cookies: {
         getAll() {
@@ -31,9 +40,20 @@ export async function proxy(request: NextRequest) {
   const { data, error } = await supabase.auth.getClaims();
   const claims = error ? null : data?.claims;
 
-  const isLoginPage = request.nextUrl.pathname === "/login";
+  const isLoginPage = pathname === "/login";
 
-  if (!claims && !isLoginPage) {
+  // A non-null response is not sufficient evidence of an authenticated user;
+  // require the subject claim returned by verified JWT claims.
+  const hasAuthenticatedSubject =
+    typeof claims?.sub === "string" && claims.sub.trim().length > 0;
+
+  if (!hasAuthenticatedSubject && !isLoginPage) {
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json(
+        { error: "Authentication required." },
+        { status: 401, headers: { "Cache-Control": "no-store" } }
+      );
+    }
     const loginUrl = new URL("/login", request.url);
     return NextResponse.redirect(loginUrl);
   }

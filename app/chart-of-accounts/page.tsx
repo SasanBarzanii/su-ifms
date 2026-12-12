@@ -56,7 +56,11 @@ const initialForm: AccountForm = {
 
 export default function ChartOfAccountsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [summaryAccounts, setSummaryAccounts] = useState<Account[]>([]);
+  const [accountCount, setAccountCount] = useState(0);
+  const [accountPage, setAccountPage] = useState(1);
+  const [accountPageSize] = useState(50);
+  const [summaryCounts, setSummaryCounts] = useState({ active: 0, inactive: 0, postable: 0 });
+  const [hasMoreAccounts, setHasMoreAccounts] = useState(false);
   const [parentOptions, setParentOptions] = useState<Account[]>([]);
   const [permissions, setPermissions] = useState<string[]>([]);
   const [permissionsLoaded, setPermissionsLoaded] = useState(false);
@@ -99,8 +103,8 @@ export default function ChartOfAccountsPage() {
             Array.isArray(data.permissions) ? data.permissions : []
           );
         }
-      } catch (err) {
-        console.error("Permission loading error:", err);
+      } catch {
+        console.error("Permission loading error:");
 
         if (active) {
           setPermissions([]);
@@ -119,7 +123,7 @@ export default function ChartOfAccountsPage() {
     };
   }, []);
 
-  const loadAccounts = useCallback(async () => {
+  const loadAccounts = useCallback(async (requestedPage = accountPage) => {
     setLoading(true);
     setError("");
 
@@ -129,23 +133,16 @@ export default function ChartOfAccountsPage() {
       if (search.trim()) params.set("q", search.trim());
       if (type) params.set("type", type);
       if (status) params.set("status", status);
+      params.set("page", String(requestedPage));
+      params.set("page_size", String(accountPageSize));
 
-      const [listResponse, summaryResponse, parentResponse] =
-        await Promise.all([
-          fetch(`/api/chart-of-accounts?${params.toString()}`, {
-            cache: "no-store",
-          }),
-          fetch("/api/chart-of-accounts", {
-            cache: "no-store",
-          }),
-          fetch("/api/chart-of-accounts?status=active", {
-            cache: "no-store",
-          }),
-        ]);
+      const [listResponse, summaryResponse] = await Promise.all([
+        fetch(`/api/chart-of-accounts?${params.toString()}`, { cache: "no-store" }),
+        fetch("/api/chart-of-accounts?scope=summary", { cache: "no-store" }),
+      ]);
 
       const listData = await listResponse.json();
       const summaryData = await summaryResponse.json();
-      const parentData = await parentResponse.json();
 
       if (!listResponse.ok) {
         throw new Error(listData.error || "Unable to load accounts.");
@@ -157,15 +154,37 @@ export default function ChartOfAccountsPage() {
         );
       }
 
-      if (!parentResponse.ok) {
-        throw new Error(
-          parentData.error || "Unable to load parent accounts."
-        );
+      if (!summaryResponse.ok) {
+        throw new Error(summaryData.error || "Unable to load account totals.");
       }
 
       setAccounts(listData.accounts ?? []);
-      setSummaryAccounts(summaryData.accounts ?? []);
-      setParentOptions(parentData.accounts ?? []);
+      setAccountCount(listData.count ?? 0);
+      setHasMoreAccounts(Boolean(listData.hasMore));
+      setSummaryCounts(summaryData.summary ?? { active: 0, inactive: 0, postable: 0 });
+
+      const allParents: Account[] = [];
+      let parentPage = 1;
+      let parentHasMore = true;
+      while (parentHasMore && allParents.length < 5_000) {
+        const parentParams = new URLSearchParams({
+          scope: "parents",
+          page: String(parentPage),
+          page_size: "100",
+        });
+        const parentResponse = await fetch(`/api/chart-of-accounts?${parentParams.toString()}`, { cache: "no-store" });
+        const parentData = await parentResponse.json();
+        if (!parentResponse.ok) {
+          throw new Error(parentData.error || "Unable to load parent accounts.");
+        }
+        allParents.push(...(parentData.accounts ?? []));
+        parentHasMore = Boolean(parentData.hasMore);
+        parentPage += 1;
+      }
+      if (parentHasMore) {
+        throw new Error("The parent account list exceeds the safe selector limit. Narrow the Chart of Accounts before editing its hierarchy.");
+      }
+      setParentOptions(allParents);
     } catch (err) {
       setError(
         err instanceof Error
@@ -175,7 +194,7 @@ export default function ChartOfAccountsPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, type, status]);
+  }, [search, type, status, accountPage, accountPageSize]);
 
   useEffect(() => {
     if (!permissionsLoaded) return;
@@ -191,17 +210,9 @@ export default function ChartOfAccountsPage() {
     return () => window.clearTimeout(timeoutId);
   }, [permissionsLoaded, canView, loadAccounts]);
 
-  const activeCount = summaryAccounts.filter(
-    (account) => account.is_active
-  ).length;
-
-  const inactiveCount = summaryAccounts.filter(
-    (account) => !account.is_active
-  ).length;
-
-  const postableCount = summaryAccounts.filter(
-    (account) => account.is_postable && account.is_active
-  ).length;
+  const activeCount = summaryCounts.active;
+  const inactiveCount = summaryCounts.inactive;
+  const postableCount = summaryCounts.postable;
 
   const availableParents = parentOptions.filter(
     (account) =>
@@ -339,7 +350,8 @@ export default function ChartOfAccountsPage() {
       setEditingAccountId(null);
       setShowForm(false);
 
-      await loadAccounts();
+      setAccountPage(1);
+      await loadAccounts(1);
     } catch (err) {
       setError(
         err instanceof Error
@@ -510,7 +522,7 @@ export default function ChartOfAccountsPage() {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={loadAccounts}
+                onClick={() => loadAccounts()}
                 disabled={loading || deletingAccountId !== null}
                 className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"
               >
@@ -790,14 +802,14 @@ export default function ChartOfAccountsPage() {
           <div className="mt-6 grid gap-4 md:grid-cols-3">
             <input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setAccountPage(1); setSearch(e.target.value); }}
               placeholder="Search code or account name..."
               className="w-full rounded-lg border border-slate-300 p-3"
             />
 
             <select
               value={type}
-              onChange={(e) => setType(e.target.value)}
+              onChange={(e) => { setAccountPage(1); setType(e.target.value); }}
               className="w-full rounded-lg border border-slate-300 bg-white p-3"
             >
               <option value="">All account types</option>
@@ -810,13 +822,39 @@ export default function ChartOfAccountsPage() {
 
             <select
               value={status}
-              onChange={(e) => setStatus(e.target.value)}
+              onChange={(e) => { setAccountPage(1); setStatus(e.target.value); }}
               className="w-full rounded-lg border border-slate-300 bg-white p-3"
             >
               <option value="">All account statuses</option>
               <option value="active">Active</option>
               <option value="inactive">Inactive</option>
             </select>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3" aria-label="Chart of Accounts pagination">
+            <p className="text-sm text-slate-600">
+              {accountCount === 0
+                ? "No matching accounts"
+                : `Showing ${(accountPage - 1) * accountPageSize + 1}–${(accountPage - 1) * accountPageSize + accounts.length} of ${accountCount} matching accounts`}
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setAccountPage((current) => Math.max(1, current - 1))}
+                disabled={loading || accountPage <= 1}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                onClick={() => setAccountPage((current) => current + 1)}
+                disabled={loading || !hasMoreAccounts}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50"
+              >
+                Next
+              </button>
+            </div>
           </div>
 
           <div className="mt-6 overflow-x-auto">

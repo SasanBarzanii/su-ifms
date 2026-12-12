@@ -88,7 +88,7 @@ describe("Journal entry workflow action visibility", () => {
       canApprove: permissions.canApprove,
     });
 
-    expect(permissions).toEqual({ canSubmit: false, canApprove: false });
+    expect(permissions).toEqual({ canSubmit: false, canApprove: false, canReverse: false });
     expect(markup).not.toContain("Submit Journal");
     expect(markup).not.toContain("Approve and Post");
   });
@@ -108,6 +108,7 @@ describe("Journal entry workflow action visibility", () => {
     await expect(loadJournalActionPermissions()).resolves.toEqual({
       canSubmit: false,
       canApprove: false,
+      canReverse: false,
     });
   });
 
@@ -128,6 +129,7 @@ describe("Journal entry workflow action visibility", () => {
     await expect(loadJournalActionPermissions()).resolves.toEqual({
       canSubmit: true,
       canApprove: true,
+      canReverse: false,
     });
   });
 });

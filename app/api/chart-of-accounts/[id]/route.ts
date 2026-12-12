@@ -57,7 +57,7 @@ export async function GET(
       .maybeSingle();
 
     if (accountError) {
-      console.error("Account details query error:", accountError);
+      console.error("Account details query error:");
 
       return NextResponse.json(
         { error: "Unable to retrieve account details." },
@@ -82,7 +82,7 @@ export async function GET(
         .maybeSingle();
 
       if (parentError) {
-        console.error("Parent account query error:", parentError);
+        console.error("Parent account query error:");
 
         return NextResponse.json(
           { error: "Unable to retrieve parent account." },
@@ -108,7 +108,7 @@ export async function GET(
       .order("account_code", { ascending: true });
 
     if (childrenError) {
-      console.error("Child accounts query error:", childrenError);
+      console.error("Child accounts query error:");
 
       return NextResponse.json(
         { error: "Unable to retrieve child accounts." },
@@ -139,7 +139,7 @@ export async function GET(
         .limit(50);
 
       if (auditError) {
-        console.error("Account audit history query error:", auditError);
+        console.error("Account audit history query error:");
 
         return NextResponse.json(
           { error: "Unable to retrieve account audit history." },
@@ -158,8 +158,8 @@ export async function GET(
       audit_history: auditHistory,
       audit_history_available: canViewAudit,
     });
-  } catch (error) {
-    console.error("Account details API error:", error);
+  } catch {
+    console.error("Account details API error:");
 
     return NextResponse.json(
       { error: "Unable to load account details." },
@@ -200,7 +200,7 @@ export async function DELETE(
       .maybeSingle();
 
     if (accountError) {
-      console.error("Account lookup before deletion failed:", accountError);
+      console.error("Account lookup before deletion failed:");
 
       return NextResponse.json(
         { error: "Unable to verify the account before deletion." },
@@ -221,7 +221,7 @@ export async function DELETE(
       .eq("parent_id", id);
 
     if (childError) {
-      console.error("Child account check failed:", childError);
+      console.error("Child account check failed:");
 
       return NextResponse.json(
         { error: "Unable to check child accounts." },
@@ -245,7 +245,7 @@ export async function DELETE(
       .eq("account_id", id);
 
     if (journalError) {
-      console.error("Journal entry usage check failed:", journalError);
+      console.error("Journal entry usage check failed:");
 
       return NextResponse.json(
         { error: "Unable to check journal entry usage." },
@@ -269,7 +269,7 @@ export async function DELETE(
       .eq("id", id);
 
     if (deleteError) {
-      console.error("Account deletion failed:", deleteError);
+      console.error("Account deletion failed:");
 
       return NextResponse.json(
         {
@@ -284,8 +284,8 @@ export async function DELETE(
       success: true,
       message: `Account ${account.account_code} - ${account.account_name} was deleted successfully.`,
     });
-  } catch (error) {
-    console.error("Account deletion API error:", error);
+  } catch {
+    console.error("Account deletion API error:");
 
     return NextResponse.json(
       { error: "Unable to delete the account." },

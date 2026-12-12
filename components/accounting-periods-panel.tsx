@@ -43,7 +43,7 @@ type PeriodListAction =
       type: "period-transition-succeeded";
       requestVersion: number;
       periodId: string;
-      status: "closed" | "locked";
+      status: "open" | "closed" | "locked";
     };
 
 export const INITIAL_PERIOD_LIST_STATE: PeriodListState = {
@@ -172,6 +172,7 @@ type AccountingPeriodRegisterProps = {
   error: string;
   canCreate: boolean;
   canClose: boolean;
+  canReopen: boolean;
   lockingPeriodId: string | null;
   canViewAuditHistory: boolean;
   creating: boolean;
@@ -191,6 +192,7 @@ type AccountingPeriodRegisterProps = {
   onCreate: (event: FormEvent<HTMLFormElement>) => void;
   onClosePeriod: (periodId: string) => void;
   onLockPeriod: (periodId: string) => void;
+  onReopenPeriod: (periodId: string) => void;
   onDraftChange: (field: keyof PeriodDraft, value: string) => void;
   onToggleAuditHistory: (periodId: string) => void;
 };
@@ -283,6 +285,7 @@ export function AccountingPeriodRegister({
   error,
   canCreate,
   canClose,
+  canReopen,
   lockingPeriodId,
   canViewAuditHistory,
   creating,
@@ -302,6 +305,7 @@ export function AccountingPeriodRegister({
   onCreate,
   onClosePeriod,
   onLockPeriod,
+  onReopenPeriod,
   onDraftChange,
   onToggleAuditHistory,
 }: AccountingPeriodRegisterProps) {
@@ -496,6 +500,15 @@ export function AccountingPeriodRegister({
                               ? "Hide history"
                               : "View history"}
                           </button>
+                        ) : canReopen && period.status !== "open" ? (
+                          <button
+                            type="button"
+                            disabled={closingPeriodId !== null || lockingPeriodId !== null}
+                            onClick={() => onReopenPeriod(period.id)}
+                            className="font-semibold text-blue-700 underline disabled:opacity-50"
+                          >
+                            Reopen period
+                          </button>
                         ) : (
                           <span className="text-xs text-slate-500">
                             Audit history permission required
@@ -596,10 +609,12 @@ export function AccountingPeriodRegister({
 export default function AccountingPeriodsPanel({
   canCreate,
   canClose,
+  canReopen,
   canViewAuditHistory,
 }: {
   canCreate: boolean;
   canClose: boolean;
+  canReopen: boolean;
   canViewAuditHistory: boolean;
 }) {
   const [periodList, dispatchPeriodList] = useReducer(
@@ -782,6 +797,26 @@ export default function AccountingPeriodsPanel({
     }
   }
 
+  async function reopenPeriod(periodId: string) {
+    const reason = window.prompt("Enter the reason for reopening this period:")?.trim();
+    if (!reason) return;
+    try {
+      const response = await fetch(`/api/accounting/periods/${encodeURIComponent(periodId)}/reopen`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to reopen period.");
+      setCloseError("");
+      setCloseSuccess(data.message || "Accounting period reopened.");
+      await refreshPeriods();
+      dispatchAuditHistory({ type: "period-closed", periodId });
+    } catch (err) {
+      setCloseError(err instanceof Error ? err.message : "Unable to reopen period.");
+    }
+  }
+
   return (
     <AccountingPeriodRegister
       periods={periodList.periods}
@@ -789,6 +824,7 @@ export default function AccountingPeriodsPanel({
       error={periodList.error}
       canCreate={canCreate}
       canClose={canClose}
+      canReopen={canReopen}
       lockingPeriodId={lockingPeriodId}
       canViewAuditHistory={canViewAuditHistory}
       creating={creating}
@@ -808,6 +844,7 @@ export default function AccountingPeriodsPanel({
       onCreate={createPeriod}
       onClosePeriod={closePeriod}
       onLockPeriod={lockPeriod}
+      onReopenPeriod={reopenPeriod}
       onDraftChange={updateDraft}
       onToggleAuditHistory={toggleAuditHistory}
     />

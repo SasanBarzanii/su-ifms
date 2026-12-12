@@ -1,36 +1,77 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Soran University Integrated Financial Management System (SU-IFMS)
 
-## Getting Started
+SU-IFMS is a Next.js application with Supabase authentication and PostgreSQL
+database migrations. The repository currently contains accounting controls,
+Chart of Accounts, journal and period workflows, a bounded General Ledger, and
+additional conditional finance foundations. The working tree and roadmap do
+not establish a hosted production environment or institutional acceptance.
 
-First, run the development server:
+## Local development
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Use Node.js 24 and npm. Install dependencies with:
+
+```sh
+npm ci
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Configure only the public Supabase URL and publishable key in a local-only
+`.env.local` file using the placeholders in `.env.example`. Use a newly created
+local Supabase project and its publishable values. Never put a service-role key,
+database password, or other privileged credential in a `NEXT_PUBLIC_*` value.
+Do not read, copy, or commit an existing environment file. Hosted environments
+and provider settings are not configured by this repository.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Start the development server with:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```sh
+npm run dev
+```
 
-## Learn More
+## Validation
 
-To learn more about Next.js, take a look at the following resources:
+```sh
+npm test
+npm run typecheck
+npm run lint
+npm audit
+npm run check:secrets -- --history
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Run the migration, SQL regression, concurrency, and synthetic forward-repair
+checks only through the isolated disposable harness. Docker and the Supabase
+CLI are required; the command below supplies the pinned CLI ephemerally if it
+is not already installed:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```sh
+npm exec --yes --package=supabase@3.0.0 -- node scripts/disposable-database-check.mjs
+```
 
-## Deploy on Vercel
+The harness creates a uniquely identified temporary project, verifies its
+database identity and migration ledger, and removes only resources whose
+ownership it verifies. It does not target existing projects. Do not run
+`supabase db reset`, `supabase stop`, or other destructive commands against an
+existing local or hosted project.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+The production build is run by CI with synthetic public configuration. A local
+build needs valid public configuration; it does not establish provider
+connectivity or production readiness.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Operational documentation
+
+See [`docs/operations/README.md`](docs/operations/README.md) for environment
+and secret handling, migration governance, backup and restoration, monitoring
+and incidents, performance sampling, and release/recovery procedures. These
+documents distinguish repository controls from provider configuration and
+institutional decisions that have not been evidenced here.
+
+For the separate original operating Codespace, see the [Phase 6 handoff](docs/agent-reports/PHASE_6_ORIGINAL_ENVIRONMENT_HANDOFF.md). It distinguishes application transfer from hosted migration and provides read-only Super Admin smoke checks.
+
+## Scope and release status
+
+The approved working roadmap is recorded in
+[`docs/agent-reports/su-ifms-r0-roadmap-authority-and-requirements-baseline.md`](docs/agent-reports/su-ifms-r0-roadmap-authority-and-requirements-baseline.md).
+R1 and R2 repository work is assessed in the final reports under
+`docs/agent-reports/`. R3–R9 remain conditional future workstreams. Hosted
+backups/restoration, centralized monitoring and alerting, hosted CI and release
+controls, institutional policy approval, Finance UAT, independent review, and
+production release authorization are not established by local tests.

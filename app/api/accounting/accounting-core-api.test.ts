@@ -130,7 +130,7 @@ describe("Chart of Accounts parent lifecycle API", () => {
 describe("journal-entry creation API errors", () => {
   it("passes cent-preserving maximum amounts to the existing RPC payload", async () => {
     const rpc = vi.fn().mockResolvedValue({
-      data: "journal-entry-id",
+      data: { journal_entry_id: "11111111-1111-4111-8111-111111111111", replayed: false },
       error: null,
     });
     const accountQuery = {
@@ -155,7 +155,10 @@ describe("journal-entry creation API errors", () => {
       "http://localhost/api/accounting/journal-entries",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        },
         body: JSON.stringify({
           entry_date: "2026-03-15",
           description: "Maximum amount entry",
@@ -213,7 +216,10 @@ describe("journal-entry creation API errors", () => {
       "http://localhost/api/accounting/journal-entries",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        },
         body: JSON.stringify({
           entry_date: "2026-03-15",
           description: "Test entry",

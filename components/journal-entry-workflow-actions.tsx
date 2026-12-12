@@ -3,11 +3,13 @@
 export type JournalActionPermissions = {
   canSubmit: boolean;
   canApprove: boolean;
+  canReverse: boolean;
 };
 
 const NO_JOURNAL_ACTION_PERMISSIONS: JournalActionPermissions = {
   canSubmit: false,
   canApprove: false,
+  canReverse: false,
 };
 
 export async function loadJournalActionPermissions(): Promise<JournalActionPermissions> {
@@ -37,6 +39,7 @@ export async function loadJournalActionPermissions(): Promise<JournalActionPermi
     return {
       canSubmit: permissions.includes("accounting.create"),
       canApprove: permissions.includes("accounting.approve"),
+      canReverse: permissions.includes("accounting.reverse"),
     };
   } catch (error) {
     console.error("Journal action permission loading failed.", error);
