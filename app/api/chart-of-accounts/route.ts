@@ -18,6 +18,9 @@ const ACCOUNT_TYPES = [
 ] as const;
 
 const NORMAL_BALANCES = ["debit", "credit"] as const;
+const DEFAULT_PAGE_SIZE = 50;
+const MAX_PAGE_SIZE = 100;
+const MAX_PAGE_NUMBER = 10_000;
 
 type AccountType = (typeof ACCOUNT_TYPES)[number];
 type NormalBalance = (typeof NORMAL_BALANCES)[number];
@@ -190,20 +193,41 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const supabase = await createClient();
     const params = request.nextUrl.searchParams;
 
     const search = (params.get("q") ?? "")
       .trim()
-      .replace(/[,%()]/g, " ")
+      .replace(/[\\,%()_]/g, " ")
       .slice(0, 100);
 
     const type = params.get("type");
     const status = params.get("status");
+    const scope = params.get("scope");
 
-    let query = supabase
-      .from("chart_of_accounts")
-      .select(`
+    if (scope !== null && scope !== "summary" && scope !== "parents") {
+      return NextResponse.json({ error: "Invalid account query scope." }, { status: 400 });
+    }
+    if (type && !ACCOUNT_TYPES.includes(type as AccountType)) {
+      return NextResponse.json({ error: "Invalid account type filter." }, { status: 400 });
+    }
+    if (status && status !== "active" && status !== "inactive") {
+      return NextResponse.json({ error: "Invalid account status filter." }, { status: 400 });
+    }
+
+    const pageValue = params.get("page");
+    const pageSizeValue = params.get("page_size");
+    const page = pageValue === null ? 1 : Number(pageValue);
+    const pageSize = pageSizeValue === null ? DEFAULT_PAGE_SIZE : Number(pageSizeValue);
+    if (
+      !Number.isSafeInteger(page) || page < 1 || page > MAX_PAGE_NUMBER ||
+      !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > MAX_PAGE_SIZE
+    ) {
+      return NextResponse.json({ error: "Invalid account pagination." }, { status: 400 });
+    }
+
+    const supabase = await createClient();
+
+    const columns = `
         id,
         account_code,
         account_name,
@@ -217,9 +241,35 @@ export async function GET(request: NextRequest) {
         is_active,
         created_at,
         updated_at
-      `)
-      .order("account_code", { ascending: true })
-      .limit(500);
+      `;
+
+    if (scope === "summary") {
+      const [active, inactive, postable] = await Promise.all([
+        supabase.from("chart_of_accounts").select("id", { count: "exact", head: true }).eq("is_active", true),
+        supabase.from("chart_of_accounts").select("id", { count: "exact", head: true }).eq("is_active", false),
+        supabase.from("chart_of_accounts").select("id", { count: "exact", head: true }).eq("is_active", true).eq("is_postable", true),
+      ]);
+      if (active.error || inactive.error || postable.error) {
+        console.error("Chart of Accounts summary query failed:");
+        return NextResponse.json({ error: "Unable to retrieve account totals." }, { status: 500 });
+      }
+      return NextResponse.json({
+        success: true,
+        summary: {
+          active: active.count ?? 0,
+          inactive: inactive.count ?? 0,
+          postable: postable.count ?? 0,
+        },
+      });
+    }
+
+    let query = supabase
+      .from("chart_of_accounts")
+      .select(columns, { count: "exact" });
+
+    if (scope === "parents") {
+      query = query.eq("is_active", true).eq("is_postable", false);
+    }
 
     if (search) {
       query = query.or(
@@ -237,10 +287,14 @@ export async function GET(request: NextRequest) {
       query = query.eq("is_active", false);
     }
 
-    const { data, error } = await query;
+    const offset = (page - 1) * pageSize;
+    const { data, error, count } = await query
+      .order("account_code", { ascending: true })
+      .order("id", { ascending: true })
+      .range(offset, offset + pageSize - 1);
 
     if (error) {
-      console.error("Chart of Accounts GET error:", error);
+      console.error("Chart of Accounts GET error:");
 
       return NextResponse.json(
         { error: "Unable to retrieve accounts." },
@@ -248,13 +302,17 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const totalCount = count ?? 0;
     return NextResponse.json({
       success: true,
-      count: data?.length ?? 0,
+      count: totalCount,
+      page,
+      pageSize,
+      hasMore: offset + (data?.length ?? 0) < totalCount,
       accounts: data ?? [],
     });
-  } catch (error) {
-    console.error("Chart of Accounts GET API error:", error);
+  } catch {
+    console.error("Chart of Accounts GET API error:");
 
     return NextResponse.json(
       { error: "Unable to load accounts." },
@@ -320,7 +378,7 @@ export async function POST(request: NextRequest) {
         );
 
       if (accountsError) {
-        console.error("Account lifecycle lookup failed:", accountsError);
+        console.error("Account lifecycle lookup failed:");
         return NextResponse.json(
           { error: "Unable to validate the account hierarchy." },
           { status: 500 }
@@ -349,7 +407,7 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (error) {
-      console.error("Chart of Accounts POST error:", error);
+      console.error("Chart of Accounts POST error:");
 
       return NextResponse.json(
         {
@@ -365,8 +423,8 @@ export async function POST(request: NextRequest) {
       { success: true, account: data },
       { status: 201 }
     );
-  } catch (error) {
-    console.error("Chart of Accounts POST API error:", error);
+  } catch {
+    console.error("Chart of Accounts POST API error:");
 
     return NextResponse.json(
       { error: "Unable to create the account." },
@@ -439,7 +497,7 @@ export async function PATCH(request: NextRequest) {
       .maybeSingle();
 
     if (existingError) {
-      console.error("Existing account lookup failed:", existingError);
+      console.error("Existing account lookup failed:");
       return NextResponse.json(
         { error: "Unable to validate the account before updating." },
         { status: 500 }
@@ -501,7 +559,7 @@ export async function PATCH(request: NextRequest) {
       );
 
     if (accountsError) {
-      console.error("Account lifecycle lookup failed:", accountsError);
+      console.error("Account lifecycle lookup failed:");
       return NextResponse.json(
         { error: "Unable to validate the account hierarchy." },
         { status: 500 }
@@ -537,9 +595,7 @@ export async function PATCH(request: NextRequest) {
 
       if (childError) {
         console.error(
-          "Child account check before lifecycle update failed:",
-          childError
-        );
+          "Child account check before lifecycle update failed:");
         return NextResponse.json(
           { error: "Unable to check child accounts before updating." },
           { status: 500 }
@@ -570,7 +626,7 @@ export async function PATCH(request: NextRequest) {
       .maybeSingle();
 
     if (error) {
-      console.error("Chart of Accounts PATCH error:", error);
+      console.error("Chart of Accounts PATCH error:");
 
       return NextResponse.json(
         {
@@ -591,8 +647,8 @@ export async function PATCH(request: NextRequest) {
       success: true,
       account: data,
     });
-  } catch (error) {
-    console.error("Chart of Accounts PATCH API error:", error);
+  } catch {
+    console.error("Chart of Accounts PATCH API error:");
 
     return NextResponse.json(
       { error: "Unable to update the account." },

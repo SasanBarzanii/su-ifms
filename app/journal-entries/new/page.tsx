@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 
 type Account = {
@@ -45,6 +45,7 @@ function money(value: number) {
 }
 
 export default function NewJournalEntryPage() {
+  const pendingRequest = useRef<{ fingerprint: string; key: string } | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [periods, setPeriods] = useState<Period[]>([]);
   const [entryDate, setEntryDate] = useState("");
@@ -199,23 +200,28 @@ export default function NewJournalEntryPage() {
     setSaving(true);
 
     try {
+      const payload = JSON.stringify({
+        entry_date: entryDate,
+        description: description.trim(),
+        reference_number: reference.trim() || null,
+        accounting_period_id: periodId || null,
+        lines: lines.map((line) => ({
+          account_id: line.account_id,
+          description: line.description.trim() || null,
+          debit: Number(line.debit) || 0,
+          credit: Number(line.credit) || 0,
+        })),
+      });
+      if (pendingRequest.current?.fingerprint !== payload) {
+        pendingRequest.current = { fingerprint: payload, key: crypto.randomUUID() };
+      }
       const response = await fetch("/api/accounting/journal-entries", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          "Idempotency-Key": pendingRequest.current.key,
         },
-        body: JSON.stringify({
-          entry_date: entryDate,
-          description: description.trim(),
-          reference_number: reference.trim() || null,
-          accounting_period_id: periodId || null,
-          lines: lines.map((line) => ({
-            account_id: line.account_id,
-            description: line.description.trim() || null,
-            debit: Number(line.debit) || 0,
-            credit: Number(line.credit) || 0,
-          })),
-        }),
+        body: payload,
       });
 
       const data = await response.json();
@@ -236,6 +242,7 @@ export default function NewJournalEntryPage() {
         { id: 1, account_id: "", description: "", debit: "", credit: "" },
         { id: 2, account_id: "", description: "", debit: "", credit: "" },
       ]);
+      pendingRequest.current = null;
     } catch (err) {
       setError(
         err instanceof Error

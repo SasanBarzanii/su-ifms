@@ -102,7 +102,7 @@ export async function GET() {
       .order("start_date", { ascending: false });
 
     if (error) {
-      console.error("Accounting periods database error:", error);
+      console.error("Accounting periods database error:");
 
       return NextResponse.json(
         { error: "Unable to retrieve accounting periods." },
@@ -114,8 +114,8 @@ export async function GET() {
       success: true,
       periods: data ?? [],
     });
-  } catch (error) {
-    console.error("Accounting periods API error:", error);
+  } catch {
+    console.error("Accounting periods API error:");
 
     return NextResponse.json(
       { error: "Unable to access accounting periods." },
@@ -161,7 +161,7 @@ export async function POST(request: Request) {
       .insert(validation.data);
 
     if (error) {
-      console.error("Accounting period creation database error:", error);
+      console.error("Accounting period creation database error:");
 
       if (error.code === "23505") {
         return NextResponse.json(
@@ -169,6 +169,13 @@ export async function POST(request: Request) {
             error:
               "A period with this name and financial year already exists.",
           },
+          { status: 409 }
+        );
+      }
+
+      if (error.code === "23P01") {
+        return NextResponse.json(
+          { error: "Accounting periods cannot overlap." },
           { status: 409 }
         );
       }
@@ -196,8 +203,8 @@ export async function POST(request: Request) {
       },
       { status: 201 }
     );
-  } catch (error) {
-    console.error("Accounting period creation API error:", error);
+  } catch {
+    console.error("Accounting period creation API error:");
 
     return NextResponse.json(
       { error: "Unable to create accounting period." },

@@ -33,9 +33,7 @@ export async function GET() {
 
     if (accountsResult.error || periodsResult.error) {
       console.error(
-        "Journal entry options error:",
-        accountsResult.error || periodsResult.error
-      );
+        "Journal entry options error:");
 
       return NextResponse.json(
         { error: "Unable to retrieve accounting options." },
@@ -48,8 +46,8 @@ export async function GET() {
       accounts: accountsResult.data ?? [],
       periods: periodsResult.data ?? [],
     });
-  } catch (error) {
-    console.error("Journal entry options API error:", error);
+  } catch {
+    console.error("Journal entry options API error:");
 
     return NextResponse.json(
       { error: "Unable to load journal entry options." },

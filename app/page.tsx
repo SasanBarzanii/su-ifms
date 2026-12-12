@@ -14,11 +14,11 @@ import { formatMonetaryAmount } from "@/src/lib/journal-entry-validation";
 import {
   getLedgerParentContext,
   getLedgerTieOut,
-  runLatestLedgerRequest,
 } from "@/src/lib/general-ledger";
 import type {
   GeneralLedgerAccount,
   GeneralLedgerResponse,
+  LedgerActivityPage,
   LedgerDateRange,
 } from "@/src/lib/general-ledger";
 
@@ -136,7 +136,7 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
 
       setEntries(data.entries ?? []);
     } catch (err) {
-      console.error("Journal entries loading error:", err);
+      console.error("Journal entries loading error:");
 
       setError(
         err instanceof Error
@@ -473,6 +473,8 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
 function GeneralLedgerPanel() {
   const [ledger, setLedger] = useState<GeneralLedgerResponse | null>(null);
   const [selectedAccountId, setSelectedAccountId] = useState("");
+  const [activity, setActivity] = useState<LedgerActivityPage | null>(null);
+  const [activityLoading, setActivityLoading] = useState(false);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [appliedRange, setAppliedRange] = useState<LedgerDateRange>({
@@ -483,52 +485,81 @@ function GeneralLedgerPanel() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const latestLedgerRequestId = useRef(0);
+  const selectedAccountIdRef = useRef("");
+  const appliedRangeRef = useRef<LedgerDateRange>(appliedRange);
+
+  const loadActivity = useCallback(async (accountId: string, page: number, range: LedgerDateRange) => {
+    const requestId = ++latestLedgerRequestId.current;
+    setActivityLoading(true);
+    try {
+      const params = new URLSearchParams({ account_id: accountId, page: String(page), page_size: "50" });
+      if (range.startDate) params.set("start_date", range.startDate);
+      if (range.endDate) params.set("end_date", range.endDate);
+      const response = await fetch(`/api/accounting/general-ledger?${params}`, { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to load account activity.");
+      if (requestId === latestLedgerRequestId.current) {
+        setActivity(data.activity);
+        setSelectedAccountId(accountId);
+        selectedAccountIdRef.current = accountId;
+        setError("");
+      }
+    } catch (cause) {
+      if (requestId === latestLedgerRequestId.current) {
+        console.error("General Ledger activity loading failed:");
+        setError(cause instanceof Error ? cause.message : "Unable to load account activity.");
+      }
+    } finally {
+      if (requestId === latestLedgerRequestId.current) setActivityLoading(false);
+    }
+  }, []);
 
   const loadLedger = useCallback(async (range: LedgerDateRange) => {
     const requestId = ++latestLedgerRequestId.current;
     setError("");
-
-    await runLatestLedgerRequest(
-      requestId,
-      latestLedgerRequestId,
-      async () => {
-        const params = new URLSearchParams();
-
-        if (range.startDate) params.set("start_date", range.startDate);
-        if (range.endDate) params.set("end_date", range.endDate);
-
-        const query = params.toString();
-        const url = query
-          ? `/api/accounting/general-ledger?${query}`
-          : "/api/accounting/general-ledger";
-        const response = await fetch(url, {
-          cache: "no-store",
-        });
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(data.error || "Unable to load the General Ledger.");
-        }
-
-        return data.ledger;
-      },
-      {
-        onSuccess: setLedger,
-        onError: (err) => {
-          console.error("General Ledger loading error:", err);
-          setError(
-            err instanceof Error
-              ? err.message
-              : "An unexpected error occurred."
-          );
-        },
-        onComplete: () => {
-          setLoading(false);
-          setRefreshing(false);
-        },
+    setLoading(true);
+    setRefreshing(true);
+    appliedRangeRef.current = range;
+    try {
+      const params = new URLSearchParams();
+      if (range.startDate) params.set("start_date", range.startDate);
+      if (range.endDate) params.set("end_date", range.endDate);
+      const query = params.toString();
+      const response = await fetch(query ? `/api/accounting/general-ledger?${query}` : "/api/accounting/general-ledger", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to load the General Ledger.");
+      const summary = data.ledger as GeneralLedgerResponse;
+      const accountId = summary.accounts.some((account) => account.id === selectedAccountIdRef.current)
+        ? selectedAccountIdRef.current
+        : summary.accounts[0]?.id ?? "";
+      let nextActivity: LedgerActivityPage | null = null;
+      if (accountId) {
+        const activityParams = new URLSearchParams({ account_id: accountId, page: "1", page_size: "50" });
+        if (range.startDate) activityParams.set("start_date", range.startDate);
+        if (range.endDate) activityParams.set("end_date", range.endDate);
+        const activityResponse = await fetch(`/api/accounting/general-ledger?${activityParams}`, { cache: "no-store" });
+        const activityData = await activityResponse.json();
+        if (!activityResponse.ok) throw new Error(activityData.error || "Unable to load account activity.");
+        nextActivity = activityData.activity;
       }
-    );
-  }, [latestLedgerRequestId]);
+      if (requestId === latestLedgerRequestId.current) {
+        setLedger(summary);
+        setActivity(nextActivity);
+        setSelectedAccountId(accountId);
+        selectedAccountIdRef.current = accountId;
+      }
+    } catch (cause) {
+      if (requestId === latestLedgerRequestId.current) {
+        console.error("General Ledger loading error:");
+        setError(cause instanceof Error ? cause.message : "Unable to load the General Ledger.");
+      }
+    } finally {
+      if (requestId === latestLedgerRequestId.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -542,6 +573,9 @@ function GeneralLedgerPanel() {
     ledger?.accounts.find((account) => account.id === selectedAccountId) ??
     ledger?.accounts[0] ??
     null;
+  const selectedAccountWithActivity = selectedAccount
+    ? { ...selectedAccount, transactions: activity?.account_id === selectedAccount.id ? activity.transactions : [] }
+    : null;
   const hasAppliedRange = Boolean(
     appliedRange.startDate || appliedRange.endDate
   );
@@ -666,13 +700,17 @@ function GeneralLedgerPanel() {
             dateFiltered={hasAppliedRange}
           />
           <LedgerAccountActivity
-            account={selectedAccount}
+            account={selectedAccountWithActivity ?? selectedAccount}
             refreshing={refreshing}
             onRefresh={() => {
-              setRefreshing(true);
               void loadLedger(appliedRange);
             }}
-            onSelectAccount={setSelectedAccountId}
+            activityLoading={activityLoading}
+            activityPage={activity?.account_id === selectedAccount.id ? activity.page : 1}
+            activityHasMore={activity?.account_id === selectedAccount.id && activity.has_more}
+            onSelectAccount={(accountId) => void loadActivity(accountId, 1, appliedRangeRef.current)}
+            onPreviousActivityPage={() => void loadActivity(selectedAccount.id, Math.max(1, (activity?.page ?? 1) - 1), appliedRangeRef.current)}
+            onNextActivityPage={() => void loadActivity(selectedAccount.id, (activity?.page ?? 1) + 1, appliedRangeRef.current)}
             accounts={ledger.accounts}
             openingBalanceNote={ledger.opening_balance_note}
           />
@@ -740,6 +778,11 @@ function LedgerAccountActivity({
   refreshing,
   onRefresh,
   onSelectAccount,
+  activityLoading,
+  activityPage,
+  activityHasMore,
+  onPreviousActivityPage,
+  onNextActivityPage,
 }: {
   account: GeneralLedgerAccount;
   accounts: GeneralLedgerAccount[];
@@ -747,6 +790,11 @@ function LedgerAccountActivity({
   refreshing: boolean;
   onRefresh: () => void;
   onSelectAccount: (id: string) => void;
+  activityLoading: boolean;
+  activityPage: number;
+  activityHasMore: boolean;
+  onPreviousActivityPage: () => void;
+  onNextActivityPage: () => void;
 }) {
   return (
     <>
@@ -811,7 +859,9 @@ function LedgerAccountActivity({
           </button>
         </div>
 
-        {account.transactions.length === 0 ? (
+        {activityLoading ? (
+          <p className="p-8 text-center text-sm text-slate-500">Loading account activity…</p>
+        ) : account.transactions.length === 0 ? (
           <p className="p-8 text-center text-sm text-slate-500">
             No posted activity for this account.
           </p>
@@ -863,6 +913,13 @@ function LedgerAccountActivity({
             </table>
           </div>
         )}
+        <div className="flex items-center justify-between gap-3 border-t border-slate-200 p-4">
+          <p className="text-xs text-slate-500">Activity page {activityPage}; each page is limited to 50 posted lines.</p>
+          <div className="flex gap-2">
+            <button type="button" onClick={onPreviousActivityPage} disabled={activityLoading || activityPage <= 1} className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-50">Previous</button>
+            <button type="button" onClick={onNextActivityPage} disabled={activityLoading || !activityHasMore} className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-50">Next</button>
+          </div>
+        </div>
       </div>
     </>
   );
@@ -887,8 +944,8 @@ export default function Home() {
 
         const data = await response.json();
         setPermissions(data.permissions ?? []);
-      } catch (error) {
-        console.error("Permission loading failed:", error);
+      } catch {
+        console.error("Permission loading failed:");
         setPermissions([]);
       }
     }
@@ -1105,6 +1162,7 @@ export default function Home() {
               <AccountingPeriodsPanel
                 canCreate={permissions?.includes("accounting.create") ?? false}
                 canClose={permissions?.includes("accounting.close_period") ?? false}
+                canReopen={permissions?.includes("accounting.reopen_period") ?? false}
                 canViewAuditHistory={
                   permissions?.includes("audit.view") ?? false
                 }

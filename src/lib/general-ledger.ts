@@ -78,6 +78,14 @@ export type GeneralLedgerResponse = {
   accounts: GeneralLedgerAccount[];
 };
 
+export type LedgerActivityPage = {
+  account_id: string;
+  page: number;
+  page_size: number;
+  has_more: boolean;
+  transactions: LedgerTransaction[];
+};
+
 export type LedgerTieOut = {
   balanced: boolean;
   message: string;

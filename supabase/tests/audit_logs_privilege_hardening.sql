@@ -361,11 +361,18 @@ BEGIN
   END IF;
 
   INSERT INTO public.chart_of_accounts (
-    account_code, account_name, account_type, normal_balance, created_by
+    account_code, account_name, account_type, normal_balance
   ) VALUES (
     'LA-' || left(replace(gen_random_uuid()::text, '-', ''), 20),
-    'Synthetic audit trigger test', 'asset', 'debit', auth.uid()
+    'Synthetic audit trigger test', 'asset', 'debit'
   ) RETURNING id INTO v_account_id;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.chart_of_accounts
+    WHERE id = v_account_id AND created_by = auth.uid()
+  ) THEN
+    RAISE EXCEPTION 'Chart of Accounts creator metadata was not derived from the authenticated user';
+  END IF;
 
   UPDATE public.chart_of_accounts
   SET description = 'Synthetic audit trigger update'

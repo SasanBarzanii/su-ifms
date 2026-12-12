@@ -53,7 +53,7 @@ export async function GET() {
       .limit(100);
 
     if (error) {
-      console.error("Journal Entries database error:", error);
+      console.error("Journal Entries database error:");
 
       return NextResponse.json(
         { error: "Unable to retrieve journal entries." },
@@ -66,8 +66,8 @@ export async function GET() {
       count: data?.length ?? 0,
       entries: data ?? [],
     });
-  } catch (error) {
-    console.error("Journal Entries API error:", error);
+  } catch {
+    console.error("Journal Entries API error:");
 
     return NextResponse.json(
       { error: "Unable to access journal entries." },
@@ -114,6 +114,13 @@ export async function POST(request: Request) {
       accounting_period_id,
       lines,
     } = validation.data;
+    const requestId = request.headers.get("idempotency-key");
+    if (!requestId || !UUID_REGEX.test(requestId)) {
+      return NextResponse.json(
+        { error: "A valid Idempotency-Key UUID header is required." },
+        { status: 400 }
+      );
+    }
 
     const supabase = await createClient();
 
@@ -127,7 +134,7 @@ export async function POST(request: Request) {
       .in("id", accountIds);
 
     if (accountsError) {
-      console.error("Journal entry account validation error:", accountsError);
+      console.error("Journal entry account validation error:");
       return NextResponse.json(
         { error: "Unable to validate journal accounts." },
         { status: 500 }
@@ -158,7 +165,7 @@ export async function POST(request: Request) {
         .maybeSingle();
 
       if (periodError) {
-        console.error("Journal entry period validation error:", periodError);
+        console.error("Journal entry period validation error:");
         return NextResponse.json(
           { error: "Unable to validate the accounting period." },
           { status: 500 }
@@ -184,10 +191,11 @@ export async function POST(request: Request) {
       p_reference_number: reference_number ?? null,
       p_accounting_period_id: accounting_period_id ?? null,
       p_lines: lines,
+      p_request_id: requestId.toLowerCase(),
     });
 
     if (error) {
-      console.error("Journal creation database error:", error);
+      console.error("Journal creation database error:");
 
       return NextResponse.json(
         {
@@ -198,16 +206,31 @@ export async function POST(request: Request) {
       );
     }
 
+    const result = data as { journal_entry_id?: unknown; replayed?: unknown } | null;
+    if (
+      !result || typeof result.journal_entry_id !== "string" ||
+      typeof result.replayed !== "boolean"
+    ) {
+      console.error("Journal creation returned an invalid RPC result:");
+      return NextResponse.json(
+        { error: "Unable to confirm the journal entry result." },
+        { status: 500 }
+      );
+    }
+
     return NextResponse.json(
       {
         success: true,
-        message: "Journal entry saved as draft.",
-        journal_entry_id: data,
+        message: result.replayed
+          ? "The original journal draft was returned for this repeated request."
+          : "Journal entry saved as draft.",
+        journal_entry_id: result.journal_entry_id,
+        replayed: result.replayed,
       },
-      { status: 201 }
+      { status: result.replayed ? 200 : 201 }
     );
-  } catch (error) {
-    console.error("Journal creation API error:", error);
+  } catch {
+    console.error("Journal creation API error:");
 
     return NextResponse.json(
       { error: "Unable to process journal entry." },

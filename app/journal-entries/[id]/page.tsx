@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   formatMonetaryAmount,
   formatMonetaryTotal,
@@ -39,6 +39,8 @@ type JournalEntry = {
   created_at: string;
   posted_at: string | null;
   accounting_period_id: string | null;
+  reversal_of_id: string | null;
+  reversal_reason: string | null;
   journal_entry_lines: JournalLine[];
 };
 
@@ -55,6 +57,7 @@ type DetailsResponse = {
   success: boolean;
   entry: JournalEntry;
   period: AccountingPeriod | null;
+  reversal_exists: boolean;
   error?: string;
 };
 
@@ -68,6 +71,7 @@ function formatDate(value: string) {
 
 function JournalEntryDetailsContent() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const id = params.id;
   const [data, setData] = useState<DetailsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -77,9 +81,16 @@ function JournalEntryDetailsContent() {
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
+  const [openPeriods, setOpenPeriods] = useState<AccountingPeriod[]>([]);
+  const [correctionDate, setCorrectionDate] = useState("");
+  const [correctionPeriod, setCorrectionPeriod] = useState("");
+  const [correctionReason, setCorrectionReason] = useState("");
+  const [correctionError, setCorrectionError] = useState("");
+  const [correcting, setCorrecting] = useState(false);
   const [actionPermissions, setActionPermissions] = useState({
     canSubmit: false,
     canApprove: false,
+    canReverse: false,
   });
 
   useEffect(() => {
@@ -88,6 +99,12 @@ function JournalEntryDetailsContent() {
     void loadJournalActionPermissions().then((permissions) => {
       if (active) {
         setActionPermissions(permissions);
+        if (permissions.canReverse) {
+          void fetch("/api/accounting/periods", { cache: "no-store" })
+            .then((response) => response.json())
+            .then((result) => setOpenPeriods((result.periods ?? []).filter((period: AccountingPeriod) => period.status === "open")))
+            .catch(() => setOpenPeriods([]));
+        }
       }
     });
 
@@ -220,6 +237,25 @@ function JournalEntryDetailsContent() {
     }
   }
 
+  async function createFullReversal() {
+    setCorrectionError("");
+    setCorrecting(true);
+    try {
+      const response = await fetch(`/api/accounting/journal-entries/${entry.id}/reverse`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entry_date: correctionDate, accounting_period_id: correctionPeriod, reason: correctionReason, request_id: crypto.randomUUID() }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Unable to create corrective journal.");
+      router.push(`/journal-entries/${result.journal_entry_id}`);
+    } catch (err) {
+      setCorrectionError(err instanceof Error ? err.message : "Unable to create corrective journal.");
+    } finally {
+      setCorrecting(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-slate-100 text-slate-800">
       <header className="bg-[#10294b] px-5 py-6 text-white md:px-8">
@@ -274,11 +310,34 @@ function JournalEntryDetailsContent() {
           onPost={() => void postJournalEntry()}
         />
 
+        {actionPermissions.canReverse && entry.status === "posted" && !entry.reversal_of_id && (
+          <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-5">
+            <h2 className="font-bold text-amber-950">Full journal correction</h2>
+            {data.reversal_exists ? <p className="text-sm">A full correction is already linked to this journal.</p> : (
+              <>
+                <p className="text-sm text-amber-900">Creates a new draft with opposite lines. The original remains unchanged. Choose an open period and date; submission and posting permissions still apply.</p>
+                <div className="grid gap-3 md:grid-cols-3">
+                  <label className="text-sm">Correction date<input type="date" value={correctionDate} onChange={(event) => setCorrectionDate(event.target.value)} className="mt-1 w-full rounded border p-2" /></label>
+                  <label className="text-sm">Open period<select value={correctionPeriod} onChange={(event) => setCorrectionPeriod(event.target.value)} className="mt-1 w-full rounded border p-2"><option value="">Choose period</option>{openPeriods.map((period) => <option key={period.id} value={period.id}>{period.period_name} ({period.start_date}–{period.end_date})</option>)}</select></label>
+                  <label className="text-sm">Reason<textarea value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} maxLength={2000} className="mt-1 w-full rounded border p-2" /></label>
+                </div>
+                <button type="button" disabled={correcting || !correctionDate || !correctionPeriod || !correctionReason.trim()} onClick={() => void createFullReversal()} className="rounded bg-amber-900 px-4 py-2 font-semibold text-white disabled:opacity-50">{correcting ? "Creating…" : "Create full corrective draft"}</button>
+                {correctionError && <p role="alert" className="text-sm text-red-700">{correctionError}</p>}
+              </>
+            )}
+          </section>
+        )}
+
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-lg font-bold text-[#10294b]">Description</h2>
           <p className="mt-2 text-sm text-slate-700">
             {entry.description || "—"}
           </p>
+          {entry.reversal_of_id && (
+            <p className="mt-3 text-sm text-amber-900">
+              Full corrective entry for <Link className="font-semibold underline" href={`/journal-entries/${entry.reversal_of_id}`}>the original journal</Link>. Reason: {entry.reversal_reason}
+            </p>
+          )}
         </section>
 
         <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">

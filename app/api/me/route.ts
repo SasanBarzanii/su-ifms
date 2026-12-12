@@ -14,8 +14,8 @@ export async function GET() {
     }
 
     return NextResponse.json(authorization);
-  } catch (error) {
-    console.error("User authorization API error:", error);
+  } catch {
+    console.error("User authorization API error:");
 
     return NextResponse.json(
       { error: "Unable to load user authorization." },
