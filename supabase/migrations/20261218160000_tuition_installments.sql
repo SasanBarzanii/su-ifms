@@ -124,8 +124,17 @@ BEGIN
  IF EXISTS(SELECT 1 FROM public.student_tuition_accounts WHERE enrollment_id=e.id AND fee_schedule_id=s.id) THEN RAISE EXCEPTION 'Tuition already assessed' USING ERRCODE='23505';END IF;
  IF (SELECT sum(percentage) FROM public.tuition_installment_plan_lines WHERE plan_id=pl.id)<>100 THEN RAISE EXCEPTION 'Plan percentages must total 100' USING ERRCODE='22023';END IF;
  INSERT INTO public.student_tuition_accounts(student_id,enrollment_id,fee_schedule_id,plan_id,academic_year,annual_fee,currency,assessed_by) VALUES(p_student,e.id,s.id,pl.id,e.academic_year,s.annual_fee,s.currency,auth.uid()) RETURNING id INTO v_id;
+ WITH plan_lines AS(
+  SELECT l.*,row_number() OVER(ORDER BY l.sequence_no) rn,count(*) OVER() line_count
+  FROM public.tuition_installment_plan_lines l WHERE l.plan_id=pl.id
+ ), amounts AS(
+  SELECT sequence_no,label,due_date,
+   CASE WHEN rn=line_count THEN s.annual_fee-coalesce(sum(round(s.annual_fee*percentage/100,2)) OVER(ORDER BY sequence_no ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0)
+        ELSE round(s.annual_fee*percentage/100,2) END amount
+  FROM plan_lines
+ )
  INSERT INTO public.tuition_installments(account_id,sequence_no,label,due_date,original_amount,currency)
- SELECT v_id,l.sequence_no,l.label,l.due_date,round(s.annual_fee*l.percentage/100,2),s.currency FROM public.tuition_installment_plan_lines l WHERE l.plan_id=pl.id ORDER BY l.sequence_no;
+ SELECT v_id,sequence_no,label,due_date,amount,s.currency FROM amounts ORDER BY sequence_no;
  INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description,new_values) VALUES(auth.uid(),'TUITION_ASSESSED','tuition','student_tuition_accounts',v_id,'Student tuition assessed',jsonb_build_object('student_id',p_student,'academic_year',e.academic_year,'annual_fee',s.annual_fee::text,'currency',s.currency));
  RETURN v_id;
 END;$$;
