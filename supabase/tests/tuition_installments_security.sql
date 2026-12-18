@@ -12,7 +12,7 @@ WHERE r.name='tuition-admin-test' AND (p.module='tuition' OR (p.module='student_
 INSERT INTO public.user_roles(user_id,role_id) SELECT 'bbbbbbbb-6000-4000-8000-000000000001',id FROM public.roles WHERE name='tuition-admin-test';
 SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
 DO $workflow$
-DECLARE sid uuid;sch uuid;sch2 uuid;pl uuid;acc uuid;inst uuid;pay uuid;receipt jsonb;rep jsonb;register jsonb;receipts jsonb;rejected boolean;
+DECLARE sid uuid;sch uuid;sch2 uuid;pl uuid;acc uuid;inst uuid;pay uuid;receipt jsonb;rep jsonb;register jsonb;rejected boolean;
 BEGIN
  sid:=public.create_student_record('TUITION-TEST-1','Tuition Test Student',NULL,NULL,NULL,NULL,DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',DATE '2026-09-15',true);
  sch:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Bachelor','morning',1000000,'IQD',DATE '2026-09-01','Synthetic test schedule');
@@ -32,8 +32,7 @@ BEGIN
  IF receipt->>'receipt_number' IS NULL OR receipt->>'student_number'<>'TUITION-TEST-1' OR receipt->>'amount'<>'540000.00' THEN RAISE EXCEPTION 'Receipt incomplete: %',receipt; END IF;
  rep:=public.get_tuition_financial_report_page(23,DATE '2026-09-01',DATE '2027-06-30','2026-2027',100,0);
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(rep->'rows') x WHERE x->>'receipt_number'=receipt->>'receipt_number' AND x->>'amount'='540000.00') THEN RAISE EXCEPTION 'Receipt register report omitted the issued receipt';END IF;
- rep:=public.get_tuition_financial_report_page(23,DATE '2026-09-01',DATE '2027-06-30','2026-2027',100,0);
- IF (receipts->>'count')::int<>1 OR receipts->'rows'->0->>'receipt_number'<>receipt->>'receipt_number' THEN RAISE EXCEPTION 'Receipt register did not return the issued receipt'; END IF;
+ IF (rep->>'count')::int<>1 OR rep->'rows'->0->>'receipt_number'<>receipt->>'receipt_number' THEN RAISE EXCEPTION 'Receipt register did not return the issued receipt'; END IF;
  rejected:=false;BEGIN PERFORM public.record_tuition_payment(inst,1,DATE '2026-09-20','cash',NULL);EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Overpayment accepted';END IF;
  register:=public.get_tuition_register(NULL,'2026-2027',NULL,NULL,NULL,NULL);
