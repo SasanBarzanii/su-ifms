@@ -32,7 +32,7 @@ export function validateExpenseInsert(body:unknown):Result<ExpenseInsert>{
  if(body.expense_type==="supplier_invoice"&&(!supplier||!invoice.data))return{error:"Supplier and supplier invoice number are required."};
  if(body.expense_type==="reimbursement"&&(supplier||po||invoice.data))return{error:"Reimbursements cannot be linked to suppliers or purchase orders."};
  if(body.expense_type==="direct"&&invoice.data)return{error:"Invoice number is only used for supplier invoices."};
- return{data:{reference_number:body.reference_number.trim(),expense_type:body.expense_type,category:body.category.trim(),description:body.description.trim(),expense_date:body.expense_date,due_date:typeof body.due_date==="string"&&body.due_date?body.due_date:null,amount:body.amount,currency_code:body.currency_code,supplier_id:supplier,purchase_order_id:po,supplier_invoice_number:invoice.data??null,supporting_reference:support.data??null}};
+ return{data:{reference_number:body.reference_number.trim(),expense_type:body.expense_type,category:body.category.trim(),description:body.description.trim(),expense_date:body.expense_date,due_date:typeof body.due_date==="string"&&body.due_date?body.due_date:null,amount:body.amount,currency_code:body.currency_code,supplier_id:supplier,purchase_order_id:po,supplier_invoice_number:invoice.data,supporting_reference:support.data}};
 }
 export function validateExpenseTransition(body:unknown):Result<{action:"submit"|"approve"|"reject"|"cancel";reason:string|null}>{
  if(!isRecord(body)||Object.keys(body).some(k=>!["action","reason"].includes(k)))return{error:"Invalid expense action."};
@@ -52,5 +52,5 @@ export function validateExpensePayment(body:unknown):Result<{amount:string;curre
  if(!["cash","bank_transfer","cheque","other"].includes(String(body.payment_method)))return{error:"Select a payment method."};
  if(typeof body.payment_reference!=="string"||!body.payment_reference.trim()||body.payment_reference.length>100)return{error:"A payment reference is required (maximum 100 characters)."};
  const notes=optionalText(body,"notes",500);if(notes.error)return{error:notes.error};
- return{data:{amount:body.amount,currency_code:body.currency_code,payment_date:body.payment_date,payment_method:body.payment_method as "cash"|"bank_transfer"|"cheque"|"other",payment_reference:body.payment_reference.trim(),notes:notes.data??null}};
+ return{data:{amount:body.amount,currency_code:body.currency_code,payment_date:body.payment_date,payment_method:body.payment_method as "cash"|"bank_transfer"|"cheque"|"other",payment_reference:body.payment_reference.trim(),notes:notes.data}};
 }
