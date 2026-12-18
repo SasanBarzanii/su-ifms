@@ -131,6 +131,14 @@ BEGIN
 
   v_rejected := false;
   BEGIN
+    PERFORM public.admin_revoke_user_role('bbbbbbbb-7000-4000-8000-000000000001',v_admin_role);
+  EXCEPTION WHEN raise_exception THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN RAISE EXCEPTION 'Revocation of a sensitive administrator role without settings.manage was accepted.'; END IF;
+
+  v_rejected := false;
+  BEGIN
     PERFORM public.admin_assign_user_role('bbbbbbbb-7000-4000-8000-000000000002',v_target_role);
   EXCEPTION WHEN raise_exception THEN
     v_rejected := true;
