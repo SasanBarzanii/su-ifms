@@ -145,16 +145,16 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
 
   const savePermissions = () => {
     if (!selectedRole || currentRole?.is_system_role) return;
-    return run(() => supabase.rpc("admin_set_role_permissions", {
+    return run(async () => await supabase.rpc("admin_set_role_permissions", {
       p_role_id: selectedRole, p_permission_ids: selectedPermissionIds,
     }));
   };
 
-  const assignRole = () => run(() => supabase.rpc("admin_assign_user_role", {
+  const assignRole = () => run(async () => await supabase.rpc("admin_assign_user_role", {
     p_user_id: selectedUser, p_role_id: selectedAssignmentRole,
   }));
 
-  const revokeRole = (userId: string, roleId: string) => run(() => supabase.rpc("admin_revoke_user_role", {
+  const revokeRole = (userId: string, roleId: string) => run(async () => await supabase.rpc("admin_revoke_user_role", {
     p_user_id: userId, p_role_id: roleId,
   }));
 
