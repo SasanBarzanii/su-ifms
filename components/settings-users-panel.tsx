@@ -13,7 +13,7 @@ const copy = {
     users: "Users", roles: "Roles & permissions", refresh: "Refresh", loading: "Loading administration data…",
     noUsers: "No registered users were returned.", noRoles: "No roles are available.",
     email: "Email", fullName: "Full name", assignedRoles: "Assigned roles", created: "Registered",
-    roleName: "Role name", description: "Description", createRole: "Create role", save: "Save permissions",
+    roleName: "Role name", description: "Description", createRole: "Create role", save: "Save permissions", saveDetails: "Save role details",
     systemRole: "System role", customRole: "Custom role", protected: "System roles are protected.",
     chooseUser: "Choose user", chooseRole: "Choose role", assign: "Assign role", revoke: "Revoke",
     noPermission: "Your account does not have permission to manage this area.",
@@ -26,7 +26,7 @@ const copy = {
     users: "بەکارهێنەران", roles: "ڕۆڵ و مۆڵەتەکان", refresh: "نوێکردنەوە", loading: "داتاکانی بەڕێوەبردن بار دەکرێن…",
     noUsers: "هیچ بەکارهێنەرێک نەدۆزرایەوە.", noRoles: "هیچ ڕۆڵێک بەردەست نییە.",
     email: "ئیمەیڵ", fullName: "ناوی تەواو", assignedRoles: "ڕۆڵە دیاریکراوەکان", created: "بەرواری تۆمارکردن",
-    roleName: "ناوی ڕۆڵ", description: "وەسف", createRole: "دروستکردنی ڕۆڵ", save: "پاشەکەوتکردنی مۆڵەتەکان",
+    roleName: "ناوی ڕۆڵ", description: "وەسف", createRole: "دروستکردنی ڕۆڵ", save: "پاشەکەوتکردنی مۆڵەتەکان", saveDetails: "پاشەکەوتکردنی زانیارییەکانی ڕۆڵ",
     systemRole: "ڕۆڵی سیستەم", customRole: "ڕۆڵی تایبەت", protected: "ڕۆڵەکانی سیستەم پارێزراون.",
     chooseUser: "بەکارهێنەر هەڵبژێرە", chooseRole: "ڕۆڵ هەڵبژێرە", assign: "دیاریکردنی ڕۆڵ", revoke: "لابردن",
     noPermission: "هەژمارەکەت مۆڵەتی بەڕێوەبردنی ئەم بەشەی نییە.",
@@ -39,7 +39,7 @@ const copy = {
     users: "المستخدمون", roles: "الأدوار والصلاحيات", refresh: "تحديث", loading: "جارٍ تحميل بيانات الإدارة…",
     noUsers: "لم يتم العثور على مستخدمين.", noRoles: "لا توجد أدوار متاحة.",
     email: "البريد الإلكتروني", fullName: "الاسم الكامل", assignedRoles: "الأدوار المعيّنة", created: "تاريخ التسجيل",
-    roleName: "اسم الدور", description: "الوصف", createRole: "إنشاء دور", save: "حفظ الصلاحيات",
+    roleName: "اسم الدور", description: "الوصف", createRole: "إنشاء دور", save: "حفظ الصلاحيات", saveDetails: "حفظ تفاصيل الدور",
     systemRole: "دور نظام", customRole: "دور مخصص", protected: "أدوار النظام محمية.",
     chooseUser: "اختر مستخدماً", chooseRole: "اختر دوراً", assign: "تعيين الدور", revoke: "إلغاء",
     noPermission: "حسابك لا يملك صلاحية إدارة هذا القسم.",
@@ -66,6 +66,8 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
   const [selectedAssignmentRole, setSelectedAssignmentRole] = useState("");
   const [newRoleName, setNewRoleName] = useState("");
   const [newRoleDescription, setNewRoleDescription] = useState("");
+  const [roleNameDraft, setRoleNameDraft] = useState("");
+  const [roleDescriptionDraft, setRoleDescriptionDraft] = useState("");
   const [activeTab, setActiveTab] = useState<"users" | "roles">(canViewUsers ? "users" : "roles");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -101,6 +103,8 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
             selectedRoleRef.current = initialRole.id;
             setSelectedRole(initialRole.id);
             setSelectedPermissionIds(initialRole.permissions.map((permission) => permission.id));
+            setRoleNameDraft(initialRole.name);
+            setRoleDescriptionDraft(initialRole.description ?? "");
           }
         }
       })());
@@ -142,6 +146,13 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
     if (!rpcError) { setNewRoleName(""); setNewRoleDescription(""); }
     return { error: rpcError };
   });
+
+  const updateRole = () => {
+    if (!selectedRole || currentRole?.is_system_role) return;
+    return run(async () => await supabase.rpc("admin_update_role", {
+      p_role_id: selectedRole, p_name: roleNameDraft, p_description: roleDescriptionDraft || null,
+    }));
+  };
 
   const savePermissions = () => {
     if (!selectedRole || currentRole?.is_system_role) return;
@@ -220,7 +231,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
               <textarea value={newRoleDescription} onChange={(event) => setNewRoleDescription(event.target.value)} placeholder={t.description} rows={2} className="w-full rounded-lg border p-2 text-sm" />
               <button type="submit" disabled={busy || newRoleName.trim().length < 2} className="w-full rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.createRole}</button>
             </form>}
-            <div className="space-y-2">{roles.map((role) => <button key={role.id} type="button" onClick={() => { selectedRoleRef.current = role.id; setSelectedRole(role.id); setSelectedPermissionIds(role.permissions.map((permission) => permission.id)); }} className={`w-full rounded-xl border p-4 text-left ${selectedRole === role.id ? "border-[#d6b45a] bg-amber-50" : "bg-white"}`}>
+            <div className="space-y-2">{roles.map((role) => <button key={role.id} type="button" onClick={() => { selectedRoleRef.current = role.id; setSelectedRole(role.id); setSelectedPermissionIds(role.permissions.map((permission) => permission.id)); setRoleNameDraft(role.name); setRoleDescriptionDraft(role.description ?? ""); }} className={`w-full rounded-xl border p-4 text-left ${selectedRole === role.id ? "border-[#d6b45a] bg-amber-50" : "bg-white"}`}>
               <span className="block font-semibold text-[#10294b]">{role.name}</span>
               <span className="mt-1 block text-xs text-slate-500">{role.is_system_role ? t.systemRole : t.customRole} · {role.permissions.length} {t.permissionCount}</span>
             </button>)}</div>
@@ -228,8 +239,15 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
           </div>
           <div className="rounded-xl border bg-white p-5">
             {currentRole ? <>
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h4 className="font-semibold text-[#10294b]">{currentRole.name}</h4><p className="text-xs text-slate-500">{currentRole.is_system_role ? t.protected : currentRole.description || t.customRole}</p></div>
-                {canManageRoles && !currentRole.is_system_role && <button type="button" disabled={busy} onClick={() => void savePermissions()} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.save}</button>}
+              <div className="mb-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3"><div><h4 className="font-semibold text-[#10294b]">{currentRole.name}</h4><p className="text-xs text-slate-500">{currentRole.is_system_role ? t.protected : currentRole.description || t.customRole}</p></div>
+                  {canManageRoles && !currentRole.is_system_role && <button type="button" disabled={busy || roleNameDraft.trim().length < 2} onClick={() => void updateRole()} className="rounded-lg border border-[#10294b] px-4 py-2 text-sm font-semibold text-[#10294b] disabled:opacity-50">{t.saveDetails}</button>}
+                </div>
+                {canManageRoles && !currentRole.is_system_role && <div className="grid gap-3 md:grid-cols-2">
+                  <input aria-label={t.roleName} minLength={2} maxLength={100} value={roleNameDraft} onChange={(event) => setRoleNameDraft(event.target.value)} className="rounded-lg border p-2 text-sm" />
+                  <textarea aria-label={t.description} rows={1} value={roleDescriptionDraft} onChange={(event) => setRoleDescriptionDraft(event.target.value)} className="rounded-lg border p-2 text-sm" />
+                </div>}
+                {canManageRoles && !currentRole.is_system_role && <div className="flex justify-end"><button type="button" disabled={busy} onClick={() => void savePermissions()} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.save}</button></div>}
               </div>
               {Object.entries(groupedPermissions).map(([module, entries]) => <fieldset key={module} disabled={!canManageRoles || currentRole.is_system_role} className="mb-4 rounded-lg border p-3 disabled:opacity-70">
                 <legend className="px-2 text-sm font-semibold capitalize text-[#10294b]">{module.replaceAll("_", " ")}</legend>
