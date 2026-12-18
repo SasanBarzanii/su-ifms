@@ -194,6 +194,76 @@ BEGIN
  INTO r FROM public.tuition_payments p JOIN public.tuition_installments i ON i.id=p.installment_id JOIN public.student_tuition_accounts a ON a.id=i.account_id JOIN public.students s ON s.id=a.student_id JOIN public.student_enrollments e ON e.id=a.enrollment_id WHERE p.id=p_payment;
  IF r IS NULL THEN RAISE EXCEPTION 'Receipt not found' USING ERRCODE='P0002';END IF;RETURN r;
 END;$$;
+CREATE FUNCTION public.get_tuition_receipt_register(p_query text DEFAULT NULL,p_year text DEFAULT NULL,p_start date DEFAULT NULL,p_end date DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $receipt$
+DECLARE v_rows jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('tuition','view') OR NOT public.has_permission('student_finance','view') THEN RAISE EXCEPTION 'Receipt register permission denied' USING ERRCODE='42501';END IF;
+ IF (p_query IS NOT NULL AND length(p_query)>80) OR (p_year IS NOT NULL AND p_year !~ '^[0-9]{4}-[0-9]{4}(p_report int,p_start date,p_end date,p_year text,p_limit int,p_offset int)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE v_rows jsonb;v_count bigint;v_totals jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('reports','view') OR NOT public.has_permission('reports','view_student_finance') OR NOT public.has_permission('student_finance','view') OR NOT public.has_permission('tuition','view') THEN RAISE EXCEPTION 'Report permission denied' USING ERRCODE='42501';END IF;
+ IF p_report NOT BETWEEN 15 AND 23 OR p_limit NOT BETWEEN 1 AND 101 OR p_offset NOT BETWEEN 0 AND 1000000 OR (p_start IS NOT NULL AND p_end IS NOT NULL AND p_start>p_end) THEN RAISE EXCEPTION 'Invalid report filters' USING ERRCODE='22023';END IF;
+ IF p_report IN(17,18) THEN
+  WITH q AS(
+   SELECT CASE WHEN p_report=18 THEN to_char(p.payment_date,'YYYY') ELSE to_char(p.payment_date,'YYYY-MM') END period,
+    s.student_number,s.full_name,a.academic_year,e.faculty_name,e.department_name,e.study_mode,p.currency,
+    a.annual_fee::text annual_fee,p.amount::text installment_amount,p.amount::text paid_amount,'0.00'::text outstanding_amount,
+    p.payment_date due_date,i.label||' · '||p.receipt_number label,'payment'::text installment_type,a.id account_id,a.student_id,p.receipt_number
+   FROM public.tuition_payments p JOIN public.tuition_installments i ON i.id=p.installment_id
+   JOIN public.student_tuition_accounts a ON a.id=i.account_id JOIN public.students s ON s.id=a.student_id
+   JOIN public.student_enrollments e ON e.id=a.enrollment_id
+   WHERE a.status='active' AND (p_year IS NULL OR a.academic_year=p_year)
+    AND (p_start IS NULL OR p.payment_date>=p_start) AND (p_end IS NULL OR p.payment_date<=p_end)
+  )
+  SELECT coalesce(jsonb_agg(to_jsonb(paged) ORDER BY paged.due_date DESC,paged.student_number),'[]'::jsonb),
+   (SELECT count(*) FROM q),
+   jsonb_build_object('assessed','—','collected','—','outstanding','—',
+    'by_currency',coalesce((SELECT jsonb_agg(jsonb_build_object('currency',totals.currency,'collected',totals.collected::text) ORDER BY totals.currency)
+     FROM (SELECT currency,sum(installment_amount::numeric) collected FROM q GROUP BY currency) totals),'[]'::jsonb))
+  INTO v_rows,v_count,v_totals
+  FROM (SELECT * FROM q ORDER BY due_date DESC,student_number LIMIT p_limit OFFSET p_offset) paged;
+  RETURN jsonb_build_object('rows',v_rows,'count',v_count,'totals',v_totals,
+   'currency_note','Collections are grouped by actual payment date and currency; IQD and USD are not combined.');
+ END IF;
+ WITH base AS(SELECT a.id account_id,a.student_id,s.student_number,s.full_name,a.academic_year,a.currency,a.annual_fee,e.faculty_name,e.department_name,e.study_mode,i.id installment_id,i.label,i.due_date,i.original_amount,coalesce((SELECT sum(p.amount) FROM public.tuition_payments p WHERE p.installment_id=i.id),0) paid,coalesce((SELECT sum(ad.amount) FROM public.tuition_adjustments ad WHERE ad.installment_id=i.id AND ad.adjustment_type IN('discount','waiver')),0) discounts,i.installment_type
+ FROM public.student_tuition_accounts a JOIN public.students s ON s.id=a.student_id JOIN public.student_enrollments e ON e.id=a.enrollment_id JOIN public.tuition_installments i ON i.account_id=a.id WHERE a.status='active' AND (p_year IS NULL OR a.academic_year=p_year) AND (p_start IS NULL OR i.due_date>=p_start) AND (p_end IS NULL OR i.due_date<=p_end)),
+ q AS(SELECT CASE WHEN p_report IN(16,18,20,22) THEN to_char(due_date,'YYYY') ELSE to_char(due_date,'YYYY-MM') END period,student_number,full_name,academic_year,faculty_name,department_name,study_mode,currency,annual_fee::text annual_fee,CASE WHEN p_report=21 THEN abs(original_amount)::text ELSE original_amount::text END installment_amount,paid::text paid_amount,CASE WHEN installment_type IN('discount','waiver') THEN '0.00' ELSE (original_amount-paid-discounts)::text END outstanding_amount,due_date,label,installment_type,account_id,student_id
+ FROM base WHERE (p_report NOT IN(17,18) OR paid>0) AND (p_report NOT IN(19,20) OR original_amount-paid-discounts>0) AND (p_report NOT IN(21,22) OR installment_type IN('discount','waiver','increase')))
+ SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.due_date DESC,x.student_number),'[]'::jsonb),count(*),jsonb_build_object('assessed',coalesce(sum(x.installment_amount::numeric),0)::text,'collected',coalesce(sum(x.paid_amount::numeric),0)::text,'outstanding',coalesce(sum(x.outstanding_amount::numeric),0)::text)
+ INTO v_rows,v_count,v_totals FROM q x WHERE (p_report NOT IN(21,22) OR (p_report=21 AND x.installment_type IN('discount','waiver')) OR (p_report=22 AND x.installment_type='increase'));
+ RETURN jsonb_build_object('rows',coalesce((SELECT jsonb_agg(to_jsonb(paged)) FROM (SELECT * FROM jsonb_to_recordset(v_rows) AS z(period text,student_number text,full_name text,academic_year text,faculty_name text,department_name text,study_mode text,currency text,annual_fee text,installment_amount text,paid_amount text,outstanding_amount text,due_date date,label text,installment_type text,account_id uuid,student_id uuid) ORDER BY due_date DESC,student_number LIMIT p_limit OFFSET p_offset) paged),'[]'::jsonb),'count',v_count,'totals',v_totals,'currency_note','IQD and USD are reported separately; do not combine currencies.');
+END;$$;
+
+ALTER FUNCTION public.create_tuition_fee_schedule(text,text,text,text,text,numeric,text,date,text) OWNER TO postgres;
+ALTER FUNCTION public.activate_tuition_fee_schedule(uuid) OWNER TO postgres;
+ALTER FUNCTION public.create_tuition_installment_plan(text,text,text,jsonb) OWNER TO postgres;
+ALTER FUNCTION public.activate_tuition_installment_plan(uuid) OWNER TO postgres;
+ALTER FUNCTION public.assess_student_tuition(uuid,uuid,uuid) OWNER TO postgres;
+ALTER FUNCTION public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text) OWNER TO postgres;
+ALTER FUNCTION public.record_tuition_payment(uuid,numeric,date,text,text) OWNER TO postgres;
+ALTER FUNCTION public.get_tuition_register(text,text,text,text,date,date) OWNER TO postgres;
+ALTER FUNCTION public.get_tuition_receipt(uuid) OWNER TO postgres;
+ALTER FUNCTION public.get_tuition_receipt_register(text,text,date,date) OWNER TO postgres;
+ALTER FUNCTION public.get_tuition_financial_report_page(integer,date,date,text,integer,integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.create_tuition_fee_schedule(text,text,text,text,text,numeric,text,date,text),public.activate_tuition_fee_schedule(uuid),public.create_tuition_installment_plan(text,text,text,jsonb),public.activate_tuition_installment_plan(uuid),public.assess_student_tuition(uuid,uuid,uuid),public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text),public.record_tuition_payment(uuid,numeric,date,text,text) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.get_tuition_register(text,text,text,text,date,date),public.get_tuition_receipt(uuid),public.get_tuition_receipt_register(text,text,date,date),public.get_tuition_financial_report_page(integer,date,date,text,integer,integer) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.create_tuition_fee_schedule(text,text,text,text,text,numeric,text,date,text),public.activate_tuition_fee_schedule(uuid),public.create_tuition_installment_plan(text,text,text,jsonb),public.activate_tuition_installment_plan(uuid),public.assess_student_tuition(uuid,uuid,uuid),public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text),public.record_tuition_payment(uuid,numeric,date,text,text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_tuition_register(text,text,text,text,date,date),public.get_tuition_receipt(uuid),public.get_tuition_receipt_register(text,text,date,date),public.get_tuition_financial_report_page(integer,date,date,text,integer,integer) TO authenticated;
+COMMENT ON TABLE public.tuition_payments IS 'Append-only payment register; each row is an immutable issued receipt, not proof of bank settlement.';
+) OR (p_start IS NOT NULL AND p_end IS NOT NULL AND p_start>p_end) THEN RAISE EXCEPTION 'Invalid receipt filters' USING ERRCODE='22023';END IF;
+ SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.payment_date DESC,q.receipt_number),'[]'::jsonb) INTO v_rows
+ FROM (SELECT p.id receipt_id,p.receipt_number,p.amount::text amount,p.currency,p.payment_date,p.payment_method,p.reference_number,
+  s.student_number,s.full_name,a.academic_year,e.faculty_name,e.department_name,i.label installment_label
+  FROM public.tuition_payments p JOIN public.tuition_installments i ON i.id=p.installment_id
+  JOIN public.student_tuition_accounts a ON a.id=i.account_id JOIN public.students s ON s.id=a.student_id
+  JOIN public.student_enrollments e ON e.id=a.enrollment_id
+  WHERE (p_query IS NULL OR s.student_number ILIKE '%'||p_query||'%' OR s.full_name ILIKE '%'||p_query||'%' OR p.receipt_number ILIKE '%'||p_query||'%')
+   AND (p_year IS NULL OR a.academic_year=p_year) AND (p_start IS NULL OR p.payment_date>=p_start) AND (p_end IS NULL OR p.payment_date<=p_end)
+  ORDER BY p.payment_date DESC,p.receipt_number LIMIT 500) q;
+ RETURN jsonb_build_object('rows',v_rows,'count',jsonb_array_length(v_rows));
+END;$receipt$;
 CREATE FUNCTION public.get_tuition_financial_report_page(p_report int,p_start date,p_end date,p_year text,p_limit int,p_offset int)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 DECLARE v_rows jsonb;v_count bigint;v_totals jsonb;
