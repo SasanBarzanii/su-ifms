@@ -13,13 +13,20 @@ function validDate(value: unknown): value is string {
 function validMoney(value: unknown): value is string {
   return typeof value === "string" && MONEY_PATTERN.test(value);
 }
-function minorUnits(value: string): bigint {
+function minorUnits(value: string): string {
   const [whole, fraction = ""] = value.split(".");
-  return BigInt(whole) * 100n + BigInt((fraction + "00").slice(0, 2));
+  return whole + (fraction + "00").slice(0, 2);
 }
-function validText(value: unknown, max: number, required = false): value is string | null {
-  return value === null && !required || typeof value === "string" &&
-    (required ? value.trim().length > 0 : true) && value.length <= max;
+function compareMoney(left: string, right: string): number {
+  const a = minorUnits(left);
+  const b = minorUnits(right);
+  return a.length === b.length ? a.localeCompare(b) : a.length - b.length;
+}
+function requiredText(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= max;
+}
+function optionalText(value: unknown, max: number): value is string | null | undefined {
+  return value === undefined || value === null || typeof value === "string" && value.length <= max;
 }
 
 export async function GET(request: Request) {
@@ -53,15 +60,15 @@ export async function POST(request: Request) {
       currency_code, location, custodian_name,
     } = body ?? {};
 
-    if (!validText(asset_tag, 50, true) || !validText(asset_name, 200, true) ||
-        !validText(category, 100, true) || !validText(description, 5000) ||
-        !validText(serial_number, 100) || !validDate(acquisition_date) ||
+    if (!requiredText(asset_tag, 50) || !requiredText(asset_name, 200) ||
+        !requiredText(category, 100) || !optionalText(description, 5000) ||
+        !optionalText(serial_number, 100) || !validDate(acquisition_date) ||
         !validDate(depreciation_start_date) || depreciation_start_date < acquisition_date ||
-        !validMoney(acquisition_cost) || minorUnits(acquisition_cost) <= 0n ||
-        !validMoney(residual_value) || minorUnits(residual_value) > minorUnits(acquisition_cost) ||
+        !validMoney(acquisition_cost) || minorUnits(acquisition_cost) === "000" ||
+        !validMoney(residual_value) || compareMoney(residual_value, acquisition_cost) > 0 ||
         !Number.isInteger(useful_life_months) || useful_life_months < 1 || useful_life_months > 1200 ||
         typeof currency_code !== "string" || !/^[A-Z]{3}$/.test(currency_code) ||
-        !validText(location, 500) || !validText(custodian_name, 200)) {
+        !optionalText(location, 500) || !optionalText(custodian_name, 200)) {
       return NextResponse.json({ error: "Enter valid asset details, dates, currency, cost, residual value, and useful life." }, { status: 400 });
     }
 
@@ -93,9 +100,9 @@ export async function PATCH(request: Request) {
     const body = await request.json();
     const { id, asset_name, category, description, serial_number, location, custodian_name } = body ?? {};
     if (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ||
-        !validText(asset_name, 200, true) || !validText(category, 100, true) ||
-        !validText(description, 5000) || !validText(serial_number, 100) ||
-        !validText(location, 500) || !validText(custodian_name, 200)) {
+        !requiredText(asset_name, 200) || !requiredText(category, 100) ||
+        !optionalText(description, 5000) || !optionalText(serial_number, 100) ||
+        !optionalText(location, 500) || !optionalText(custodian_name, 200)) {
       return NextResponse.json({ error: "Enter valid asset details." }, { status: 400 });
     }
     const supabase = await createClient();
