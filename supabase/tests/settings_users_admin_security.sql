@@ -77,6 +77,13 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Authorized role assignment was not persisted.';
   END IF;
+  PERFORM public.admin_revoke_user_role('bbbbbbbb-7000-4000-8000-000000000003',v_custom_role);
+  IF EXISTS (
+    SELECT 1 FROM public.user_roles
+    WHERE user_id='bbbbbbbb-7000-4000-8000-000000000003' AND role_id=v_custom_role
+  ) THEN
+    RAISE EXCEPTION 'Authorized role revocation was not persisted.';
+  END IF;
   IF NOT EXISTS (
     SELECT 1 FROM public.audit_logs
     WHERE module='settings_users' AND table_name='roles' AND record_id=v_custom_role AND action='create'
@@ -84,6 +91,10 @@ BEGIN
     SELECT 1 FROM public.audit_logs
     WHERE module='settings_users' AND table_name='user_roles'
       AND record_id='bbbbbbbb-7000-4000-8000-000000000003' AND action='assign_role'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM public.audit_logs
+    WHERE module='settings_users' AND table_name='user_roles'
+      AND record_id='bbbbbbbb-7000-4000-8000-000000000003' AND action='revoke_role'
   ) THEN
     RAISE EXCEPTION 'Role creation or assignment audit record is missing.';
   END IF;
