@@ -7,6 +7,7 @@ import LogoutButton from "@/components/logout-button";
 import UserProfile from "@/components/user-profile";
 import AccountingPeriodsPanel from "@/components/accounting-periods-panel";
 import ProcurementPanel from "@/components/procurement-panel";
+import ExpensesPanel from "@/components/expenses-panel";
 import ExchangeRatesPanel from "@/components/exchange-rates-panel";
 import PlannedBudgetPanel from "@/components/planned-budget-panel";
 import { canAccessModule } from "@/src/lib/module-permissions";
@@ -1156,6 +1157,17 @@ export default function Home() {
             ) : displayedActive === "Procurement" ? (
               <ProcurementPanel
                 canCreate={permissions?.includes("procurement.create") ?? false}
+              />
+            ) : displayedActive === "Expenses & Suppliers" ? (
+              <ExpensesPanel
+                canCreate={permissions?.includes("expenses.create") ?? false}
+                canSubmit={permissions?.includes("expenses.submit") ?? false}
+                canApprove={permissions?.includes("expenses.approve") ?? false}
+                canReject={permissions?.includes("expenses.reject") ?? false}
+                canCancel={permissions?.includes("expenses.cancel") ?? false}
+                canPay={permissions?.includes("expenses.pay") ?? false}
+                canViewSuppliers={permissions?.includes("procurement.view") ?? false}
+                canViewAudit={(permissions?.includes("expenses.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
               />
             ) : displayedActive === "Budgets & Assets" ? (
               <PlannedBudgetPanel
