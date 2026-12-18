@@ -125,10 +125,10 @@ BEGIN
 END;$$;
 CREATE FUNCTION public.add_tuition_adjustment(p_account uuid,p_installment uuid,p_type text,p_calc text,p_rate numeric,p_from date,p_to date,p_reason text,p_policy text,p_approval text)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE a public.student_tuition_accounts%ROWTYPE;i public.tuition_installments%ROWTYPE;v_base numeric;v_amount numeric;v_id uuid;v_seq int;
+DECLARE a public.student_tuition_accounts%ROWTYPE;i public.tuition_installments%ROWTYPE;v_base numeric;v_amount numeric;v_existing_adjustments numeric;v_id uuid;v_seq int;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('tuition','adjust') THEN RAISE EXCEPTION 'Permission denied' USING ERRCODE='42501';END IF;
- IF p_type NOT IN('discount','waiver','increase') OR p_calc NOT IN('percentage','fixed') OR p_rate<=0 OR p_from IS NULL OR (p_to IS NOT NULL AND p_to<p_from) OR length(btrim(p_reason)) NOT BETWEEN 5 AND 1000 THEN RAISE EXCEPTION 'Invalid tuition adjustment' USING ERRCODE='22023';END IF;
+ IF p_type NOT IN('discount','waiver','increase') OR p_calc NOT IN('percentage','fixed') OR p_rate<=0 OR p_from IS NULL OR (p_to IS NOT NULL AND p_to<p_from) OR length(btrim(p_reason)) NOT BETWEEN 5 AND 1000 OR length(btrim(coalesce(p_approval,''))) NOT BETWEEN 1 AND 120 OR (p_policy IS NOT NULL AND length(p_policy)>1000) THEN RAISE EXCEPTION 'Invalid tuition adjustment' USING ERRCODE='22023';END IF;
  SELECT * INTO a FROM public.student_tuition_accounts WHERE id=p_account AND status='active' FOR UPDATE;
  SELECT * INTO i FROM public.tuition_installments WHERE id=p_installment AND account_id=p_account AND installment_type='scheduled' FOR UPDATE;
  IF a.id IS NULL OR i.id IS NULL THEN RAISE EXCEPTION 'Active account and scheduled installment required' USING ERRCODE='P0002';END IF;
@@ -136,6 +136,10 @@ BEGIN
  v_base:=i.original_amount;v_amount:=CASE WHEN p_calc='percentage' THEN round(v_base*p_rate/100,2) ELSE p_rate END;
  IF p_type='waiver' THEN v_amount:=v_base;END IF;
  IF v_amount<=0 OR v_amount>v_base THEN RAISE EXCEPTION 'Adjustment exceeds installment amount' USING ERRCODE='22023';END IF;
+ IF p_type IN('discount','waiver') THEN
+  SELECT coalesce(sum(amount),0) INTO v_existing_adjustments FROM public.tuition_adjustments WHERE installment_id=i.id AND adjustment_type IN('discount','waiver');
+  IF v_existing_adjustments+v_amount>v_base THEN RAISE EXCEPTION 'Combined discounts cannot exceed the installment amount' USING ERRCODE='22023';END IF;
+ END IF;
  SELECT coalesce(max(sequence_no),0)+1 INTO v_seq FROM public.tuition_installments WHERE account_id=p_account;
  INSERT INTO public.tuition_adjustments(account_id,installment_id,adjustment_type,calculation_type,rate,amount,currency,effective_from,effective_to,reason,policy_reference,approval_reference,created_by)
  VALUES(p_account,p_installment,p_type,p_calc,p_rate,v_amount,a.currency,p_from,p_to,btrim(p_reason),nullif(btrim(p_policy),''),nullif(btrim(p_approval),''),auth.uid()) RETURNING id INTO v_id;
@@ -168,7 +172,7 @@ BEGIN
  IF (p_query IS NOT NULL AND length(p_query)>80) OR (p_mode IS NOT NULL AND p_mode NOT IN('morning','parallel','evening')) OR (p_status IS NOT NULL AND p_status NOT IN('unpaid','partial','paid','overdue')) OR (p_start IS NOT NULL AND p_end IS NOT NULL AND p_start>p_end) THEN RAISE EXCEPTION 'Invalid filters' USING ERRCODE='22023';END IF;
  WITH q AS(SELECT a.id account_id,a.student_id,s.student_number,s.full_name,a.academic_year,a.currency,a.annual_fee::text annual_fee,e.faculty_name,e.department_name,e.study_mode,i.id installment_id,i.sequence_no,i.label,i.due_date,i.original_amount::text installment_amount,
  coalesce((SELECT sum(p.amount) FROM public.tuition_payments p WHERE p.installment_id=i.id),0)::text paid_amount,
- (i.original_amount-coalesce((SELECT sum(p.amount) FROM public.tuition_payments p WHERE p.installment_id=i.id),0)-coalesce((SELECT sum(ad.amount) FROM public.tuition_adjustments ad WHERE ad.installment_id=i.id AND ad.adjustment_type IN('discount','waiver')),0))::text outstanding_amount,
+ CASE WHEN i.installment_type IN('discount','waiver') THEN '0.00' ELSE (i.original_amount-coalesce((SELECT sum(p.amount) FROM public.tuition_payments p WHERE p.installment_id=i.id),0)-coalesce((SELECT sum(ad.amount) FROM public.tuition_adjustments ad WHERE ad.installment_id=i.id AND ad.adjustment_type IN('discount','waiver')),0))::text END outstanding_amount,
  CASE WHEN i.original_amount-coalesce((SELECT sum(ad.amount) FROM public.tuition_adjustments ad WHERE ad.installment_id=i.id AND ad.adjustment_type IN('discount','waiver')),0)<=coalesce((SELECT sum(p.amount) FROM public.tuition_payments p WHERE p.installment_id=i.id),0) THEN 'paid' WHEN coalesce((SELECT sum(p.amount) FROM public.tuition_payments p WHERE p.installment_id=i.id),0)>0 THEN 'partial' WHEN i.due_date<CURRENT_DATE THEN 'overdue' ELSE 'unpaid' END installment_status
  FROM public.student_tuition_accounts a JOIN public.students s ON s.id=a.student_id JOIN public.student_enrollments e ON e.id=a.enrollment_id JOIN public.tuition_installments i ON i.account_id=a.id
  WHERE a.status='active' AND (p_query IS NULL OR s.student_number ILIKE '%'||p_query||'%' OR s.full_name ILIKE '%'||p_query||'%') AND (p_year IS NULL OR a.academic_year=p_year) AND (p_mode IS NULL OR e.study_mode=p_mode) AND (p_start IS NULL OR i.due_date>=p_start) AND (p_end IS NULL OR i.due_date<=p_end))
@@ -213,7 +217,7 @@ BEGIN
  END IF;
  WITH base AS(SELECT a.id account_id,a.student_id,s.student_number,s.full_name,a.academic_year,a.currency,a.annual_fee,e.faculty_name,e.department_name,e.study_mode,i.id installment_id,i.label,i.due_date,i.original_amount,coalesce((SELECT sum(p.amount) FROM public.tuition_payments p WHERE p.installment_id=i.id),0) paid,coalesce((SELECT sum(ad.amount) FROM public.tuition_adjustments ad WHERE ad.installment_id=i.id AND ad.adjustment_type IN('discount','waiver')),0) discounts,i.installment_type
  FROM public.student_tuition_accounts a JOIN public.students s ON s.id=a.student_id JOIN public.student_enrollments e ON e.id=a.enrollment_id JOIN public.tuition_installments i ON i.account_id=a.id WHERE a.status='active' AND (p_year IS NULL OR a.academic_year=p_year) AND (p_start IS NULL OR i.due_date>=p_start) AND (p_end IS NULL OR i.due_date<=p_end)),
- q AS(SELECT CASE WHEN p_report IN(16,18,20,22) THEN to_char(due_date,'YYYY') ELSE to_char(due_date,'YYYY-MM') END period,student_number,full_name,academic_year,faculty_name,department_name,study_mode,currency,annual_fee::text annual_fee,original_amount::text installment_amount,paid::text paid_amount,(original_amount-paid-discounts)::text outstanding_amount,due_date,label,installment_type,account_id,student_id
+ q AS(SELECT CASE WHEN p_report IN(16,18,20,22) THEN to_char(due_date,'YYYY') ELSE to_char(due_date,'YYYY-MM') END period,student_number,full_name,academic_year,faculty_name,department_name,study_mode,currency,annual_fee::text annual_fee,CASE WHEN p_report=21 THEN abs(original_amount)::text ELSE original_amount::text END installment_amount,paid::text paid_amount,(original_amount-paid-discounts)::text outstanding_amount,due_date,label,installment_type,account_id,student_id
  FROM base WHERE (p_report NOT IN(17,18) OR paid>0) AND (p_report NOT IN(19,20) OR original_amount-paid-discounts>0) AND (p_report NOT IN(21,22) OR installment_type IN('discount','waiver','increase')))
  SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.due_date DESC,x.student_number),'[]'::jsonb),count(*),jsonb_build_object('assessed',coalesce(sum(x.installment_amount::numeric),0)::text,'collected',coalesce(sum(x.paid_amount::numeric),0)::text,'outstanding',coalesce(sum(x.outstanding_amount::numeric),0)::text)
  INTO v_rows,v_count,v_totals FROM q x WHERE (p_report NOT IN(21,22) OR (p_report=21 AND x.installment_type IN('discount','waiver')) OR (p_report=22 AND x.installment_type='increase'));
