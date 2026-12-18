@@ -20,7 +20,7 @@ export default function TuitionInstallmentsPanel(p:Props){
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[adjustRow,setAdjustRow]=useState<Row|null>(null),[payRow,setPayRow]=useState<Row|null>(null);
  const [scheduleForm,setScheduleForm]=useState({academic_year:"2026-2027",faculty_name:"",department_name:"",study_level:"Bachelor's",study_mode:"morning",annual_fee:"",currency:"IQD",effective_from:today(),source_reference:""});
  const [planForm,setPlanForm]=useState({name:"",academic_year:"2026-2027",source_reference:""});
- const [lines,setLines]=useState<Line[]>([{percentage:"25",due_date:"2026-09-01",label:"Installment 1"},{percentage:"25",due_date:"2026-11-01",label:"Installment 2"},{percentage:"25",due_date:"2027-01-01",label:"Installment 3"},{percentage:"25",due_date:"2027-05-01",label:"Installment 4"}]);
+ const [lines,setLines]=useState<Line[]>([]);
  const [assess,setAssess]=useState({student_id:"",schedule_id:"",plan_id:""});
  const [adjust,setAdjust]=useState({type:"discount",calculation:"percentage",rate:"10",effective_from:today(),effective_to:"",reason:"",policy_reference:"",approval_reference:""});
  const [payment,setPayment]=useState({amount:"",payment_date:today(),payment_method:"cash",reference_number:""});
