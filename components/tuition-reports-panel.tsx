@@ -10,7 +10,7 @@ const names=[
  ["20","Annual outstanding balances","الأرصدة المستحقة سنوياً","باڵانسی ماوەی ساڵانە"],
  ["21","Discounts and waivers","الخصومات والإعفاءات","داشکاندن و بەخشینەکان"],
  ["22","Tuition increases","زيادات الرسوم الدراسية","زیادکردنی کرێی خوێندن"],
- ["23","Installment register","سجل الأقساط والإيصالات","تۆماری قست و پسووڵەکان"]
+ ["23","Payment receipt register","سجل إيصالات الدفع","تۆماری پسووڵەی پارەدان"]
 ] as const;
 export default function TuitionReportsPanel({language,canView}:Props){
  const [report,setReport]=useState("15"),[start,setStart]=useState(""),[end,setEnd]=useState(""),[year,setYear]=useState(""),[data,setData]=useState<Record<string,unknown>|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
