@@ -186,6 +186,7 @@ try {
     "r1_accounting_behavior.sql",
     "chart_of_accounts_hierarchy_security.sql",
     "financial_reports_security.sql",
+    "general_ledger_rpc_bounds_security.sql",
   ];
   for (const name of testNames) {
     psql(dbContainer, readFileSync(path.join(tempTests, name), "utf8"));
