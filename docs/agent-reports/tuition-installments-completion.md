@@ -1,68 +1,104 @@
 # Tuition & Installments — Completion Report
 
-**Status:** Implemented and automated checks passed  
+**Status:** Implemented and validated in the development branch  
 **Branch:** `dev/journal-entries-complete`  
-**Scope:** Tuition fee schedules, installment plans, student tuition accounts, adjustments, collections, receipts, and tuition reporting.
+**Validation run:** GitHub Actions run [#117](https://github.com/SasanBarzanii/su-ifms/actions/runs/50337762456)  
+**Validated commit:** `4280ff1a651465289afc0222a7ec753f29f267bf`
 
-## Delivered
+## Delivered scope
 
-- Versioned annual fee schedules by academic year, faculty, department, study level, study mode, currency, effective date, and source reference.
-- Configurable installment plans with any supported number of installments, individual percentages, labels, and due dates. The plan must total 100%; rounding is reconciled to the exact annual fee.
-- Tuition assessment against a student's current enrollment, with a single tuition account per enrollment.
-- Per-installment discounts, full waivers, and increases. Adjustments support percentage or fixed amounts, effective dates, reasons, policy references, and mandatory approval references. Paid installments cannot be adjusted; combined discounts cannot exceed the installment amount.
-- Payment registration for cash, bank transfer, POS, and other recorded methods. Each payment creates a unique, append-only receipt record.
-- Search and filters for student number/name, academic year, study mode, installment status, due-date range, and receipt register. The receipt register has a bounded latest-results window.
-- Printable Soran University receipt with the official university logo, university name and motto, receipt number, student and enrollment details, installment, payment date/method/reference, amount received, and cashier/authorized-signature/university-seal placeholders. Reprints use the same receipt number.
-- Tuition reports surfaced in the Financial Reports tab, with monthly and annual views for assessed fees, collections, and outstanding balances, plus discount/waiver, increase, and installment/receipt registers.
-- English, Kurdish, and Arabic UI strings with RTL layout for Kurdish and Arabic.
+The Tuition & Installments tab now provides:
 
-## Financial Reports catalogue
+- Versioned annual fee schedules by academic year, faculty, department, study level and study mode.
+- Flexible installment plans with 1–24 lines, exact 100% allocation, individual due dates and labels. Rounding residuals are assigned to the final installment so the schedule reconciles exactly to the annual amount.
+- Student tuition assessment tied to the current Student Finance enrollment. A student enrollment can have only one active tuition assessment.
+- Search and filters for student number/name, academic year, study mode, installment status and due-date range.
+- Partial and full payment registration with IQD/USD retained separately, exact PostgreSQL numeric amounts, outstanding-balance checks and overpayment prevention.
+- Immutable receipt records with unique receipt numbers, searchable receipt register and reprinting.
+- Branded printable receipts using the official Soran University logo asset, the university navy/gold identity, the university motto, and cashier/authorized-signature/university-seal placeholders.
+- Discount, waiver and increase adjustments for selected unpaid installments. Each adjustment requires a reason and approval reference; cumulative discounts cannot exceed the installment amount. Adjustment dates must include the target installment's due date. Historical payments and issued receipts are not rewritten.
+- Audit events for schedule, assessment, adjustment and payment actions.
 
-| Report | Coverage |
+The UI includes English, Kurdish and Arabic content with RTL handling for Kurdish and Arabic.
+
+## Financial Reports integration
+
+The Financial Reports tab now includes tuition reporting:
+
+| Report | Period basis |
 |---|---|
-| 15 | Monthly tuition assessed |
-| 16 | Annual tuition assessed |
-| 17 | Monthly tuition collections |
-| 18 | Annual tuition collections |
-| 19 | Monthly outstanding balances |
-| 20 | Annual outstanding balances |
-| 21 | Discounts and waivers |
-| 22 | Tuition increases |
-| 23 | Installment and receipt register |
+| Tuition assessed — monthly and annual | Installment due date |
+| Tuition collections — monthly and annual | Actual payment date |
+| Outstanding balances — monthly and annual | Current installment balances |
+| Discounts and waivers | Adjustment records |
+| Tuition increases | Adjustment records |
+| Payment receipt register | Actual payment date and receipt |
 
-IQD and USD totals are kept separate; no implicit currency conversion is performed.
+Currency totals are kept separate; IQD and USD are never combined into one total.
 
-## Security and accounting controls
+## Research decisions for Soran University
 
-- New `tuition` permissions: `view`, `manage_schedules`, `create_accounts`, `adjust`, `record_payments`, and `view_audit`.
-- Tuition access also requires the existing `student_finance.view` permission. Tuition reporting requires the relevant Financial Reports and Student Finance view permissions.
-- Write operations use narrowly scoped database functions with explicit authentication and permission checks. Direct authenticated table writes to protected payment records are denied. Payment records are immutable.
-- Receipt/report reads use caller permissions and RLS-protected source tables.
-- Exact PostgreSQL numeric amounts are retained; monetary amounts are not converted to JavaScript floating-point numbers for accounting calculations.
-- Registering a payment records it in SU-IFMS; it does not confirm bank settlement or cash reconciliation.
+- Soran's published 2026–2027 tuition schedule is dated 1 September 2026 and includes a 45% reduction for parallel/evening study and a four-installment schedule.
+- A later Ministry announcement dated 19 October 2026 describes a five-installment method for parallel/evening tuition. Because the published sources differ, the system does **not** hardcode a single installment plan. Administrators can configure the approved plan for each academic year and fee cohort.
+- Government publications describe additional family-based reductions and specific waivers. They are not automatically activated as Soran entitlements; each adjustment requires an approval reference and reason.
+- Soran's published refund-policy page contains incomplete/“to be confirmed” policy information. Automated refunds have therefore not been implemented.
+- No late-payment penalty or interest rule has been assumed.
+- Soran is a public university; private-university regulations were not treated as Soran policy.
 
-## Soran University policy decisions
+Official references:
+- Soran University tuition fees: https://main.soran.edu.iq/admission/tuition-fees
+- Ministry installment announcement: https://www.vartv.net/detail?id=3627&lang=en
+- KRG Department of Media and Information publications: https://gov.krd/dmi-en/publications/news-service
+- Soran University refund policy: https://main.soran.edu.iq/about/policies/refund-policy
+- Official logo asset used by the receipt: https://main.soran.edu.iq/img/logos/mini_logo.png
 
-- Installment plans are configurable rather than hardcoded. The university's published 2026–27 fee information and a later Ministry installment announcement do not provide a safe basis for freezing one installment count in software.
-- Fee schedules are versioned by academic year and programme dimensions. No tuition rate has been invented or seeded; the approved official schedule must be entered as a dated, sourced fee schedule.
-- Discounts and increases require recorded reasons and approval references. No late-payment penalty or automatic interest is applied.
-- Scholarships remain a separate module. Refund processing is not automated because the published refund policy is incomplete; no automatic journal posting is performed until the university's accounting mapping and recognition rules are defined.
+## Database and security
 
-## Deferred integrations
+Migrations added:
 
-- No automated bank-feed reconciliation or transfer settlement.
-- No automatic FX conversion or exchange-rate gain/loss posting.
-- No automatic journal entry creation from tuition assessments or payments.
-- No automatic refund workflow.
-- No bulk, policy-wide discount application; adjustments are recorded against the affected student installment.
-- No fee schedule seeded from the public website; the fee catalogue is ready for authorized entry of the approved schedule.
+- `20261218160000_tuition_installments.sql`
+- `20261218170000_tuition_receipt_register.sql`
+- `20261218180000_tuition_foreign_key_indexes.sql`
+- `20261218190000_tuition_adjustment_effective_dates.sql`
 
-## Database and test evidence
+All seven tuition tables have forced RLS. Authenticated read access is permission-gated. Write operations use narrowly scoped database functions with an empty search path and explicit permission checks; anonymous execution is revoked. Authenticated clients have no direct insert/update/delete privilege on tuition payment records.
 
-- Migrations: `20261218160000_tuition_installments.sql`, `20261218170000_tuition_receipt_register.sql`, `20261218180000_tuition_foreign_key_indexes.sql`, and `20261218190000_tuition_adjustment_effective_dates.sql`.
-- SQL regression: `supabase/tests/tuition_installments_security.sql`.
-- CI run: https://github.com/SasanBarzanii/su-ifms/actions/runs/50337762456
-- CI passed: secret scan, dependency audit, ESLint, TypeScript, 45 test files / 396 tests, production build, all 24 migrations from an empty disposable PostgreSQL database, tuition security regression, synthetic failed-migration repair, and disposable database cleanup.
-- Hosted development project received the tuition migrations and the forward effective-date correction. Verification found 10 tuition functions and zero student, enrollment, fee-schedule, tuition-account, payment, or adjustment records.
-- No role assignments were changed. New tuition permissions must be assigned to the appropriate roles before those users can access the tab.
-- The original/main branch and future production database were not changed.
+Six `tuition` permissions were added: `view`, `manage_schedules`, `create_accounts`, `adjust`, `record_payments`, and `view_audit`. **No existing role assignments were changed.** These permissions currently have no roles assigned; access must be configured when the system's role setup is finalized.
+
+The development Supabase project received the four migrations. Verification confirmed:
+- Zero student or enrollment records were created.
+- Zero tuition fee schedules, plans, accounts or payments were created.
+- All seven tuition tables have RLS enabled and forced.
+- Anonymous execution of the receipt-register function is denied.
+- Authenticated direct insertion into tuition payments is denied.
+- The tuition adjustment function enforces the effective-date and cumulative-discount guards.
+
+The performance advisor no longer reports unindexed foreign keys for the tuition tables. Remaining advisor findings concern pre-existing modules and unused indexes in this empty development database.
+
+## Automated validation
+
+GitHub Actions run #117 passed:
+- Secret scan
+- Dependency audit
+- ESLint
+- TypeScript
+- Vitest: **45 test files, 396 tests passed**
+- Production build
+- Disposable PostgreSQL 17 validation from an empty database: **24 migrations applied**
+- `tuition_installments_security.sql` and the other SQL security regressions
+- Synthetic failed-migration forward-repair check
+- Disposable database cleanup
+
+## Explicitly deferred
+
+- Importing annual fee amounts: the module is configurable but starts with an empty fee catalogue; no unverified fee values were seeded.
+- Scholarships remain in the separate Scholarships tab.
+- No automatic bank settlement, cashbook reconciliation or journal posting.
+- No automated refunds until an approved Soran refund policy is complete.
+- No automatic late fees or interest.
+- No FX conversion or combined IQD/USD totals.
+- No PO matching, student finance master-data expansion or document upload workflow.
+
+No manual user testing was requested or performed. The user plans to test modules after the full system implementation is complete.
+
+The original `main` branch and any future production Supabase project were not modified.
