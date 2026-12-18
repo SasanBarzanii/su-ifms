@@ -252,6 +252,7 @@ DECLARE
   v_old_ids uuid[];
   v_sensitive_count integer;
   v_new_ids uuid[];
+  v_protected_permission record;
 BEGIN
   PERFORM private.admin_require_permission('roles', 'manage');
   IF p_permission_ids IS NULL THEN
@@ -300,26 +301,37 @@ BEGIN
     PERFORM private.admin_require_permission('settings', 'manage');
   END IF;
 
-  IF EXISTS (
-    SELECT 1 FROM public.permissions
-    WHERE id = ANY(v_old_ids) AND module = 'roles' AND action = 'manage'
-  )
-  AND EXISTS (SELECT 1 FROM public.user_roles WHERE role_id = p_role_id)
-  AND NOT EXISTS (
-    SELECT 1
-    FROM public.user_roles ur
-    JOIN public.role_permissions rp ON rp.role_id = ur.role_id
-    JOIN public.permissions p ON p.id = rp.permission_id
-    WHERE ur.role_id <> p_role_id
-      AND p.module = 'roles' AND p.action = 'manage'
-  )
-  AND NOT EXISTS (
-    SELECT 1
-    FROM unnest(v_new_ids) AS requested(id)
-    JOIN public.permissions p ON p.id = requested.id
-    WHERE p.module = 'roles' AND p.action = 'manage'
-  ) THEN
-    RAISE EXCEPTION 'Cannot remove the final administrator capability from an assigned role.';
+  IF EXISTS (SELECT 1 FROM public.user_roles WHERE role_id = p_role_id) THEN
+    FOR v_protected_permission IN
+      SELECT module, action
+      FROM public.permissions
+      WHERE id = ANY(v_old_ids)
+        AND (
+          (module = 'roles' AND action = 'manage')
+          OR (module = 'users' AND action = 'manage')
+          OR (module = 'settings' AND action = 'manage')
+        )
+    LOOP
+      IF NOT EXISTS (
+        SELECT 1
+        FROM unnest(v_new_ids) AS requested(id)
+        JOIN public.permissions p ON p.id = requested.id
+        WHERE p.module = v_protected_permission.module
+          AND p.action = v_protected_permission.action
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public.user_roles ur
+        JOIN public.role_permissions rp ON rp.role_id = ur.role_id
+        JOIN public.permissions p ON p.id = rp.permission_id
+        WHERE ur.role_id <> p_role_id
+          AND p.module = v_protected_permission.module
+          AND p.action = v_protected_permission.action
+      ) THEN
+        RAISE EXCEPTION 'Cannot remove the final active % capability from an assigned role.',
+          v_protected_permission.module || '.' || v_protected_permission.action;
+      END IF;
+    END LOOP;
   END IF;
 
   DELETE FROM public.role_permissions WHERE role_id = p_role_id;
