@@ -7,7 +7,7 @@ type Props = ComponentProps<typeof ProcurementRegister>;
 const supplier = { id: "supplier-1", supplier_code: "SUP-1", supplier_name: "Northwind", is_active: true };
 const order = { id: "po-1", po_number: "PO-1", supplier_id: "supplier-1", order_date: "2026-12-07", currency_code: "IQD" as const, status: "draft", description: null };
 const defaults: Props = {
-  suppliers: [], purchaseOrders: [], loading: false, error: "", canCreate: false,
+  suppliers: [], purchaseOrders: [], loading: false, error: "", success: "", submitting: null, canCreate: false,
   onCreateSupplier: vi.fn(), onCreatePurchaseOrder: vi.fn(),
 };
 function render(overrides: Partial<Props> = {}) {
@@ -42,6 +42,15 @@ describe("Procurement register", () => {
     expect(markup).not.toContain('name="status"');
     expect(markup).toContain("USD · US Dollar");
     expect(markup).toContain('name="currency_code"');
+    expect(markup).toContain('maxLength="2000"');
+  });
+
+  it("shows creation progress, disables duplicate submission, and announces success", () => {
+    const markup = render({ canCreate: true, suppliers: [supplier], submitting: "purchase-order", success: "Supplier created successfully." });
+    expect(markup).toContain("Creating purchase order...");
+    expect(markup).toContain("disabled");
+    expect(markup).toContain('role="status"');
+    expect(markup).toContain("Supplier created successfully.");
   });
 
   it("renders loading, empty, and error states", () => {
