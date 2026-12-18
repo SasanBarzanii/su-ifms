@@ -10,7 +10,7 @@ VALUES
 INSERT INTO public.permissions(module,action,description) VALUES
   ('users','view','test'),('users','manage','test'),
   ('roles','view','test'),('roles','manage','test'),
-  ('settings','manage','test'),('accounting','view','test')
+  ('settings','manage','test'),('accounting','view','test'),('audit','view','test')
 ON CONFLICT(module,action) DO NOTHING;
 
 INSERT INTO public.roles(name,description,is_system_role) VALUES
@@ -27,6 +27,7 @@ WHERE (r.name='settings-admin-test' AND (
     (p.module='users' AND p.action IN ('view','manage'))
     OR (p.module='roles' AND p.action IN ('view','manage'))
     OR (p.module='settings' AND p.action='manage')
+    OR (p.module='audit' AND p.action='view')
   ))
   OR (r.name='settings-manager-test' AND (
     (p.module='users' AND p.action IN ('view','manage'))
