@@ -1169,7 +1169,7 @@ export default function Home() {
                 canViewAudit={(permissions?.includes("student_finance.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
               />
             ) : displayedActive === "Tuition & Installments" ? (
-              <TuitionInstallmentsPanel language={language} canView={permissions?.includes("tuition.view") ?? false} canManageSchedules={permissions?.includes("tuition.manage_schedules") ?? false} canAssess={permissions?.includes("tuition.create_accounts") ?? false} canAdjust={permissions?.includes("tuition.adjust") ?? false} canPay={permissions?.includes("tuition.record_payments") ?? false} />
+              <TuitionInstallmentsPanel language={language} canView={(permissions?.includes("tuition.view") ?? false) && (permissions?.includes("student_finance.view") ?? false)} canManageSchedules={permissions?.includes("tuition.manage_schedules") ?? false} canAssess={permissions?.includes("tuition.create_accounts") ?? false} canAdjust={permissions?.includes("tuition.adjust") ?? false} canPay={permissions?.includes("tuition.record_payments") ?? false} />
             ) : displayedActive === "Financial Reports" ? (
               <TuitionReportsPanel language={language} canView={(permissions?.includes("reports.view") ?? false) && (permissions?.includes("reports.view_student_finance") ?? false) && (permissions?.includes("student_finance.view") ?? false) && (permissions?.includes("tuition.view") ?? false)} />
             ) : displayedActive === "Procurement" ? (
