@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 
 type AuditRecord = {
   id: string;
@@ -30,7 +30,7 @@ const EMPTY_FILTERS: Filters = {
 const COPY = {
   EN: {
     title: "Audit & Compliance", subtitle: "Read-only register of recorded system events.",
-    refresh: "Refresh", filter: "Apply filters", clear: "Clear", module: "Module",
+    refresh: "Refresh", filter: "Apply filters", clear: "Clear", allModules: "All modules", module: "Module",
     action: "Action", table: "Table", record: "Record ID", actor: "Actor user ID",
     from: "From date", to: "To date", time: "Recorded at", description: "Description",
     noRows: "No audit records match these filters.", loading: "Loading audit records…",
@@ -40,7 +40,7 @@ const COPY = {
   },
   KU: {
     title: "چاودێری و پابەندبوون", subtitle: "تۆماری تەنها-خوێندنەوەی ڕووداوە تۆمارکراوەکانی سیستەم.",
-    refresh: "نوێکردنەوە", filter: "جێبەجێکردنی فلتەر", clear: "پاککردنەوە", module: "مۆدیول",
+    refresh: "نوێکردنەوە", filter: "جێبەجێکردنی فلتەر", clear: "پاککردنەوە", allModules: "هەموو مۆدیولەکان", module: "مۆدیول",
     action: "کردار", table: "خشتە", record: "ناسنامەی تۆمار", actor: "ناسنامەی بەکارهێنەر",
     from: "لە بەرواری", to: "تا بەرواری", time: "کاتی تۆمارکردن", description: "وەسف",
     noRows: "هیچ تۆمارێکی چاودێری بەم فلتەرانە نەدۆزرایەوە.", loading: "تۆمارەکانی چاودێری بار دەکرێن…",
@@ -50,7 +50,7 @@ const COPY = {
   },
   AR: {
     title: "التدقيق والامتثال", subtitle: "سجل للقراءة فقط بأحداث النظام المسجلة.",
-    refresh: "تحديث", filter: "تطبيق المرشحات", clear: "مسح", module: "الوحدة",
+    refresh: "تحديث", filter: "تطبيق المرشحات", clear: "مسح", allModules: "جميع الوحدات", module: "الوحدة",
     action: "الإجراء", table: "الجدول", record: "معرّف السجل", actor: "معرّف المستخدم",
     from: "من تاريخ", to: "إلى تاريخ", time: "وقت التسجيل", description: "الوصف",
     noRows: "لا توجد سجلات تدقيق تطابق هذه المرشحات.", loading: "جارٍ تحميل سجلات التدقيق…",
@@ -110,7 +110,7 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
     setDraft((current) => ({ ...current, [key]: value }));
   };
 
-  const applyFilters = (event: React.FormEvent<HTMLFormElement>) => {
+  const applyFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setPage(1);
     setFilters({ ...draft });
@@ -140,7 +140,7 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
       <form onSubmit={applyFilters} className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-4">
         <label className="space-y-1 text-sm"><span className="font-medium text-slate-700">{t.module}</span>
           <select value={draft.module} onChange={(e) => updateDraft("module", e.target.value)} className="w-full rounded-lg border border-slate-300 p-2">
-            <option value="">All modules</option>{MODULES.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}
+            <option value="">{t.allModules}</option>{MODULES.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}
           </select>
         </label>
         <label className="space-y-1 text-sm"><span className="font-medium text-slate-700">{t.action}</span>
@@ -171,7 +171,7 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full min-w-[900px] text-left text-sm">
+        <table className={`w-full min-w-[900px] text-sm ${rtl ? "text-right" : "text-left"}`}>
           <thead className="bg-slate-50 text-xs uppercase text-slate-500">
             <tr><th className="p-3">{t.time}</th><th className="p-3">{t.module}</th><th className="p-3">{t.action}</th><th className="p-3">{t.table}</th><th className="p-3">{t.record}</th><th className="p-3">{t.actor}</th><th className="p-3">{t.description}</th></tr>
           </thead>
