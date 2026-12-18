@@ -12,7 +12,7 @@ WHERE r.name='tuition-admin-test' AND (p.module='tuition' OR (p.module='student_
 INSERT INTO public.user_roles(user_id,role_id) SELECT 'bbbbbbbb-6000-4000-8000-000000000001',id FROM public.roles WHERE name='tuition-admin-test';
 SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
 DO $workflow$
-DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;pay uuid;receipt jsonb;rep jsonb;register jsonb;rejected boolean;
+DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;inst2 uuid;pay uuid;receipt jsonb;rep jsonb;register jsonb;rejected boolean;
 BEGIN
  sid:=public.create_student_record('TUITION-TEST-1','Tuition Test Student',NULL,NULL,NULL,NULL,DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',DATE '2026-09-15',true);
  sch:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Bachelor','morning',1000000,'IQD',DATE '2026-09-01','Synthetic test schedule');
@@ -27,6 +27,9 @@ BEGIN
  rejected:=false;BEGIN PERFORM public.add_tuition_adjustment(acc,inst,'discount','percentage',1,DATE '2026-09-01',NULL,'Missing approval reference','POLICY-TEST',NULL);EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Adjustment without approval reference accepted';END IF;
  IF NOT EXISTS(SELECT 1 FROM public.tuition_installments WHERE account_id=acc AND installment_type='discount' AND original_amount=-60000) THEN RAISE EXCEPTION 'Discount adjustment missing'; END IF;
+ SELECT id INTO inst2 FROM public.tuition_installments WHERE account_id=acc AND sequence_no=2;
+ rejected:=false;BEGIN PERFORM public.add_tuition_adjustment(acc,inst2,'increase','percentage',5,DATE '2027-02-01',NULL,'Out of period increase test','POLICY-TEST','APPROVAL-TEST');EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Tuition increase outside its effective month was accepted';END IF;
  pay:=public.record_tuition_payment(inst,540000,DATE '2026-10-05','cash','CASH-001');
  receipt:=public.get_tuition_receipt(pay);
  IF receipt->>'receipt_number' IS NULL OR receipt->>'student_number'<>'TUITION-TEST-1' OR receipt->>'amount'<>'540000.00' THEN RAISE EXCEPTION 'Receipt incomplete: %',receipt; END IF;
