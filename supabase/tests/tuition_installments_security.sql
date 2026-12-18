@@ -24,6 +24,8 @@ BEGIN
  PERFORM public.add_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Approved early payment discount','POLICY-TEST','APPROVAL-TEST');
  rejected:=false;BEGIN PERFORM public.add_tuition_adjustment(acc,inst,'discount','percentage',95,DATE '2026-09-01',NULL,'Excess cumulative discount','POLICY-TEST','APPROVAL-TEST');EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Cumulative discounts exceeded installment value';END IF;
+ rejected:=false;BEGIN PERFORM public.add_tuition_adjustment(acc,inst,'discount','percentage',1,DATE '2026-09-01',NULL,'Missing approval reference','POLICY-TEST',NULL);EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Adjustment without approval reference accepted';END IF;
  IF NOT EXISTS(SELECT 1 FROM public.tuition_installments WHERE account_id=acc AND installment_type='discount' AND original_amount=-60000) THEN RAISE EXCEPTION 'Discount adjustment missing'; END IF;
  pay:=public.record_tuition_payment(inst,540000,DATE '2026-10-05','cash','CASH-001');
  receipt:=public.get_tuition_receipt(pay);
