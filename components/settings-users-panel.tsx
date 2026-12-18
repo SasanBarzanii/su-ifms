@@ -52,9 +52,9 @@ const copy = {
 export default function SettingsUsersPanel({ permissions, language = "EN" }: { permissions: string[]; language?: string }) {
   const t = copy[language as keyof typeof copy] ?? copy.EN;
   const rtl = language === "KU" || language === "AR";
-  const canViewUsers = permissions.includes("users.view");
+  const canViewUsers = permissions.includes("users.view") || permissions.includes("users.manage");
   const canManageUsers = permissions.includes("users.manage") && permissions.includes("roles.manage");
-  const canViewRoles = permissions.includes("roles.view");
+  const canViewRoles = permissions.includes("roles.view") || permissions.includes("roles.manage");
   const canManageRoles = permissions.includes("roles.manage");
   const [users, setUsers] = useState<User[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
