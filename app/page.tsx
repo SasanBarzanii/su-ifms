@@ -9,7 +9,7 @@ import AccountingPeriodsPanel from "@/components/accounting-periods-panel";
 import ProcurementPanel from "@/components/procurement-panel";
 import ExpensesPanel from "@/components/expenses-panel";
 import ExchangeRatesPanel from "@/components/exchange-rates-panel";
-import PlannedBudgetPanel from "@/components/planned-budget-panel";
+import BudgetManagementPanel from "@/components/budget-management-panel";
 import { canAccessModule } from "@/src/lib/module-permissions";
 import {
   formatMonetaryAmount,
@@ -1170,8 +1170,9 @@ export default function Home() {
                 canViewAudit={(permissions?.includes("expenses.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
               />
             ) : displayedActive === "Budgets & Assets" ? (
-              <PlannedBudgetPanel
+              <BudgetManagementPanel
                 canView={permissions?.includes("budget.view") ?? false}
+                canEdit={permissions?.includes("budget.edit") ?? false}
               />
             ) : (
               <>

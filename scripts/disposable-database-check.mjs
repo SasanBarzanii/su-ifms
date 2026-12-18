@@ -180,6 +180,7 @@ try {
     "audit_logs_privilege_hardening.sql",
     "organizational_identity_foundation.sql",
     "planned_budget_read_security.sql",
+    "budget_management_security.sql",
     "procurement_creation_audit.sql",
     "purchase_order_draft_status_hardening.sql",
     "r1_accounting_privileges.sql",
