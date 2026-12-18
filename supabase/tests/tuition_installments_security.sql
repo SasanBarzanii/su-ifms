@@ -12,7 +12,7 @@ WHERE r.name='tuition-admin-test' AND (p.module='tuition' OR (p.module='student_
 INSERT INTO public.user_roles(user_id,role_id) SELECT 'bbbbbbbb-6000-4000-8000-000000000001',id FROM public.roles WHERE name='tuition-admin-test';
 SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
 DO $workflow$
-DECLARE sid uuid;sch uuid;pl uuid;acc uuid;inst uuid;pay uuid;receipt jsonb;rep jsonb;rejected boolean;
+DECLARE sid uuid;sch uuid;pl uuid;acc uuid;inst uuid;pay uuid;receipt jsonb;rep jsonb;register jsonb;rejected boolean;
 BEGIN
  sid:=public.create_student_record('TUITION-TEST-1','Tuition Test Student',NULL,NULL,NULL,NULL,DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',DATE '2026-09-15',true);
  sch:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Bachelor','morning',1000000,'IQD',DATE '2026-09-01','Synthetic test schedule');
@@ -28,9 +28,15 @@ BEGIN
  IF receipt->>'receipt_number' IS NULL OR receipt->>'student_number'<>'TUITION-TEST-1' OR receipt->>'amount'<>'540000.00' THEN RAISE EXCEPTION 'Receipt incomplete: %',receipt; END IF;
  rejected:=false;BEGIN PERFORM public.record_tuition_payment(inst,1,DATE '2026-09-20','cash',NULL);EXCEPTION WHEN check_violation OR raise_exception THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Overpayment accepted';END IF;
+ register:=public.get_tuition_register(NULL,'2026-2027',NULL,NULL,NULL,NULL);
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(register->'rows') x WHERE x->>'installment_id'=inst::text AND x->>'outstanding_amount'='0.00' AND x->>'installment_status'='paid') THEN RAISE EXCEPTION 'Discount was not reflected in installment balance';END IF;
  rep:=public.get_tuition_financial_report_page(17,DATE '2026-09-01',DATE '2027-06-30','2026-2027',100,0);
  IF (rep->>'count')::int<1 THEN RAISE EXCEPTION 'Collection report empty';END IF;
  rejected:=false;BEGIN INSERT INTO public.tuition_payments(receipt_number,installment_id,amount,currency,payment_date,payment_method,received_by) VALUES('FORGED-RECEIPT',inst,1,'IQD',CURRENT_DATE,'cash',auth.uid());EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Direct payment insert allowed';END IF;
+ rejected:=false;BEGIN UPDATE public.tuition_payments SET amount=1 WHERE id=pay;EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Authenticated client updated an issued receipt';END IF;
+ rejected:=false;BEGIN DELETE FROM public.tuition_payments WHERE id=pay;EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Authenticated client deleted an issued receipt';END IF;
 END;$workflow$;
 RESET ROLE; ROLLBACK;
