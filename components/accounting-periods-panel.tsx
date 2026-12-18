@@ -514,7 +514,8 @@ export function AccountingPeriodRegister({
                             type="button"
                             disabled={
                               closingPeriodId !== null ||
-                              lockingPeriodId !== null
+                              lockingPeriodId !== null ||
+                              reopeningPeriodId !== null
                             }
                             onClick={() => onClosePeriod(period.id)}
                             className="font-semibold text-red-700 underline disabled:opacity-50"
@@ -528,7 +529,8 @@ export function AccountingPeriodRegister({
                             type="button"
                             disabled={
                               closingPeriodId !== null ||
-                              lockingPeriodId !== null
+                              lockingPeriodId !== null ||
+                              reopeningPeriodId !== null
                             }
                             onClick={() => onLockPeriod(period.id)}
                             className="font-semibold text-amber-700 underline disabled:opacity-50"
