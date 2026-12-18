@@ -203,6 +203,27 @@ BEGIN
  INTO r FROM public.tuition_payments p JOIN public.tuition_installments i ON i.id=p.installment_id JOIN public.student_tuition_accounts a ON a.id=i.account_id JOIN public.students s ON s.id=a.student_id JOIN public.student_enrollments e ON e.id=a.enrollment_id WHERE p.id=p_payment;
  IF r IS NULL THEN RAISE EXCEPTION 'Receipt not found' USING ERRCODE='P0002';END IF;RETURN r;
 END;$$;
+CREATE FUNCTION public.get_tuition_receipt_register(p_query text DEFAULT NULL,p_year text DEFAULT NULL,p_start date DEFAULT NULL,p_end date DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $
+DECLARE v_rows jsonb;v_count bigint;v_by_currency jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('tuition','view') OR NOT public.has_permission('student_finance','view') THEN RAISE EXCEPTION 'Permission denied' USING ERRCODE='42501';END IF;
+ IF (p_query IS NOT NULL AND length(p_query)>80) OR (p_start IS NOT NULL AND p_end IS NOT NULL AND p_start>p_end) THEN RAISE EXCEPTION 'Invalid receipt filters' USING ERRCODE='22023';END IF;
+ WITH q AS(
+  SELECT p.id receipt_id,p.receipt_number,p.payment_date,p.amount::text amount,p.currency,p.payment_method,p.reference_number,
+   s.student_number,s.full_name,a.academic_year,e.faculty_name,e.department_name,e.study_mode,i.label installment_label
+  FROM public.tuition_payments p JOIN public.tuition_installments i ON i.id=p.installment_id
+  JOIN public.student_tuition_accounts a ON a.id=i.account_id JOIN public.students s ON s.id=a.student_id
+  JOIN public.student_enrollments e ON e.id=a.enrollment_id
+  WHERE a.status='active' AND (p_query IS NULL OR s.student_number ILIKE '%'||p_query||'%' OR s.full_name ILIKE '%'||p_query||'%' OR p.receipt_number ILIKE '%'||p_query||'%')
+   AND (p_year IS NULL OR a.academic_year=p_year) AND (p_start IS NULL OR p.payment_date>=p_start) AND (p_end IS NULL OR p.payment_date<=p_end)
+ )
+ SELECT coalesce((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.payment_date DESC,x.receipt_number) FROM q x),'[]'::jsonb),
+  (SELECT count(*) FROM q),
+  coalesce((SELECT jsonb_agg(jsonb_build_object('currency',t.currency,'collected',t.collected::text) ORDER BY t.currency) FROM (SELECT currency,sum(amount::numeric) collected FROM q GROUP BY currency) t),'[]'::jsonb)
+ INTO v_rows,v_count,v_by_currency;
+ RETURN jsonb_build_object('rows',v_rows,'count',v_count,'by_currency',v_by_currency,'currency_note','IQD and USD are kept separate.');
+END;$;
 CREATE FUNCTION public.get_tuition_financial_report_page(p_report int,p_start date,p_end date,p_year text,p_limit int,p_offset int)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 DECLARE v_rows jsonb;v_count bigint;v_totals jsonb;
@@ -251,7 +272,7 @@ ALTER FUNCTION public.get_tuition_register(text,text,text,text,date,date) OWNER 
 ALTER FUNCTION public.get_tuition_receipt(uuid) OWNER TO postgres;
 ALTER FUNCTION public.get_tuition_financial_report_page(integer,date,date,text,integer,integer) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.create_tuition_fee_schedule(text,text,text,text,text,numeric,text,date,text),public.activate_tuition_fee_schedule(uuid),public.create_tuition_installment_plan(text,text,text,jsonb),public.activate_tuition_installment_plan(uuid),public.assess_student_tuition(uuid,uuid,uuid),public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text),public.record_tuition_payment(uuid,numeric,date,text,text) FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION public.get_tuition_register(text,text,text,text,date,date),public.get_tuition_receipt(uuid),public.get_tuition_financial_report_page(integer,date,date,text,integer,integer) FROM PUBLIC,anon,service_role;
+REVOKE ALL ON FUNCTION public.get_tuition_register(text,text,text,text,date,date),public.get_tuition_receipt(uuid),public.get_tuition_receipt_register(text,text,date,date),public.get_tuition_financial_report_page(integer,date,date,text,integer,integer) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.create_tuition_fee_schedule(text,text,text,text,text,numeric,text,date,text),public.activate_tuition_fee_schedule(uuid),public.create_tuition_installment_plan(text,text,text,jsonb),public.activate_tuition_installment_plan(uuid),public.assess_student_tuition(uuid,uuid,uuid),public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text),public.record_tuition_payment(uuid,numeric,date,text,text) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.get_tuition_register(text,text,text,text,date,date),public.get_tuition_receipt(uuid),public.get_tuition_financial_report_page(integer,date,date,text,integer,integer) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_tuition_register(text,text,text,text,date,date),public.get_tuition_receipt(uuid),public.get_tuition_receipt_register(text,text,date,date),public.get_tuition_financial_report_page(integer,date,date,text,integer,integer) TO authenticated;
 COMMENT ON TABLE public.tuition_payments IS 'Append-only payment register; each row is an immutable issued receipt, not proof of bank settlement.';
