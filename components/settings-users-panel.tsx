@@ -71,7 +71,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
   const [newRoleDescription, setNewRoleDescription] = useState("");
   const [roleNameDraft, setRoleNameDraft] = useState("");
   const [roleDescriptionDraft, setRoleDescriptionDraft] = useState("");
-  const [activeTab, setActiveTab] = useState<"users" | "roles" | "audit">(canViewUsers ? "users" : "roles");
+  const [activeTab, setActiveTab] = useState<"users" | "roles" | "audit">(canViewUsers ? "users" : canViewRoles ? "roles" : "audit");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -189,7 +189,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
     return groups;
   }, {});
 
-  if (!canViewUsers && !canViewRoles) {
+  if (!canViewUsers && !canViewRoles && !canViewAudit) {
     return <section className="rounded-xl border bg-white p-6 text-sm text-slate-600">{t.noPermission}</section>;
   }
 
