@@ -14,6 +14,6 @@ describe("student finance validation",()=>{
  it("rejects more than the allowed student number length",()=>{expect(validateStudentCreate({...base,student_number:"S".repeat(51)}).data).toBeNull();});
  it("accepts valid identity updates",()=>{expect(validateStudentUpdate({student_number:"SU-1",full_name:"Ari",full_name_ku:null,full_name_ar:null,email:null,phone:null,admission_date:"2026-09-01"}).data?.full_name).toBe("Ari");});
  it("rejects empty updates and protected fields",()=>{expect(validateStudentUpdate({archived_at:null}).error).toBeTruthy();});
- it("accepts a closed historical enrollment",()=>{expect(validateEnrollment({...base,enrollment_end_date:"2027-06-30",is_current:false}).data?.is_current).toBe(false);});
- it("rejects an enrollment end date before its start date",()=>{expect(validateEnrollment({...base,enrollment_end_date:"2026-09-01"}).data).toBeNull();});
+ it("accepts a closed historical enrollment",()=>{expect(validateEnrollment({academic_year:"2026-2027",faculty_name:"Science",department_name:"Computer Science",study_level:"Bachelor's",study_mode:"parallel",enrollment_start_date:"2026-09-15",enrollment_end_date:"2027-06-30",is_current:false}).data?.is_current).toBe(false);});
+ it("rejects an enrollment end date before its start date",()=>{expect(validateEnrollment({academic_year:"2026-2027",faculty_name:"Science",department_name:"Computer Science",study_level:"Bachelor's",study_mode:"parallel",enrollment_start_date:"2026-09-15",enrollment_end_date:"2026-09-01"}).data).toBeNull();});
 });
