@@ -48,7 +48,10 @@ AS $function$
 DECLARE
   v_result jsonb;
 BEGIN
-  PERFORM private.admin_require_permission('users', 'view');
+  IF NOT public.has_permission('users', 'view')
+     AND NOT public.has_permission('users', 'manage') THEN
+    RAISE EXCEPTION 'You do not have permission to view registered users.';
+  END IF;
 
   SELECT COALESCE(
     jsonb_agg(
@@ -95,7 +98,10 @@ AS $function$
 DECLARE
   v_result jsonb;
 BEGIN
-  PERFORM private.admin_require_permission('roles', 'view');
+  IF NOT public.has_permission('roles', 'view')
+     AND NOT public.has_permission('roles', 'manage') THEN
+    RAISE EXCEPTION 'You do not have permission to view roles.';
+  END IF;
 
   SELECT COALESCE(
     jsonb_agg(
@@ -138,7 +144,10 @@ AS $function$
 DECLARE
   v_result jsonb;
 BEGIN
-  PERFORM private.admin_require_permission('roles', 'view');
+  IF NOT public.has_permission('roles', 'view')
+     AND NOT public.has_permission('roles', 'manage') THEN
+    RAISE EXCEPTION 'You do not have permission to view permission definitions.';
+  END IF;
   SELECT COALESCE(
     jsonb_agg(
       jsonb_build_object('id', id, 'module', module, 'action', action, 'description', description)
@@ -264,6 +273,9 @@ BEGIN
   INTO v_new_ids
   FROM unnest(p_permission_ids) AS x;
 
+  IF pg_catalog.array_position(p_permission_ids, NULL) IS NOT NULL THEN
+    RAISE EXCEPTION 'Null permission identifiers are not allowed.';
+  END IF;
   IF cardinality(v_new_ids) <> cardinality(p_permission_ids) THEN
     RAISE EXCEPTION 'Duplicate permission identifiers are not allowed.';
   END IF;
