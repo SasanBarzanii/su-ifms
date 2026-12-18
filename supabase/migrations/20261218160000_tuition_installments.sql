@@ -145,14 +145,15 @@ BEGIN
  RETURN v_id;
 END;$$;
 CREATE FUNCTION public.record_tuition_payment(p_installment uuid,p_amount numeric,p_date date,p_method text,p_reference text) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE i public.tuition_installments%ROWTYPE;v_paid numeric;v_due numeric;v_id uuid;v_receipt text;
+DECLARE i public.tuition_installments%ROWTYPE;v_paid numeric;v_adjustments numeric;v_due numeric;v_id uuid;v_receipt text;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('tuition','record_payments') THEN RAISE EXCEPTION 'Permission denied' USING ERRCODE='42501';END IF;
  IF p_amount<=0 OR p_date IS NULL OR p_method NOT IN('cash','bank_transfer','pos','other') OR (p_reference IS NOT NULL AND length(p_reference)>120) THEN RAISE EXCEPTION 'Invalid payment' USING ERRCODE='22023';END IF;
  SELECT * INTO i FROM public.tuition_installments WHERE id=p_installment FOR UPDATE;
  IF i.id IS NULL THEN RAISE EXCEPTION 'Installment not found' USING ERRCODE='P0002';END IF;
  SELECT coalesce(sum(amount),0) INTO v_paid FROM public.tuition_payments WHERE installment_id=i.id;
- v_due:=i.original_amount-v_paid;
+ SELECT coalesce(sum(amount),0) INTO v_adjustments FROM public.tuition_adjustments WHERE installment_id=i.id AND adjustment_type IN('discount','waiver');
+ v_due:=i.original_amount-v_paid-v_adjustments;
  IF v_due<=0 OR p_amount>v_due THEN RAISE EXCEPTION 'Payment exceeds outstanding balance' USING ERRCODE='22023';END IF;
  v_receipt:='SU-TU-'||to_char(p_date,'YYYYMMDD')||'-'||lpad(nextval('public.tuition_receipt_number_seq')::text,8,'0');
  INSERT INTO public.tuition_payments(receipt_number,installment_id,amount,currency,payment_date,payment_method,reference_number,received_by) VALUES(v_receipt,i.id,p_amount,i.currency,p_date,p_method,nullif(btrim(p_reference),''),auth.uid()) RETURNING id INTO v_id;
@@ -167,8 +168,8 @@ BEGIN
  IF (p_query IS NOT NULL AND length(p_query)>80) OR (p_mode IS NOT NULL AND p_mode NOT IN('morning','parallel','evening')) OR (p_status IS NOT NULL AND p_status NOT IN('unpaid','partial','paid','overdue')) OR (p_start IS NOT NULL AND p_end IS NOT NULL AND p_start>p_end) THEN RAISE EXCEPTION 'Invalid filters' USING ERRCODE='22023';END IF;
  WITH q AS(SELECT a.id account_id,a.student_id,s.student_number,s.full_name,a.academic_year,a.currency,a.annual_fee::text annual_fee,e.faculty_name,e.department_name,e.study_mode,i.id installment_id,i.sequence_no,i.label,i.due_date,i.original_amount::text installment_amount,
  coalesce((SELECT sum(p.amount) FROM public.tuition_payments p WHERE p.installment_id=i.id),0)::text paid_amount,
- (i.original_amount-coalesce((SELECT sum(p.amount) FROM public.tuition_payments p WHERE p.installment_id=i.id),0))::text outstanding_amount,
- CASE WHEN i.original_amount<=coalesce((SELECT sum(p.amount) FROM public.tuition_payments p WHERE p.installment_id=i.id),0) THEN 'paid' WHEN coalesce((SELECT sum(p.amount) FROM public.tuition_payments p WHERE p.installment_id=i.id),0)>0 THEN 'partial' WHEN i.due_date<CURRENT_DATE THEN 'overdue' ELSE 'unpaid' END installment_status
+ (i.original_amount-coalesce((SELECT sum(p.amount) FROM public.tuition_payments p WHERE p.installment_id=i.id),0)-coalesce((SELECT sum(ad.amount) FROM public.tuition_adjustments ad WHERE ad.installment_id=i.id AND ad.adjustment_type IN('discount','waiver')),0))::text outstanding_amount,
+ CASE WHEN i.original_amount-coalesce((SELECT sum(ad.amount) FROM public.tuition_adjustments ad WHERE ad.installment_id=i.id AND ad.adjustment_type IN('discount','waiver')),0)<=coalesce((SELECT sum(p.amount) FROM public.tuition_payments p WHERE p.installment_id=i.id),0) THEN 'paid' WHEN coalesce((SELECT sum(p.amount) FROM public.tuition_payments p WHERE p.installment_id=i.id),0)>0 THEN 'partial' WHEN i.due_date<CURRENT_DATE THEN 'overdue' ELSE 'unpaid' END installment_status
  FROM public.student_tuition_accounts a JOIN public.students s ON s.id=a.student_id JOIN public.student_enrollments e ON e.id=a.enrollment_id JOIN public.tuition_installments i ON i.account_id=a.id
  WHERE a.status='active' AND (p_query IS NULL OR s.student_number ILIKE '%'||p_query||'%' OR s.full_name ILIKE '%'||p_query||'%') AND (p_year IS NULL OR a.academic_year=p_year) AND (p_mode IS NULL OR e.study_mode=p_mode) AND (p_start IS NULL OR i.due_date>=p_start) AND (p_end IS NULL OR i.due_date<=p_end))
  SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.due_date DESC,x.student_number,x.sequence_no),'[]'::jsonb) INTO v_rows FROM q x WHERE p_status IS NULL OR x.installment_status=p_status;
