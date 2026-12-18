@@ -1,0 +1,36 @@
+\set ON_ERROR_STOP on
+BEGIN;
+INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
+VALUES('bbbbbbbb-6000-4000-8000-000000000001','authenticated','authenticated','tuition-admin@example.invalid','','{}','{}',now(),now());
+INSERT INTO public.permissions(module,action,description) VALUES
+('tuition','view','test'),('tuition','manage_schedules','test'),('tuition','create_accounts','test'),('tuition','adjust','test'),('tuition','record_payments','test'),
+('student_finance','view','test'),('student_finance','create','test'),('student_finance','manage_enrollments','test'),
+('reports','view','test'),('reports','view_student_finance','test'),('audit','view','test') ON CONFLICT(module,action) DO NOTHING;
+INSERT INTO public.roles(name,description) VALUES('tuition-admin-test','synthetic test');
+INSERT INTO public.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE r.name='tuition-admin-test' AND (p.module='tuition' OR (p.module='student_finance' AND p.action IN('view','create','manage_enrollments')) OR (p.module='reports' AND p.action IN('view','view_student_finance')) OR (p.module='audit' AND p.action='view'));
+INSERT INTO public.user_roles(user_id,role_id) SELECT 'bbbbbbbb-6000-4000-8000-000000000001',id FROM public.roles WHERE name='tuition-admin-test';
+SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
+DO $workflow$
+DECLARE sid uuid;sch uuid;pl uuid;acc uuid;inst uuid;pay uuid;receipt jsonb;rep jsonb;rejected boolean;
+BEGIN
+ sid:=public.create_student_record('TUITION-TEST-1','Tuition Test Student',NULL,NULL,NULL,NULL,DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',DATE '2026-09-15',true);
+ sch:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Bachelor','morning',1000000,'IQD',DATE '2026-09-01','Synthetic test schedule');
+ PERFORM public.activate_tuition_fee_schedule(sch);
+ pl:=public.create_tuition_installment_plan('Flexible two-part','2026-2027',NULL,'[{"percentage":60,"due_date":"2026-09-01","label":"First installment"},{"percentage":40,"due_date":"2027-01-01","label":"Second installment"}]'::jsonb);
+ PERFORM public.activate_tuition_installment_plan(pl);
+ acc:=public.assess_student_tuition(sid,sch,pl);
+ SELECT id INTO inst FROM public.tuition_installments WHERE account_id=acc AND sequence_no=1;
+ PERFORM public.add_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Approved early payment discount','POLICY-TEST','APPROVAL-TEST');
+ IF NOT EXISTS(SELECT 1 FROM public.tuition_installments WHERE account_id=acc AND installment_type='discount' AND original_amount=-60000) THEN RAISE EXCEPTION 'Discount adjustment missing'; END IF;
+ pay:=public.record_tuition_payment(inst,540000,DATE '2026-09-20','cash','CASH-001');
+ receipt:=public.get_tuition_receipt(pay);
+ IF receipt->>'receipt_number' IS NULL OR receipt->>'student_number'<>'TUITION-TEST-1' OR receipt->>'amount'<>'540000.00' THEN RAISE EXCEPTION 'Receipt incomplete: %',receipt; END IF;
+ rejected:=false;BEGIN PERFORM public.record_tuition_payment(inst,1,DATE '2026-09-20','cash',NULL);EXCEPTION WHEN check_violation OR raise_exception THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Overpayment accepted';END IF;
+ rep:=public.get_tuition_financial_report_page(17,DATE '2026-09-01',DATE '2027-06-30','2026-2027',100,0);
+ IF (rep->>'count')::int<1 THEN RAISE EXCEPTION 'Collection report empty';END IF;
+ rejected:=false;BEGIN INSERT INTO public.tuition_payments(receipt_number,installment_id,amount,currency,payment_date,payment_method,received_by) VALUES('FORGED-RECEIPT',inst,1,'IQD',CURRENT_DATE,'cash',auth.uid());EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Direct payment insert allowed';END IF;
+END;$workflow$;
+RESET ROLE; ROLLBACK;

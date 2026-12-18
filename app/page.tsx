@@ -12,6 +12,8 @@ import ExchangeRatesPanel from "@/components/exchange-rates-panel";
 import BudgetManagementPanel from "@/components/budget-management-panel";
 import FixedAssetsPanel from "@/components/fixed-assets-panel";
 import StudentFinancePanel from "@/components/student-finance-panel";
+import TuitionInstallmentsPanel from "@/components/tuition-installments-panel";
+import TuitionReportsPanel from "@/components/tuition-reports-panel";
 import { canAccessModule } from "@/src/lib/module-permissions";
 import {
   formatMonetaryAmount,
@@ -1166,6 +1168,10 @@ export default function Home() {
                 canManageEnrollments={permissions?.includes("student_finance.manage_enrollments") ?? false}
                 canViewAudit={(permissions?.includes("student_finance.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
               />
+            ) : displayedActive === "Tuition & Installments" ? (
+              <TuitionInstallmentsPanel language={language} canView={permissions?.includes("tuition.view") ?? false} canManageSchedules={permissions?.includes("tuition.manage_schedules") ?? false} canAssess={permissions?.includes("tuition.create_accounts") ?? false} canAdjust={permissions?.includes("tuition.adjust") ?? false} canPay={permissions?.includes("tuition.record_payments") ?? false} />
+            ) : displayedActive === "Financial Reports" ? (
+              <TuitionReportsPanel language={language} canView={(permissions?.includes("reports.view") ?? false) && (permissions?.includes("reports.view_student_finance") ?? false) && (permissions?.includes("student_finance.view") ?? false) && (permissions?.includes("tuition.view") ?? false)} />
             ) : displayedActive === "Procurement" ? (
               <ProcurementPanel
                 canCreate={permissions?.includes("procurement.create") ?? false}
