@@ -182,6 +182,7 @@ try {
     "planned_budget_read_security.sql",
     "budget_management_security.sql",
     "fixed_assets_security.sql",
+    "student_finance_security.sql",
     "procurement_creation_audit.sql",
     "purchase_order_draft_status_hardening.sql",
     "r1_accounting_privileges.sql",

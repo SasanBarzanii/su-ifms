@@ -11,6 +11,7 @@ import ExpensesPanel from "@/components/expenses-panel";
 import ExchangeRatesPanel from "@/components/exchange-rates-panel";
 import BudgetManagementPanel from "@/components/budget-management-panel";
 import FixedAssetsPanel from "@/components/fixed-assets-panel";
+import StudentFinancePanel from "@/components/student-finance-panel";
 import { canAccessModule } from "@/src/lib/module-permissions";
 import {
   formatMonetaryAmount,
@@ -1154,6 +1155,16 @@ export default function Home() {
                 canViewAuditHistory={
                   permissions?.includes("audit.view") ?? false
                 }
+              />
+            ) : displayedActive === "Student Finance" ? (
+              <StudentFinancePanel
+                language={language}
+                canView={permissions?.includes("student_finance.view") ?? false}
+                canCreate={permissions?.includes("student_finance.create") ?? false}
+                canEdit={permissions?.includes("student_finance.edit") ?? false}
+                canArchive={permissions?.includes("student_finance.archive") ?? false}
+                canManageEnrollments={permissions?.includes("student_finance.manage_enrollments") ?? false}
+                canViewAudit={(permissions?.includes("student_finance.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
               />
             ) : displayedActive === "Procurement" ? (
               <ProcurementPanel
