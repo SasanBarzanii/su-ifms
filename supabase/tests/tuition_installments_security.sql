@@ -39,6 +39,11 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(register->'rows') x WHERE x->>'installment_id'=inst::text AND x->>'outstanding_amount'='0.00' AND x->>'installment_status'='paid') THEN RAISE EXCEPTION 'Discount was not reflected in installment balance';END IF;
  sch2:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Bachelor','morning',1100000,'IQD',DATE '2026-10-01','Second version test');
  PERFORM public.activate_tuition_fee_schedule(sch2);
+ sid2:=public.create_student_record('TUITION-TEST-2','Tuition Rounding Student',NULL,NULL,NULL,NULL,DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',DATE '2026-09-15',true);
+ pl2:=public.create_tuition_installment_plan('Three-part exact allocation','2026-2027',NULL,'[{"percentage":33.3333,"due_date":"2026-09-01","label":"Third 1"},{"percentage":33.3333,"due_date":"2027-01-01","label":"Third 2"},{"percentage":33.3334,"due_date":"2027-05-01","label":"Third 3"}]'::jsonb);
+ PERFORM public.activate_tuition_installment_plan(pl2);
+ acc2:=public.assess_student_tuition(sid2,sch2,pl2);
+ IF (SELECT sum(original_amount) FROM public.tuition_installments WHERE account_id=acc2)<>(SELECT annual_fee FROM public.student_tuition_accounts WHERE id=acc2) THEN RAISE EXCEPTION 'Installment rounding does not reconcile to annual tuition';END IF;
  rejected:=false;BEGIN PERFORM public.assess_student_tuition(sid,sch2,pl);EXCEPTION WHEN unique_violation THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Student received a second active tuition assessment';END IF;
  rep:=public.get_tuition_financial_report_page(17,DATE '2026-09-01',DATE '2027-06-30','2026-2027',100,0);
