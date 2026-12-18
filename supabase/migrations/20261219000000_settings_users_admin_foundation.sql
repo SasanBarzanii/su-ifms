@@ -290,7 +290,7 @@ BEGIN
 
   SELECT count(*) INTO v_sensitive_count
   FROM public.permissions
-  WHERE id = ANY(v_new_ids)
+  WHERE (id = ANY(v_new_ids) OR id = ANY(v_old_ids))
     AND (
       (module = 'roles' AND action = 'manage')
       OR (module = 'users' AND action = 'manage')
@@ -298,6 +298,28 @@ BEGIN
     );
   IF v_sensitive_count > 0 THEN
     PERFORM private.admin_require_permission('settings', 'manage');
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.permissions
+    WHERE id = ANY(v_old_ids) AND module = 'roles' AND action = 'manage'
+  )
+  AND EXISTS (SELECT 1 FROM public.user_roles WHERE role_id = p_role_id)
+  AND NOT EXISTS (
+    SELECT 1
+    FROM public.user_roles ur
+    JOIN public.role_permissions rp ON rp.role_id = ur.role_id
+    JOIN public.permissions p ON p.id = rp.permission_id
+    WHERE ur.role_id <> p_role_id
+      AND p.module = 'roles' AND p.action = 'manage'
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM unnest(v_new_ids) AS requested(id)
+    JOIN public.permissions p ON p.id = requested.id
+    WHERE p.module = 'roles' AND p.action = 'manage'
+  ) THEN
+    RAISE EXCEPTION 'Cannot remove the final administrator capability from an assigned role.';
   END IF;
 
   DELETE FROM public.role_permissions WHERE role_id = p_role_id;
