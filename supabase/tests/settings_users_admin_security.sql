@@ -45,6 +45,8 @@ SELECT set_config('request.jwt.claim.sub','bbbbbbbb-7000-4000-8000-000000000001'
 DO $settings_admin$
 DECLARE
   v_custom_role uuid;
+  v_admin_role uuid;
+  v_manager_role uuid;
   v_target_role uuid;
   v_system_role uuid;
   v_accounting_permission uuid;
@@ -56,6 +58,8 @@ DECLARE
 BEGIN
   SELECT id INTO v_accounting_permission FROM public.permissions WHERE module='accounting' AND action='view';
   SELECT id INTO v_admin_permission FROM public.permissions WHERE module='roles' AND action='manage';
+  SELECT id INTO v_admin_role FROM public.roles WHERE name='settings-admin-test';
+  SELECT id INTO v_manager_role FROM public.roles WHERE name='settings-manager-test';
   SELECT id INTO v_target_role FROM public.roles WHERE name='settings-target-test';
   SELECT id INTO v_system_role FROM public.roles WHERE name='settings-system-test';
 
@@ -142,6 +146,18 @@ BEGIN
     v_rejected := true;
   END;
   IF NOT v_rejected THEN RAISE EXCEPTION 'Unauthorized user listing was accepted.'; END IF;
+
+  -- Even a system administrator cannot accidentally remove the final assigned
+  -- role that grants roles.manage and lock the project out of administration.
+  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-7000-4000-8000-000000000001',true);
+  PERFORM public.admin_set_role_permissions(v_manager_role, ARRAY[v_accounting_permission]);
+  v_rejected := false;
+  BEGIN
+    PERFORM public.admin_set_role_permissions(v_admin_role, ARRAY[v_accounting_permission]);
+  EXCEPTION WHEN raise_exception THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN RAISE EXCEPTION 'Removal of the final administrator capability was accepted.'; END IF;
 END;
 $settings_admin$;
 
