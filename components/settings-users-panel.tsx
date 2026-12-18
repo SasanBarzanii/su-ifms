@@ -114,12 +114,12 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
     }
   }, [canViewRoles, canViewUsers, supabase, t.error]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const handle = window.setTimeout(() => { void load(); }, 0);
+    return () => window.clearTimeout(handle);
+  }, [load]);
 
   const currentRole = roles.find((role) => role.id === selectedRole);
-  useEffect(() => {
-    setSelectedPermissionIds(currentRole?.permissions.map((permission) => permission.id) ?? []);
-  }, [currentRole?.id, currentRole?.permissions]);
 
   const run = async (operation: () => Promise<{ error: { message: string } | null }>, successMessage = t.success) => {
     setBusy(true); setError(""); setMessage("");
