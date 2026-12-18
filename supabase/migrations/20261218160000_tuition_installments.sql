@@ -56,7 +56,6 @@ CREATE TABLE public.tuition_payments(
  received_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX tuition_payments_date_idx ON public.tuition_payments(payment_date DESC,id);
 CREATE UNIQUE INDEX tuition_fee_schedule_one_active_idx ON public.tuition_fee_schedules(academic_year,lower(faculty_name),lower(department_name),study_level,study_mode) WHERE status='active';
-CREATE UNIQUE INDEX student_tuition_one_active_assessment_idx ON public.student_tuition_accounts(enrollment_id) WHERE status='active';
 CREATE INDEX tuition_plan_lines_plan_idx ON public.tuition_installment_plan_lines(plan_id,sequence_no);
 CREATE INDEX tuition_adjustments_installment_idx ON public.tuition_adjustments(installment_id,adjustment_type);
 CREATE INDEX tuition_payments_installment_idx ON public.tuition_payments(installment_id,payment_date DESC);
