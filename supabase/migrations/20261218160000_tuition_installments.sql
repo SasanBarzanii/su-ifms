@@ -112,7 +112,7 @@ BEGIN
  UPDATE public.tuition_installment_plans SET status='active' WHERE id=p_id AND status='draft' AND (SELECT sum(percentage)=100 FROM public.tuition_installment_plan_lines WHERE plan_id=p_id);
  IF NOT FOUND THEN RAISE EXCEPTION 'Invalid draft plan' USING ERRCODE='P0002';END IF;
  INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description,new_values) VALUES(auth.uid(),'TUITION_INSTALLMENT_PLAN_ACTIVATED','tuition','tuition_installment_plans',p_id,'Tuition installment plan activated',jsonb_build_object('name',(SELECT name FROM public.tuition_installment_plans WHERE id=p_id),'academic_year',(SELECT academic_year FROM public.tuition_installment_plans WHERE id=p_id)));
-END;$;
+END;$$;
 CREATE FUNCTION public.assess_student_tuition(p_student uuid,p_schedule uuid,p_plan uuid) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE e public.student_enrollments%ROWTYPE;s public.tuition_fee_schedules%ROWTYPE;pl public.tuition_installment_plans%ROWTYPE;v_id uuid;
 BEGIN
