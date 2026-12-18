@@ -11,10 +11,10 @@ The Tuition & Installments tab is now a configurable tuition assessment and coll
 - **Versioned tuition fee schedules:** academic year, faculty, department, study level, study mode, annual fee, currency, effective date and source/policy reference. Fee schedules are activated explicitly; an active schedule is not silently overwritten.
 - **Flexible installment plans:** configurable installment count, percentages and due dates rather than a hard-coded two-, three-, four- or five-payment policy. Plan lines are validated before activation.
 - **Student tuition accounts:** assessment against an existing student enrollment and the selected approved fee schedule/installment plan.
-- **Installment register:** student/account search and academic-year filtering; installment amount, paid amount, outstanding amount, due date and status are presented using exact decimal strings.
+- **Installment register:** student-number/name search and filters for academic year, study mode, installment status and due-date range; installment amount, paid amount, outstanding amount, due date and status are presented using exact decimal strings.
 - **Controlled adjustments:** discounts, waivers and increases may be recorded as percentage or fixed amounts with effective dates, a reason, policy reference and approval reference. Adjustments are attributable and audited; previously received payments and issued receipts are not rewritten.
 - **Payment registration:** payment method, date and reference are recorded against an installment. The database validates payment limits and serializes updates to prevent concurrent overpayment. Payment records are immutable receipt events; they do not assert that a bank transfer has settled.
-- **Receipt retrieval and printing:** every successful payment creates a unique receipt number. The printable receipt includes the official Soran University logo, university heading and motto, student number/name, academic year, faculty/department, installment, payment date/method/reference and amount received, with cashier, signature and university-seal placeholders. Reprinting retrieves the same saved receipt rather than issuing a new one.
+- **Receipt retrieval and printing:** every successful payment creates a unique receipt number. The printable receipt includes the official Soran University logo (displayed at 2.41 cm wide × 2.97 cm high), university heading and motto, student number/name, academic year, faculty/department, installment, payment date/method/reference and amount received, with cashier, signature and university-seal placeholders. Reprinting retrieves the same saved receipt rather than issuing a new one.
 - **Language direction:** the panel includes English, Kurdish and Arabic labels and sets RTL layout for Kurdish and Arabic.
 
 ## Financial Reports integration
@@ -64,6 +64,8 @@ The public sources describe possible reductions (including parallel/evening and 
 - No automatic refunds while the published refund policy remains incomplete.
 - No automatic exchange-rate conversion or cross-currency totals.
 - No tuition rates or installment plan are seeded. An authorized user must enter and activate the applicable approved academic-year policy.
+- Discounts, waivers and increases are recorded per student installment; a bulk cohort-wide adjustment rule editor is not included.
+- Adjustments require a permissioned user, reason and approval reference, but a separate in-system maker-checker approval workflow is not included.
 - This module does not implement Scholarships, which remains a separate tab.
 
 ## Verification
