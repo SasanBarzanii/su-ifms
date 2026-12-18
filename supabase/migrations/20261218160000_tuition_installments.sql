@@ -55,6 +55,11 @@ CREATE TABLE public.tuition_payments(
  payment_method text NOT NULL CHECK(payment_method IN('cash','bank_transfer','pos','other')),reference_number varchar(120),
  received_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX tuition_payments_date_idx ON public.tuition_payments(payment_date DESC,id);
+CREATE UNIQUE INDEX tuition_fee_schedule_one_active_idx ON public.tuition_fee_schedules(academic_year,lower(faculty_name),lower(department_name),study_level,study_mode) WHERE status='active';
+CREATE UNIQUE INDEX student_tuition_one_active_assessment_idx ON public.student_tuition_accounts(enrollment_id) WHERE status='active';
+CREATE INDEX tuition_plan_lines_plan_idx ON public.tuition_installment_plan_lines(plan_id,sequence_no);
+CREATE INDEX tuition_adjustments_installment_idx ON public.tuition_adjustments(installment_id,adjustment_type);
+CREATE INDEX tuition_payments_installment_idx ON public.tuition_payments(installment_id,payment_date DESC);
 CREATE SEQUENCE public.tuition_receipt_number_seq START 1;
 REVOKE ALL ON SEQUENCE public.tuition_receipt_number_seq FROM PUBLIC,anon,authenticated,service_role;
 
@@ -88,6 +93,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'Draft schedule not found' USING ERRCODE='P0002';END IF;
  UPDATE public.tuition_fee_schedules SET status='superseded' WHERE academic_year=v.academic_year AND lower(faculty_name)=lower(v.faculty_name) AND lower(department_name)=lower(v.department_name) AND study_level=v.study_level AND study_mode=v.study_mode AND status='active';
  UPDATE public.tuition_fee_schedules SET status='active' WHERE id=p_id;
+ INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description,new_values) VALUES(auth.uid(),'TUITION_FEE_SCHEDULE_ACTIVATED','tuition','tuition_fee_schedules',p_id,'Tuition fee schedule activated',jsonb_build_object('version',v.version,'academic_year',v.academic_year,'study_mode',v.study_mode));
 END;$tuition$;
 CREATE FUNCTION public.create_tuition_installment_plan(p_name text,p_year text,p_source text,p_lines jsonb)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
@@ -106,7 +112,8 @@ BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('tuition','manage_schedules') THEN RAISE EXCEPTION 'Permission denied' USING ERRCODE='42501';END IF;
  UPDATE public.tuition_installment_plans SET status='active' WHERE id=p_id AND status='draft' AND (SELECT sum(percentage)=100 FROM public.tuition_installment_plan_lines WHERE plan_id=p_id);
  IF NOT FOUND THEN RAISE EXCEPTION 'Invalid draft plan' USING ERRCODE='P0002';END IF;
-END;$$;
+ INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description,new_values) VALUES(auth.uid(),'TUITION_INSTALLMENT_PLAN_ACTIVATED','tuition','tuition_installment_plans',p_id,'Tuition installment plan activated',jsonb_build_object('name',(SELECT name FROM public.tuition_installment_plans WHERE id=p_id),'academic_year',(SELECT academic_year FROM public.tuition_installment_plans WHERE id=p_id)));
+END;$;
 CREATE FUNCTION public.assess_student_tuition(p_student uuid,p_schedule uuid,p_plan uuid) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE e public.student_enrollments%ROWTYPE;s public.tuition_fee_schedules%ROWTYPE;pl public.tuition_installment_plans%ROWTYPE;v_id uuid;
 BEGIN
