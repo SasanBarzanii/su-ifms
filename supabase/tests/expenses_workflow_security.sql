@@ -1,0 +1,59 @@
+-- Expense workflow authorization, maker-checker, payment bounds and audit regression.
+\set ON_ERROR_STOP on
+BEGIN;
+INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) VALUES
+('bbbbbbbb-2000-4000-8000-000000000001','authenticated','authenticated','expense-maker@example.invalid','','{}','{}',now(),now()),
+('bbbbbbbb-2000-4000-8000-000000000002','authenticated','authenticated','expense-approver@example.invalid','','{}','{}',now(),now());
+INSERT INTO public.permissions(module,action,description) VALUES
+('expenses','view','test'),('expenses','create','test'),('expenses','submit','test'),('expenses','approve','test'),('expenses','reject','test'),('expenses','cancel','test'),('expenses','pay','test')
+ON CONFLICT(module,action) DO NOTHING;
+INSERT INTO public.roles(name,description) VALUES('expense-maker-test','test'),('expense-approver-test','test');
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE r.name IN('expense-maker-test','expense-approver-test') AND p.module='expenses'
+AND (r.name='expense-maker-test' OR p.action IN('view','approve','reject','pay'));
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT 'bbbbbbbb-2000-4000-8000-000000000001',id FROM public.roles WHERE name='expense-maker-test';
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT 'bbbbbbbb-2000-4000-8000-000000000002',id FROM public.roles WHERE name='expense-approver-test';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','bbbbbbbb-2000-4000-8000-000000000001',true);
+DO $test$
+DECLARE v_id uuid; v_payment uuid; v_rejected boolean; v_count integer;
+BEGIN
+ IF NOT public.has_permission('expenses','create') OR NOT public.has_permission('expenses','submit') THEN RAISE EXCEPTION 'maker permissions missing'; END IF;
+ v_id:=public.create_expense_record('EXPENSE-TEST-001','direct','Utilities','Synthetic expense record',DATE '2026-12-01',NULL, '100.00'::numeric,'IQD',NULL,NULL,NULL,'VOUCHER-TEST');
+ PERFORM public.transition_expense_record(v_id,'submit',NULL);
+ v_rejected:=false;
+ BEGIN PERFORM public.transition_expense_record(v_id,'approve',NULL);
+ EXCEPTION WHEN insufficient_privilege THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'maker was able to approve own expense'; END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-2000-4000-8000-000000000002',true);
+ PERFORM public.transition_expense_record(v_id,'approve',NULL);
+ v_payment:=public.record_expense_payment(v_id,'40.00'::numeric,'IQD',DATE '2026-12-10','bank_transfer','PAYMENT-TEST-001',NULL);
+ SELECT count(*) INTO v_count FROM public.expense_payments WHERE expense_record_id=v_id;
+ IF v_count<>1 THEN RAISE EXCEPTION 'expected one recorded payment'; END IF;
+ v_rejected:=false;
+ BEGIN PERFORM public.record_expense_payment(v_id,'60.01'::numeric,'IQD',DATE '2026-12-11','cash','PAYMENT-OVER-001',NULL);
+ EXCEPTION WHEN invalid_parameter_value THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'overpayment was not rejected'; END IF;
+ v_rejected:=false;
+ BEGIN INSERT INTO public.expense_records(reference_number,expense_type,category,description,expense_date,amount,currency_code) VALUES('FORGED','direct','Test','Forged direct insert',CURRENT_DATE,1,'IQD');
+ EXCEPTION WHEN insufficient_privilege THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'authenticated client inserted expense row directly'; END IF;
+ v_rejected:=false;
+ BEGIN UPDATE public.expense_records SET status='paid' WHERE id=v_id;
+ EXCEPTION WHEN insufficient_privilege THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'authenticated client changed expense status directly'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.expense_records WHERE id=v_id AND status='approved') THEN RAISE EXCEPTION 'approved status not persisted'; END IF;
+END;
+$test$;
+RESET ROLE;
+DO $audit$
+BEGIN
+ IF (SELECT count(*) FROM public.audit_logs WHERE module='expenses' AND table_name='expense_records' AND action IN('CREATED','STATUS_CHANGED'))<3 THEN RAISE EXCEPTION 'expense lifecycle audit events missing'; END IF;
+ IF (SELECT count(*) FROM public.audit_logs WHERE module='expenses' AND table_name='expense_payments' AND action='PAYMENT_RECORDED')<>1 THEN RAISE EXCEPTION 'expense payment audit event missing'; END IF;
+ IF EXISTS(SELECT 1 FROM public.expense_records WHERE reference_number='EXPENSE-TEST-001' AND description='Synthetic expense record' AND EXISTS(SELECT 1 FROM public.audit_logs a WHERE a.record_id=expense_records.id AND a.new_values ? 'description')) THEN RAISE EXCEPTION 'free-form description leaked into audit metadata'; END IF;
+END;
+$audit$;
+ROLLBACK;

@@ -16,6 +16,8 @@ type ProcurementRegisterProps = {
   loading: boolean;
   error: string;
   canCreate: boolean;
+  submitting: "supplier" | "purchase-order" | null;
+  success: string;
   onCreateSupplier: (event: FormEvent<HTMLFormElement>) => void;
   onCreatePurchaseOrder: (event: FormEvent<HTMLFormElement>) => void;
 };
@@ -26,6 +28,8 @@ export function ProcurementRegister({
   loading,
   error,
   canCreate,
+  submitting,
+  success,
   onCreateSupplier,
   onCreatePurchaseOrder,
 }: ProcurementRegisterProps) {
@@ -50,6 +54,7 @@ export function ProcurementRegister({
   return (
     <div className="space-y-6">
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
+      {success && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{success}</p>}
       {canCreate && (
         <div className="grid gap-5 xl:grid-cols-2">
           <form onSubmit={onCreateSupplier} className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -59,9 +64,9 @@ export function ProcurementRegister({
             <label className="block text-sm">Contact person<input name="contact_person" maxLength={150} className="mt-1 w-full rounded-md border p-2" /></label>
             <label className="block text-sm">Email<input name="email" type="email" maxLength={255} className="mt-1 w-full rounded-md border p-2" /></label>
             <label className="block text-sm">Phone<input name="phone" maxLength={50} className="mt-1 w-full rounded-md border p-2" /></label>
-            <label className="block text-sm">Address<textarea name="address" className="mt-1 w-full rounded-md border p-2" /></label>
+            <label className="block text-sm">Address<textarea name="address" maxLength={2000} className="mt-1 w-full rounded-md border p-2" /></label>
             <label className="block text-sm">Tax ID<input name="tax_id" maxLength={100} className="mt-1 w-full rounded-md border p-2" /></label>
-            <button className="rounded-md bg-[#10294b] px-4 py-2 text-sm font-semibold text-white">Create supplier</button>
+            <button type="submit" disabled={loading || submitting !== null} className="rounded-md bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{submitting === "supplier" ? "Creating supplier..." : "Create supplier"}</button>
           </form>
           <form onSubmit={onCreatePurchaseOrder} className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
             <h3 className="font-bold text-[#10294b]">Create draft purchase order</h3>
@@ -69,9 +74,9 @@ export function ProcurementRegister({
             <label className="block text-sm">Supplier<select name="supplier_id" required defaultValue="" className="mt-1 w-full rounded-md border p-2"><option value="" disabled>Select a supplier</option>{suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.supplier_code} · {supplier.supplier_name}</option>)}</select></label>
             <label className="block text-sm">Transaction currency<select name="currency_code" defaultValue="IQD" className="mt-1 w-full rounded-md border p-2"><option value="IQD">IQD · Iraqi Dinar</option><option value="USD">USD · US Dollar</option></select></label>
             <label className="block text-sm">Order date<input name="order_date" type="date" required className="mt-1 w-full rounded-md border p-2" /></label>
-            <label className="block text-sm">Description<textarea name="description" className="mt-1 w-full rounded-md border p-2" /></label>
+            <label className="block text-sm">Description<textarea name="description" maxLength={2000} className="mt-1 w-full rounded-md border p-2" /></label>
             <p className="text-xs text-slate-500">New purchase orders are created as draft.</p>
-            <button disabled={suppliers.length === 0} className="rounded-md bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Create purchase order</button>
+            <button type="submit" disabled={loading || submitting !== null || suppliers.length === 0} className="rounded-md bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{submitting === "purchase-order" ? "Creating purchase order..." : "Create purchase order"}</button>
           </form>
         </div>
       )}
@@ -123,6 +128,8 @@ export default function ProcurementPanel({ canCreate }: { canCreate: boolean }) 
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [submitting, setSubmitting] = useState<"supplier" | "purchase-order" | null>(null);
 
   async function loadRegister() {
     setLoading(true);
@@ -149,9 +156,12 @@ export default function ProcurementPanel({ canCreate }: { canCreate: boolean }) 
     return () => window.clearTimeout(timeoutId);
   }, []);
 
-  async function submit(event: FormEvent<HTMLFormElement>, endpoint: string) {
+  async function submit(event: FormEvent<HTMLFormElement>, endpoint: string, kind: "supplier" | "purchase-order") {
     event.preventDefault();
+    if (submitting !== null) return;
     setError("");
+    setSuccess("");
+    setSubmitting(kind);
     const form = event.currentTarget;
     const payload = Object.fromEntries(new FormData(form).entries());
     try {
@@ -163,11 +173,14 @@ export default function ProcurementPanel({ canCreate }: { canCreate: boolean }) 
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to create record.");
       form.reset();
+      setSuccess(kind === "supplier" ? "Supplier created successfully." : "Draft purchase order created successfully.");
       await loadRegister();
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Unable to create record.");
+    } finally {
+      setSubmitting(null);
     }
   }
 
-  return <ProcurementRegister suppliers={suppliers} purchaseOrders={purchaseOrders} loading={loading} error={error} canCreate={canCreate} onCreateSupplier={(event) => void submit(event, "/api/procurement/suppliers")} onCreatePurchaseOrder={(event) => void submit(event, "/api/procurement/purchase-orders")} />;
+  return <ProcurementRegister suppliers={suppliers} purchaseOrders={purchaseOrders} loading={loading} error={error} success={success} submitting={submitting} canCreate={canCreate} onCreateSupplier={(event) => void submit(event, "/api/procurement/suppliers", "supplier")} onCreatePurchaseOrder={(event) => void submit(event, "/api/procurement/purchase-orders", "purchase-order")} />;
 }

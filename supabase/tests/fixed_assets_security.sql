@@ -1,0 +1,89 @@
+\set ON_ERROR_STOP on
+BEGIN;
+
+INSERT INTO auth.users (id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
+VALUES
+ ('bbbbbbbb-4000-4000-8000-000000000001','authenticated','authenticated','asset-operator@example.invalid','','{}','{}',now(),now()),
+ ('bbbbbbbb-4000-4000-8000-000000000002','authenticated','authenticated','asset-no-access@example.invalid','','{}','{}',now(),now());
+
+INSERT INTO public.permissions(module,action,description)
+VALUES
+ ('assets','view','Synthetic fixed asset test'),
+ ('assets','create','Synthetic fixed asset test'),
+ ('assets','edit','Synthetic fixed asset test'),
+ ('assets','dispose','Synthetic fixed asset test')
+ON CONFLICT(module,action) DO NOTHING;
+INSERT INTO public.roles(name,description) VALUES('fixed-assets-test-role','Synthetic local fixed asset test');
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE r.name='fixed-assets-test-role' AND p.module='assets' AND p.action IN('view','create','edit','dispose');
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT 'bbbbbbbb-4000-4000-8000-000000000001',id FROM public.roles WHERE name='fixed-assets-test-role';
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','bbbbbbbb-4000-4000-8000-000000000001',true);
+
+DO $assert_fixed_asset_workflow$
+DECLARE
+ v_id uuid; v_monthly text; v_accumulated text; v_book text; v_status text; v_count integer;
+BEGIN
+ IF NOT public.has_permission('assets','create') OR NOT public.has_permission('assets','view') THEN
+  RAISE EXCEPTION 'Fixed asset test permissions are missing';
+ END IF;
+ INSERT INTO public.fixed_assets(asset_tag,asset_name,category,acquisition_date,depreciation_start_date,
+  acquisition_cost,residual_value,useful_life_months,currency_code,location,custodian_name)
+ VALUES('LOCAL-ASSET-001','Synthetic computer','IT equipment','2026-01-01','2026-02-01',
+  1000.00,100.00,10,'IQD','Test location','Test custodian')
+ RETURNING id INTO v_id;
+
+ SELECT monthly_depreciation,accumulated_depreciation,net_book_value,status
+ INTO v_monthly,v_accumulated,v_book,v_status
+ FROM public.list_fixed_asset_register('2026-03-31')
+ WHERE asset_tag='LOCAL-ASSET-001';
+ IF v_monthly<>'90.00' OR v_accumulated<>'180.00' OR v_book<>'820.00' OR v_status<>'active' THEN
+  RAISE EXCEPTION 'Unexpected depreciation estimate: %, %, %, %',v_monthly,v_accumulated,v_book,v_status;
+ END IF;
+
+ UPDATE public.fixed_assets SET location='Updated test location' WHERE id=v_id;
+ IF NOT public.has_permission('assets','edit') THEN RAISE EXCEPTION 'Asset edit permission missing'; END IF;
+
+ PERFORM public.dispose_fixed_asset(v_id,'2026-03-15',50.00,'Synthetic disposal test');
+ SELECT status INTO v_status FROM public.fixed_assets WHERE id=v_id;
+ IF v_status<>'disposed' THEN RAISE EXCEPTION 'Asset disposal did not change status'; END IF;
+ IF has_column_privilege('authenticated','public.fixed_assets','status','UPDATE') THEN
+  RAISE EXCEPTION 'Authenticated client can directly change asset status';
+ END IF;
+ IF has_table_privilege('authenticated','public.fixed_assets','DELETE') THEN
+  RAISE EXCEPTION 'Authenticated client can directly delete fixed assets';
+ END IF;
+END;
+$assert_fixed_asset_workflow$;
+RESET ROLE;
+
+DO $assert_fixed_asset_audit$
+DECLARE v_count integer;
+BEGIN
+ SELECT count(*) INTO v_count FROM public.audit_logs
+ WHERE module='assets' AND table_name='fixed_assets'
+  AND record_id IN (SELECT id FROM public.fixed_assets WHERE asset_tag='LOCAL-ASSET-001')
+  AND action IN('CREATE','UPDATE','DISPOSE');
+ IF v_count<>3 THEN RAISE EXCEPTION 'Expected create, update and disposal audit events; found %',v_count; END IF;
+END;
+$assert_fixed_asset_audit$;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','bbbbbbbb-4000-4000-8000-000000000002',true);
+DO $assert_fixed_asset_access_denied$
+DECLARE v_rejected boolean:=false; v_count integer;
+BEGIN
+ SELECT count(*) INTO v_count FROM public.fixed_assets;
+ IF v_count<>0 THEN RAISE EXCEPTION 'User without assets.view saw fixed asset records'; END IF;
+ BEGIN PERFORM * FROM public.list_fixed_asset_register('2026-03-31');
+ EXCEPTION WHEN insufficient_privilege THEN v_rejected:=true;
+ END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'Fixed asset register function did not reject user without assets.view'; END IF;
+END;
+$assert_fixed_asset_access_denied$;
+RESET ROLE;
+
+ROLLBACK;

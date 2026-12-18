@@ -57,10 +57,13 @@ export function validateSupplierInsert(body: unknown): Validation<SupplierInsert
   const contactPerson = optionalText(body, "contact_person", 150);
   const email = optionalText(body, "email", 255);
   const phone = optionalText(body, "phone", 50);
-  const address = optionalText(body, "address");
+  const address = optionalText(body, "address", 2000);
   const taxId = optionalText(body, "tax_id", 100);
   for (const result of [contactPerson, email, phone, address, taxId]) {
     if (result.error) return { error: result.error };
+  }
+  if (email.data && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.data)) {
+    return { error: "A valid supplier email address is required." };
   }
   return {
     data: {
@@ -100,7 +103,7 @@ export function validatePurchaseOrderInsert(body: unknown): Validation<PurchaseO
   if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== body.order_date) {
     return { error: "A valid order date is required." };
   }
-  const description = optionalText(body, "description");
+  const description = optionalText(body, "description", 2000);
   if (description.error) return { error: description.error };
   return {
     data: {

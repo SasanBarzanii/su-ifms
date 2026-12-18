@@ -98,7 +98,7 @@ function cleanupOwnedResources() {
 }
 
 function cli(...args) {
-  return run(supabaseCommand, supabasePrefix.concat(args, ["--workdir", tempRoot]), { label: "Supabase " + args[0] });
+  return run(supabaseCommand, supabasePrefix.concat(args, ["--workdir", tempRoot]), { label: "Supabase " + args[0], safeFailureDetails: true });
 }
 
 function psql(container, sql) {
@@ -180,10 +180,18 @@ try {
     "audit_logs_privilege_hardening.sql",
     "organizational_identity_foundation.sql",
     "planned_budget_read_security.sql",
+    "budget_management_security.sql",
+    "fixed_assets_security.sql",
+    "student_finance_security.sql",
+    "tuition_installments_security.sql",
     "procurement_creation_audit.sql",
     "purchase_order_draft_status_hardening.sql",
     "r1_accounting_privileges.sql",
     "r1_accounting_behavior.sql",
+    "chart_of_accounts_hierarchy_security.sql",
+    "financial_reports_security.sql",
+    "general_ledger_rpc_bounds_security.sql",
+    "expenses_workflow_security.sql",
   ];
   for (const name of testNames) {
     psql(dbContainer, readFileSync(path.join(tempTests, name), "utf8"));

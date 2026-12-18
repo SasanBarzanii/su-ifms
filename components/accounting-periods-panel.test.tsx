@@ -21,6 +21,7 @@ const defaultProps: RegisterProps = {
   canClose: false,
   canReopen: false,
   lockingPeriodId: null,
+  reopeningPeriodId: null,
   canViewAuditHistory: false,
   creating: false,
   closingPeriodId: null,
@@ -412,6 +413,59 @@ describe("Accounting Period register display", () => {
     expect(viewOnlyMarkup).not.toContain("Close period");
     expect(closeMarkup).toContain("Close period");
     expect(closeMarkup.match(/Close period/g)).toHaveLength(1);
+  });
+
+  it("shows reopen controls independently of audit-history permission", () => {
+    const periods = [
+      {
+        id: "closed",
+        period_name: "Closed period",
+        financial_year: 2026,
+        start_date: "2026-02-01",
+        end_date: "2026-02-28",
+        status: "closed" as const,
+      },
+      {
+        id: "locked",
+        period_name: "Locked period",
+        financial_year: 2026,
+        start_date: "2026-01-01",
+        end_date: "2026-01-31",
+        status: "locked" as const,
+      },
+    ];
+
+    const withoutAuditPermission = renderRegister({ periods, canReopen: true });
+    const withAuditPermission = renderRegister({
+      periods,
+      canReopen: true,
+      canViewAuditHistory: true,
+    });
+
+    expect(withoutAuditPermission.match(/Reopen period/g)).toHaveLength(2);
+    expect(withAuditPermission.match(/Reopen period/g)).toHaveLength(2);
+    expect(withAuditPermission.match(/View history/g)).toHaveLength(2);
+  });
+
+  it("shows reopening progress and disables competing period actions", () => {
+    const markup = renderRegister({
+      canClose: true,
+      canReopen: true,
+      reopeningPeriodId: "period-1",
+      periods: [
+        {
+          id: "period-1",
+          period_name: "Locked period",
+          financial_year: 2026,
+          start_date: "2026-01-01",
+          end_date: "2026-01-31",
+          status: "locked",
+        },
+      ],
+    });
+
+    expect(markup).toContain("Reopening...");
+    expect(markup).toContain("disabled");
   });
 
   it("shows locking controls only for closed periods to users with accounting.close_period", () => {

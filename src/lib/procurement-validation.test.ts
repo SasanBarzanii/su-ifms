@@ -26,6 +26,8 @@ describe("validateSupplierInsert", () => {
     ["overlong code", { supplier_code: "x".repeat(51), supplier_name: "Supplier" }],
     ["overlong name", { supplier_code: "S", supplier_name: "x".repeat(201) }],
     ["overlong contact", { supplier_code: "S", supplier_name: "Supplier", contact_person: "x".repeat(151) }],
+    ["invalid email", { supplier_code: "S", supplier_name: "Supplier", email: "not-an-email" }],
+    ["overlong address", { supplier_code: "S", supplier_name: "Supplier", address: "x".repeat(2001) }],
     ["unsupported inactive flag", { supplier_code: "S", supplier_name: "Supplier", is_active: false }],
     ["system field", { supplier_code: "S", supplier_name: "Supplier", created_by: SUPPLIER_ID }],
   ])("rejects %s", (_label, body) => {
@@ -60,6 +62,7 @@ describe("validatePurchaseOrderInsert", () => {
     ["invalid date", { po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-02-30" }],
     ["missing number", { supplier_id: SUPPLIER_ID, order_date: "2026-12-07" }],
     ["overlong number", { po_number: "x".repeat(51), supplier_id: SUPPLIER_ID, order_date: "2026-12-07" }],
+    ["overlong description", { po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", description: "x".repeat(2001) }],
   ])("rejects %s", (_label, body) => {
     expect(validatePurchaseOrderInsert(body).data).toBeUndefined();
   });

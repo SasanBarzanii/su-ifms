@@ -7,10 +7,18 @@ import LogoutButton from "@/components/logout-button";
 import UserProfile from "@/components/user-profile";
 import AccountingPeriodsPanel from "@/components/accounting-periods-panel";
 import ProcurementPanel from "@/components/procurement-panel";
+import ExpensesPanel from "@/components/expenses-panel";
 import ExchangeRatesPanel from "@/components/exchange-rates-panel";
-import PlannedBudgetPanel from "@/components/planned-budget-panel";
+import BudgetManagementPanel from "@/components/budget-management-panel";
+import FixedAssetsPanel from "@/components/fixed-assets-panel";
+import StudentFinancePanel from "@/components/student-finance-panel";
+import TuitionInstallmentsPanel from "@/components/tuition-installments-panel";
+import TuitionReportsPanel from "@/components/tuition-reports-panel";
 import { canAccessModule } from "@/src/lib/module-permissions";
-import { formatMonetaryAmount } from "@/src/lib/journal-entry-validation";
+import {
+  formatMonetaryAmount,
+  formatMonetaryTotal,
+} from "@/src/lib/journal-entry-validation";
 import {
   getLedgerParentContext,
   getLedgerTieOut,
@@ -61,8 +69,8 @@ type JournalLine = {
   id: string;
   line_number: number;
   description: string | null;
-  debit: number | string;
-  credit: number | string;
+  debit: string;
+  credit: string;
   chart_of_accounts: {
     account_code: string;
     account_name: string;
@@ -83,13 +91,6 @@ type JournalEntry = {
   accounting_period_id: string | null;
   journal_entry_lines: JournalLine[];
 };
-
-function formatAmount(value: number) {
-  return new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
-}
 
 function formatDate(value: string) {
   if (!value) return "—";
@@ -157,24 +158,16 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
     return () => window.clearTimeout(timeoutId);
   }, []);
 
-  const totalDebit = entries.reduce(
-    (total, entry) =>
-      total +
-      entry.journal_entry_lines.reduce(
-        (sum, line) => sum + Number(line.debit || 0),
-        0
-      ),
-    0
+  const totalDebit = formatMonetaryTotal(
+    entries.flatMap((entry) =>
+      entry.journal_entry_lines.map((line) => line.debit)
+    )
   );
 
-  const totalCredit = entries.reduce(
-    (total, entry) =>
-      total +
-      entry.journal_entry_lines.reduce(
-        (sum, line) => sum + Number(line.credit || 0),
-        0
-      ),
-    0
+  const totalCredit = formatMonetaryTotal(
+    entries.flatMap((entry) =>
+      entry.journal_entry_lines.map((line) => line.credit)
+    )
   );
 
   return (
@@ -193,7 +186,7 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <p className="text-sm text-slate-500">Total Debits</p>
           <p className="mt-3 text-2xl font-bold text-[#10294b]">
-            {loading ? "—" : formatAmount(totalDebit)}
+            {loading ? "—" : totalDebit ?? "Unable to calculate"}
           </p>
           <p className="mt-2 text-xs text-slate-400">
             Across retrieved entries
@@ -203,7 +196,7 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <p className="text-sm text-slate-500">Total Credits</p>
           <p className="mt-3 text-2xl font-bold text-[#10294b]">
-            {loading ? "—" : formatAmount(totalCredit)}
+            {loading ? "—" : totalCredit ?? "Unable to calculate"}
           </p>
           <p className="mt-2 text-xs text-slate-400">
             Across retrieved entries
@@ -287,14 +280,12 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
         ) : (
           <div className="divide-y divide-slate-100">
             {entries.map((entry) => {
-              const debit = entry.journal_entry_lines.reduce(
-                (sum, line) => sum + Number(line.debit || 0),
-                0
+              const debit = formatMonetaryTotal(
+                entry.journal_entry_lines.map((line) => line.debit)
               );
 
-              const credit = entry.journal_entry_lines.reduce(
-                (sum, line) => sum + Number(line.credit || 0),
-                0
+              const credit = formatMonetaryTotal(
+                entry.journal_entry_lines.map((line) => line.credit)
               );
 
               return (
@@ -339,7 +330,7 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
                             Debit / Credit
                           </p>
                           <p className="mt-1 text-sm font-semibold text-[#10294b]">
-                            {formatAmount(debit)} / {formatAmount(credit)}
+                            {debit ?? "Unable to calculate"} / {credit ?? "Unable to calculate"}
                           </p>
                         </div>
                         <span className="text-xs text-slate-400 group-open:rotate-180">
@@ -420,10 +411,10 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
                                   {line.description || "—"}
                                 </td>
                                 <td className="p-3 text-right tabular-nums">
-                                  {formatAmount(Number(line.debit || 0))}
+                                  {formatMonetaryAmount(line.debit) ?? "Unable to display"}
                                 </td>
                                 <td className="p-3 text-right tabular-nums">
-                                  {formatAmount(Number(line.credit || 0))}
+                                  {formatMonetaryAmount(line.credit) ?? "Unable to display"}
                                 </td>
                               </tr>
                             ))}
@@ -435,10 +426,10 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
                               Entry Total
                             </td>
                             <td className="p-3 text-right">
-                              {formatAmount(debit)}
+                              {debit ?? "Unable to calculate"}
                             </td>
                             <td className="p-3 text-right">
-                              {formatAmount(credit)}
+                              {credit ?? "Unable to calculate"}
                             </td>
                           </tr>
                         </tfoot>
@@ -1167,14 +1158,49 @@ export default function Home() {
                   permissions?.includes("audit.view") ?? false
                 }
               />
+            ) : displayedActive === "Student Finance" ? (
+              <StudentFinancePanel
+                language={language}
+                canView={permissions?.includes("student_finance.view") ?? false}
+                canCreate={permissions?.includes("student_finance.create") ?? false}
+                canEdit={permissions?.includes("student_finance.edit") ?? false}
+                canArchive={permissions?.includes("student_finance.archive") ?? false}
+                canManageEnrollments={permissions?.includes("student_finance.manage_enrollments") ?? false}
+                canViewAudit={(permissions?.includes("student_finance.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
+              />
+            ) : displayedActive === "Tuition & Installments" ? (
+              <TuitionInstallmentsPanel language={language} canView={(permissions?.includes("tuition.view") ?? false) && (permissions?.includes("student_finance.view") ?? false)} canManageSchedules={permissions?.includes("tuition.manage_schedules") ?? false} canAssess={permissions?.includes("tuition.create_accounts") ?? false} canAdjust={permissions?.includes("tuition.adjust") ?? false} canPay={permissions?.includes("tuition.record_payments") ?? false} />
+            ) : displayedActive === "Financial Reports" ? (
+              <TuitionReportsPanel language={language} canView={(permissions?.includes("reports.view") ?? false) && (permissions?.includes("reports.view_student_finance") ?? false) && (permissions?.includes("student_finance.view") ?? false) && (permissions?.includes("tuition.view") ?? false)} />
             ) : displayedActive === "Procurement" ? (
               <ProcurementPanel
                 canCreate={permissions?.includes("procurement.create") ?? false}
               />
-            ) : displayedActive === "Budgets & Assets" ? (
-              <PlannedBudgetPanel
-                canView={permissions?.includes("budget.view") ?? false}
+            ) : displayedActive === "Expenses & Suppliers" ? (
+              <ExpensesPanel
+                canCreate={permissions?.includes("expenses.create") ?? false}
+                canSubmit={permissions?.includes("expenses.submit") ?? false}
+                canApprove={permissions?.includes("expenses.approve") ?? false}
+                canReject={permissions?.includes("expenses.reject") ?? false}
+                canCancel={permissions?.includes("expenses.cancel") ?? false}
+                canPay={permissions?.includes("expenses.pay") ?? false}
+                canViewSuppliers={permissions?.includes("procurement.view") ?? false}
+                canViewAudit={(permissions?.includes("expenses.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
               />
+            ) : displayedActive === "Budgets & Assets" ? (
+              <div className="space-y-8">
+                <BudgetManagementPanel
+                  canView={permissions?.includes("budget.view") ?? false}
+                  canEdit={permissions?.includes("budget.edit") ?? false}
+                />
+                <FixedAssetsPanel
+                  canView={permissions?.includes("assets.view") ?? false}
+                  canCreate={permissions?.includes("assets.create") ?? false}
+                  canEdit={permissions?.includes("assets.edit") ?? false}
+                  canDispose={permissions?.includes("assets.dispose") ?? false}
+                  canViewAudit={(permissions?.includes("assets.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
+                />
+              </div>
             ) : (
               <>
                 <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
