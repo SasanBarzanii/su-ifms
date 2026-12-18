@@ -43,7 +43,7 @@ function enrollmentFields(v:Record<string,unknown>):EnrollmentInput|null {
  if(!isValidAcademicYear(academic_year)||!required(faculty_name,200)||!required(department_name,200)||!required(study_level,60)
   ||typeof study_mode!=="string"||!STUDENT_MODES.includes(study_mode as StudentStudyMode)
   ||!isValidIsoDate(enrollment_start_date)||(end!==null&&!isValidIsoDate(end))
-  ||(end!==null&&end<enrollment_start_date as string)||typeof is_current!=="boolean")return null;
+  ||(end!==null&&typeof end==="string"&&end<(enrollment_start_date as string))||typeof is_current!=="boolean")return null;
  return {academic_year,faculty_name:faculty_name.trim(),department_name:department_name.trim(),study_level:study_level.trim(),
   study_mode:study_mode as StudentStudyMode,enrollment_start_date,enrollment_end_date:end as string|null,is_current};
 }
