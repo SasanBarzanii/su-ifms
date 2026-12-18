@@ -61,7 +61,8 @@ BEGIN
     ('users', 'manage'),
     ('roles', 'view'),
     ('roles', 'manage'),
-    ('settings', 'manage')
+    ('settings', 'manage'),
+    ('audit', 'view')
   )
   ON CONFLICT DO NOTHING;
 
