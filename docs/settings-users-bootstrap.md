@@ -11,7 +11,7 @@ The Settings & Users migration deliberately creates permission definitions witho
 
 ## Controlled bootstrap SQL
 
-Replace the email literal with the exact, verified email address of the first administrator. Run this as one transaction in the Supabase SQL Editor. The block refuses to proceed if the email is missing, duplicated, or already assigned to a different identity.
+Replace the email literal with the exact, verified email address of the first administrator. Run this as one transaction in the Supabase SQL Editor. The block refuses to proceed if the email is missing or duplicated, and it refuses to reuse the bootstrap system role if that role is already assigned to another identity.
 
 ```sql
 BEGIN;
@@ -36,6 +36,12 @@ BEGIN
       WHERE id = v_role_id AND is_system_role = true
     ) THEN
       RAISE EXCEPTION 'A non-system role already uses the reserved bootstrap role name.';
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM public.user_roles
+      WHERE role_id = v_role_id AND user_id <> v_user_id
+    ) THEN
+      RAISE EXCEPTION 'The bootstrap system role is already assigned to another identity.';
     END IF;
   ELSE
     INSERT INTO public.roles (name, description, is_system_role)
