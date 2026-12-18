@@ -16,7 +16,7 @@ export const modulePermissions: Record<string, string[]> = {
   "Budgets & Assets": ["budget.view", "assets.view"],
   "Financial Reports": ["reports.view"],
   "Audit & Compliance": ["audit.view"],
-  "Settings & Users": ["users.view", "users.manage", "roles.view", "roles.manage", "settings.manage"],
+  "Settings & Users": ["users.view", "users.manage", "roles.view", "roles.manage"],
 };
 
 export function canAccessModule(
