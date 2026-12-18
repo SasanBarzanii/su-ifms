@@ -260,6 +260,9 @@ BEGIN
   END IF;
 
   PERFORM pg_catalog.pg_advisory_xact_lock(81422061);
+  -- Recheck after taking the shared lock so a concurrent permission revocation
+  -- cannot leave this request authorized by a stale pre-lock permission check.
+  PERFORM private.admin_require_permission('roles', 'manage');
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_role_id::text, 0));
   PERFORM 1 FROM public.roles WHERE id = p_role_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Role not found.'; END IF;
@@ -373,6 +376,8 @@ BEGIN
     RAISE EXCEPTION 'Administrators cannot assign roles to themselves.';
   END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(81422061);
+  PERFORM private.admin_require_permission('users', 'manage');
+  PERFORM private.admin_require_permission('roles', 'manage');
   IF NOT EXISTS (SELECT 1 FROM auth.users WHERE id = p_user_id) THEN
     RAISE EXCEPTION 'Target user was not found.';
   END IF;
@@ -437,6 +442,8 @@ BEGIN
   END IF;
 
   PERFORM pg_catalog.pg_advisory_xact_lock(81422061);
+  PERFORM private.admin_require_permission('users', 'manage');
+  PERFORM private.admin_require_permission('roles', 'manage');
   SELECT EXISTS (
     SELECT 1
     FROM public.role_permissions rp
