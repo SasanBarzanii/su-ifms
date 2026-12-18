@@ -25,7 +25,7 @@ export async function GET(request: Request) {
     }
     const page = Number(pageRaw);
     const pageSize = Number(pageSizeRaw);
-    if (!Number.isSafeInteger(page) || page < 1 || page > 100000 || ![25, 50].includes(pageSize)) {
+    if (!Number.isSafeInteger(page) || page < 1 || page > 10000 || ![25, 50].includes(pageSize)) {
       return NextResponse.json({ error: "Invalid audit pagination." }, { status: 400 });
     }
 
@@ -43,7 +43,7 @@ export async function GET(request: Request) {
         (recordId && recordId.length > 100) ||
         (actorId && !UUID_PATTERN.test(actorId)) ||
         (from && !validDate(from)) || (to && !validDate(to)) ||
-        (from && to && from > to)) {
+        (from && to && from > to) || to === "9999-12-31") {
       return NextResponse.json({ error: "One or more audit filters are invalid." }, { status: 400 });
     }
 
