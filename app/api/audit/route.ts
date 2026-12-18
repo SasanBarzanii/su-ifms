@@ -51,10 +51,7 @@ export async function GET(request: Request) {
     const start = (page - 1) * pageSize;
     let query = supabase
       .from("audit_logs")
-      .select("id,user_id,action,module,table_name,record_id,description,created_at", { count: "exact" })
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .range(start, start + pageSize - 1);
+      .select("id,user_id,action,module,table_name,record_id,description,created_at", { count: "exact" });
 
     if (module) query = query.eq("module", module);
     if (action) query = query.eq("action", action);
@@ -64,7 +61,10 @@ export async function GET(request: Request) {
     if (from) query = query.gte("created_at", `${from}T00:00:00.000Z`);
     if (to) query = query.lt("created_at", new Date(new Date(`${to}T00:00:00.000Z`).getTime() + 86400000).toISOString());
 
-    const { data, error, count } = await query;
+    const { data, error, count } = await query
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(start, start + pageSize - 1);
     if (error) {
       console.error("Audit register query failed.");
       return NextResponse.json({ error: "Unable to retrieve audit records." }, { status: 500 });
