@@ -174,6 +174,7 @@ type AccountingPeriodRegisterProps = {
   canClose: boolean;
   canReopen: boolean;
   lockingPeriodId: string | null;
+  reopeningPeriodId: string | null;
   canViewAuditHistory: boolean;
   creating: boolean;
   closingPeriodId: string | null;
@@ -287,6 +288,7 @@ export function AccountingPeriodRegister({
   canClose,
   canReopen,
   lockingPeriodId,
+  reopeningPeriodId,
   canViewAuditHistory,
   creating,
   closingPeriodId,
@@ -500,15 +502,6 @@ export function AccountingPeriodRegister({
                               ? "Hide history"
                               : "View history"}
                           </button>
-                        ) : canReopen && period.status !== "open" ? (
-                          <button
-                            type="button"
-                            disabled={closingPeriodId !== null || lockingPeriodId !== null}
-                            onClick={() => onReopenPeriod(period.id)}
-                            className="font-semibold text-blue-700 underline disabled:opacity-50"
-                          >
-                            Reopen period
-                          </button>
                         ) : (
                           <span className="text-xs text-slate-500">
                             Audit history permission required
@@ -544,7 +537,18 @@ export function AccountingPeriodRegister({
                               ? "Locking..."
                               : "Lock period"}
                           </button>
-                        ) : (
+                        ) : null}
+                        {canReopen && period.status !== "open" && (
+                          <button
+                            type="button"
+                            disabled={closingPeriodId !== null || lockingPeriodId !== null || reopeningPeriodId !== null}
+                            onClick={() => onReopenPeriod(period.id)}
+                            className="ml-3 font-semibold text-blue-700 underline disabled:opacity-50"
+                          >
+                            {reopeningPeriodId === period.id ? "Reopening..." : "Reopen period"}
+                          </button>
+                        )}
+                        {!((canClose && (period.status === "open" || period.status === "closed")) || (canReopen && period.status !== "open")) && (
                           <span className="text-xs text-slate-400">—</span>
                         )}
                       </td>
@@ -625,6 +629,7 @@ export default function AccountingPeriodsPanel({
   const [creating, setCreating] = useState(false);
   const [closingPeriodId, setClosingPeriodId] = useState<string | null>(null);
   const [lockingPeriodId, setLockingPeriodId] = useState<string | null>(null);
+  const [reopeningPeriodId, setReopeningPeriodId] = useState<string | null>(null);
   const [createError, setCreateError] = useState("");
   const [createSuccess, setCreateSuccess] = useState("");
   const [closeError, setCloseError] = useState("");
@@ -798,8 +803,12 @@ export default function AccountingPeriodsPanel({
   }
 
   async function reopenPeriod(periodId: string) {
+    if (closingPeriodId !== null || lockingPeriodId !== null || reopeningPeriodId !== null) return;
     const reason = window.prompt("Enter the reason for reopening this period:")?.trim();
     if (!reason) return;
+    setCloseError("");
+    setCloseSuccess("");
+    setReopeningPeriodId(periodId);
     try {
       const response = await fetch(`/api/accounting/periods/${encodeURIComponent(periodId)}/reopen`, {
         method: "POST",
@@ -808,12 +817,13 @@ export default function AccountingPeriodsPanel({
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to reopen period.");
-      setCloseError("");
       setCloseSuccess(data.message || "Accounting period reopened.");
       await refreshPeriods();
       dispatchAuditHistory({ type: "period-closed", periodId });
     } catch (err) {
       setCloseError(err instanceof Error ? err.message : "Unable to reopen period.");
+    } finally {
+      setReopeningPeriodId(null);
     }
   }
 
@@ -826,6 +836,7 @@ export default function AccountingPeriodsPanel({
       canClose={canClose}
       canReopen={canReopen}
       lockingPeriodId={lockingPeriodId}
+      reopeningPeriodId={reopeningPeriodId}
       canViewAuditHistory={canViewAuditHistory}
       creating={creating}
       closingPeriodId={closingPeriodId}
