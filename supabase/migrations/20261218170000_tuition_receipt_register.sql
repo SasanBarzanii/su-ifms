@@ -51,5 +51,3 @@ END;$receipt$;
 ALTER FUNCTION public.get_tuition_receipt_register(text,text,date,date) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.get_tuition_receipt_register(text,text,date,date) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.get_tuition_receipt_register(text,text,date,date) TO authenticated;
-REVOKE ALL ON FUNCTION public.get_tuition_receipt_register(text,text,date,date) FROM PUBLIC,anon,service_role;
-GRANT EXECUTE ON FUNCTION public.get_tuition_receipt_register(text,text,date,date) TO authenticated;
