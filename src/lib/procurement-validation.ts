@@ -62,7 +62,7 @@ export function validateSupplierInsert(body: unknown): Validation<SupplierInsert
   for (const result of [contactPerson, email, phone, address, taxId]) {
     if (result.error) return { error: result.error };
   }
-  if (email.data && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.data)) {
+  if (email.data && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.data)) {
     return { error: "A valid supplier email address is required." };
   }
   return {
