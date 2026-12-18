@@ -98,7 +98,7 @@ function cleanupOwnedResources() {
 }
 
 function cli(...args) {
-  return run(supabaseCommand, supabasePrefix.concat(args, ["--workdir", tempRoot]), { label: "Supabase " + args[0] });
+  return run(supabaseCommand, supabasePrefix.concat(args, ["--workdir", tempRoot]), { label: "Supabase " + args[0], safeFailureDetails: true });
 }
 
 function psql(container, sql) {
