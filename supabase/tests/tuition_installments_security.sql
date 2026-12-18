@@ -30,7 +30,7 @@ BEGIN
  pay:=public.record_tuition_payment(inst,540000,DATE '2026-10-05','cash','CASH-001');
  receipt:=public.get_tuition_receipt(pay);
  IF receipt->>'receipt_number' IS NULL OR receipt->>'student_number'<>'TUITION-TEST-1' OR receipt->>'amount'<>'540000.00' THEN RAISE EXCEPTION 'Receipt incomplete: %',receipt; END IF;
- rep:=public.get_tuition_financial_report_page(23,DATE '2026-09-01',DATE '2027-06-30','2026-2027',100,0);
+ rep:=public.get_tuition_receipt_register('TUITION-TEST-1','2026-2027',DATE '2026-09-01',DATE '2027-06-30');
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(rep->'rows') x WHERE x->>'receipt_number'=receipt->>'receipt_number' AND x->>'amount'='540000.00') THEN RAISE EXCEPTION 'Receipt register report omitted the issued receipt';END IF;
  IF (rep->>'count')::int<>1 OR rep->'rows'->0->>'receipt_number'<>receipt->>'receipt_number' THEN RAISE EXCEPTION 'Receipt register did not return the issued receipt'; END IF;
  rejected:=false;BEGIN PERFORM public.record_tuition_payment(inst,1,DATE '2026-09-20','cash',NULL);EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
