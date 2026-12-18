@@ -31,7 +31,7 @@ CREATE TABLE public.student_tuition_accounts(
  plan_id uuid NOT NULL REFERENCES public.tuition_installment_plans(id) ON DELETE RESTRICT,
  academic_year varchar(9) NOT NULL,annual_fee numeric(18,2) NOT NULL CHECK(annual_fee>0),currency text NOT NULL CHECK(currency IN('IQD','USD')),
  assessed_at timestamptz NOT NULL DEFAULT now(),assessed_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
- status text NOT NULL DEFAULT 'active' CHECK(status IN('active','closed','void')),UNIQUE(enrollment_id,fee_schedule_id));
+ status text NOT NULL DEFAULT 'active' CHECK(status IN('active','closed','void')),UNIQUE(enrollment_id));
 CREATE INDEX student_tuition_accounts_student_idx ON public.student_tuition_accounts(student_id,academic_year DESC);
 CREATE TABLE public.tuition_installments(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),account_id uuid NOT NULL REFERENCES public.student_tuition_accounts(id) ON DELETE RESTRICT,
@@ -133,6 +133,7 @@ BEGIN
  SELECT * INTO i FROM public.tuition_installments WHERE id=p_installment AND account_id=p_account AND installment_type='scheduled' FOR UPDATE;
  IF a.id IS NULL OR i.id IS NULL THEN RAISE EXCEPTION 'Active account and scheduled installment required' USING ERRCODE='P0002';END IF;
  IF EXISTS(SELECT 1 FROM public.tuition_payments WHERE installment_id=i.id) THEN RAISE EXCEPTION 'Paid installments cannot be adjusted' USING ERRCODE='22023';END IF;
+ IF p_type IN('discount','waiver') AND (i.due_date<p_from OR (p_to IS NOT NULL AND i.due_date>p_to)) THEN RAISE EXCEPTION 'Discount effective dates must include the installment due date' USING ERRCODE='22023';END IF;
  v_base:=i.original_amount;v_amount:=CASE WHEN p_calc='percentage' THEN round(v_base*p_rate/100,2) ELSE p_rate END;
  IF p_type='waiver' THEN v_amount:=v_base;END IF;
  IF v_amount<=0 OR v_amount>v_base THEN RAISE EXCEPTION 'Adjustment exceeds installment amount' USING ERRCODE='22023';END IF;
