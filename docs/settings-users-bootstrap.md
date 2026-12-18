@@ -25,15 +25,27 @@ BEGIN
   FROM auth.users
   WHERE lower(email) = lower('REPLACE-WITH-VERIFIED-ADMIN-EMAIL');
 
-  INSERT INTO public.roles (name, description, is_system_role)
-  VALUES (
-    'System Administrator',
-    'Initial administrator provisioned through the controlled database-owner bootstrap.',
-    true
-  )
-  ON CONFLICT (name) DO UPDATE
-    SET description = EXCLUDED.description
-  RETURNING id INTO v_role_id;
+  SELECT id INTO v_role_id
+  FROM public.roles
+  WHERE name = 'System Administrator'
+  FOR UPDATE;
+
+  IF v_role_id IS NOT NULL THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM public.roles
+      WHERE id = v_role_id AND is_system_role = true
+    ) THEN
+      RAISE EXCEPTION 'A non-system role already uses the reserved bootstrap role name.';
+    END IF;
+  ELSE
+    INSERT INTO public.roles (name, description, is_system_role)
+    VALUES (
+      'System Administrator',
+      'Initial administrator provisioned through the controlled database-owner bootstrap.',
+      true
+    )
+    RETURNING id INTO v_role_id;
+  END IF;
 
   INSERT INTO public.role_permissions (role_id, permission_id)
   SELECT v_role_id, p.id
