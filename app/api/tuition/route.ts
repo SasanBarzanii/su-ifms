@@ -9,8 +9,8 @@ export async function GET(request:Request){
   const [r,s,f,p]=await Promise.all([
    db.rpc("get_tuition_register",{p_query:q||null,p_year:u.searchParams.get("year"),p_mode:u.searchParams.get("mode"),p_status:u.searchParams.get("status"),p_start:u.searchParams.get("start_date"),p_end:u.searchParams.get("end_date")}),
    db.from("students").select("id,student_number,full_name,student_enrollments(id,academic_year,faculty_name,department_name,study_level,study_mode,is_current)").is("archived_at",null).order("student_number").limit(500),
-   db.from("tuition_fee_schedules").select("id,academic_year,faculty_name,department_name,study_level,study_mode,annual_fee,currency,version,status").eq("status","active").limit(500),
-   db.from("tuition_installment_plans").select("id,name,academic_year,status,tuition_installment_plan_lines(sequence_no,percentage,due_date,label)").eq("status","active").limit(100)
+   db.from("tuition_fee_schedules").select("id,academic_year,faculty_name,department_name,study_level,study_mode,annual_fee,currency,version,status").limit(500),
+   db.from("tuition_installment_plans").select("id,name,academic_year,status,tuition_installment_plan_lines(sequence_no,percentage,due_date,label)").limit(100)
   ]);
   if(r.error||s.error||f.error||p.error)return fail("Unable to load tuition records.",500);
   return NextResponse.json({success:true,rows:r.data?.rows??[],students:s.data??[],schedules:f.data??[],plans:p.data??[]});
