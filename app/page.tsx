@@ -64,8 +64,8 @@ type JournalLine = {
   id: string;
   line_number: number;
   description: string | null;
-  debit: number | string;
-  credit: number | string;
+  debit: string;
+  credit: string;
   chart_of_accounts: {
     account_code: string;
     account_name: string;
