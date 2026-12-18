@@ -23,7 +23,7 @@ BEGIN
  SELECT id INTO inst FROM public.tuition_installments WHERE account_id=acc AND sequence_no=1;
  PERFORM public.add_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Approved early payment discount','POLICY-TEST','APPROVAL-TEST');
  IF NOT EXISTS(SELECT 1 FROM public.tuition_installments WHERE account_id=acc AND installment_type='discount' AND original_amount=-60000) THEN RAISE EXCEPTION 'Discount adjustment missing'; END IF;
- pay:=public.record_tuition_payment(inst,540000,DATE '2026-09-20','cash','CASH-001');
+ pay:=public.record_tuition_payment(inst,540000,DATE '2026-10-05','cash','CASH-001');
  receipt:=public.get_tuition_receipt(pay);
  IF receipt->>'receipt_number' IS NULL OR receipt->>'student_number'<>'TUITION-TEST-1' OR receipt->>'amount'<>'540000.00' THEN RAISE EXCEPTION 'Receipt incomplete: %',receipt; END IF;
  rejected:=false;BEGIN PERFORM public.record_tuition_payment(inst,1,DATE '2026-09-20','cash',NULL);EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
@@ -31,7 +31,7 @@ BEGIN
  register:=public.get_tuition_register(NULL,'2026-2027',NULL,NULL,NULL,NULL);
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(register->'rows') x WHERE x->>'installment_id'=inst::text AND x->>'outstanding_amount'='0.00' AND x->>'installment_status'='paid') THEN RAISE EXCEPTION 'Discount was not reflected in installment balance';END IF;
  rep:=public.get_tuition_financial_report_page(17,DATE '2026-09-01',DATE '2027-06-30','2026-2027',100,0);
- IF (rep->>'count')::int<1 THEN RAISE EXCEPTION 'Collection report empty';END IF;
+ IF (rep->>'count')::int<1 OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(rep->'rows') x WHERE x->>'period'='2026-10' AND x->>'receipt_number' IS NOT NULL) THEN RAISE EXCEPTION 'Monthly collections report must group by actual payment date';END IF;
  rejected:=false;BEGIN INSERT INTO public.tuition_payments(receipt_number,installment_id,amount,currency,payment_date,payment_method,received_by) VALUES('FORGED-RECEIPT',inst,1,'IQD',CURRENT_DATE,'cash',auth.uid());EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Direct payment insert allowed';END IF;
  rejected:=false;BEGIN UPDATE public.tuition_payments SET amount=1 WHERE id=pay;EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
