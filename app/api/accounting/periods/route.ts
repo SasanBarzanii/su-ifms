@@ -44,13 +44,15 @@ function validatePeriodCreateBody(body: unknown): PeriodCreateValidation {
   const periodName =
     typeof input.period_name === "string" ? input.period_name.trim() : "";
 
-  if (!periodName) {
-    return { error: "A period name is required." };
+  if (!periodName || periodName.length > 100) {
+    return { error: "A period name of 1 to 100 characters is required." };
   }
 
   if (
     typeof input.financial_year !== "number" ||
-    !Number.isFinite(input.financial_year)
+    !Number.isInteger(input.financial_year) ||
+    input.financial_year < 1 ||
+    input.financial_year > 9999
   ) {
     return { error: "A valid financial year is required." };
   }
