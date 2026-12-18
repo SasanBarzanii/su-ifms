@@ -484,3 +484,5 @@ GRANT EXECUTE ON FUNCTION public.admin_update_role(uuid, text, text) TO authenti
 GRANT EXECUTE ON FUNCTION public.admin_set_role_permissions(uuid, uuid[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_assign_user_role(uuid, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_revoke_user_role(uuid, uuid) TO authenticated;
+
+NOTIFY pgrst, 'reload schema';
