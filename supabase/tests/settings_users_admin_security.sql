@@ -71,16 +71,24 @@ BEGIN
   PERFORM public.admin_set_role_permissions(v_custom_role, ARRAY[v_accounting_permission]);
   PERFORM public.admin_assign_user_role('bbbbbbbb-7000-4000-8000-000000000003',v_custom_role);
 
+  v_users := public.admin_list_users();
   IF NOT EXISTS (
-    SELECT 1 FROM public.user_roles
-    WHERE user_id='bbbbbbbb-7000-4000-8000-000000000003' AND role_id=v_custom_role
+    SELECT 1
+    FROM jsonb_array_elements(v_users) AS user_row
+    CROSS JOIN LATERAL jsonb_array_elements(user_row->'roles') AS assigned_role
+    WHERE user_row->>'user_id'='bbbbbbbb-7000-4000-8000-000000000003'
+      AND assigned_role->>'id'=v_custom_role::text
   ) THEN
     RAISE EXCEPTION 'Authorized role assignment was not persisted.';
   END IF;
   PERFORM public.admin_revoke_user_role('bbbbbbbb-7000-4000-8000-000000000003',v_custom_role);
+  v_users := public.admin_list_users();
   IF EXISTS (
-    SELECT 1 FROM public.user_roles
-    WHERE user_id='bbbbbbbb-7000-4000-8000-000000000003' AND role_id=v_custom_role
+    SELECT 1
+    FROM jsonb_array_elements(v_users) AS user_row
+    CROSS JOIN LATERAL jsonb_array_elements(user_row->'roles') AS assigned_role
+    WHERE user_row->>'user_id'='bbbbbbbb-7000-4000-8000-000000000003'
+      AND assigned_role->>'id'=v_custom_role::text
   ) THEN
     RAISE EXCEPTION 'Authorized role revocation was not persisted.';
   END IF;
