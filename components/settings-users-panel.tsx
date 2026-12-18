@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/src/lib/supabase-client";
 
 type Permission = { id: string; module: string; action: string; description: string | null };
@@ -60,6 +60,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
   const [roles, setRoles] = useState<Role[]>([]);
   const [availablePermissions, setAvailablePermissions] = useState<Permission[]>([]);
   const [selectedRole, setSelectedRole] = useState("");
+  const selectedRoleRef = useRef("");
   const [selectedPermissionIds, setSelectedPermissionIds] = useState<string[]>([]);
   const [selectedUser, setSelectedUser] = useState("");
   const [selectedAssignmentRole, setSelectedAssignmentRole] = useState("");
@@ -94,7 +95,14 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
         const nextRoles = (roleData ?? []) as Role[];
         setRoles(nextRoles);
         setAvailablePermissions((permissionData ?? []) as Permission[]);
-        setSelectedRole((current) => current || nextRoles.find((role) => !role.is_system_role)?.id || nextRoles[0]?.id || "");
+        if (!selectedRoleRef.current) {
+          const initialRole = nextRoles.find((role) => !role.is_system_role) || nextRoles[0];
+          if (initialRole) {
+            selectedRoleRef.current = initialRole.id;
+            setSelectedRole(initialRole.id);
+            setSelectedPermissionIds(initialRole.permissions.map((permission) => permission.id));
+          }
+        }
       })());
     }
     try {
@@ -212,7 +220,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
               <textarea value={newRoleDescription} onChange={(event) => setNewRoleDescription(event.target.value)} placeholder={t.description} rows={2} className="w-full rounded-lg border p-2 text-sm" />
               <button type="submit" disabled={busy || newRoleName.trim().length < 2} className="w-full rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.createRole}</button>
             </form>}
-            <div className="space-y-2">{roles.map((role) => <button key={role.id} type="button" onClick={() => setSelectedRole(role.id)} className={`w-full rounded-xl border p-4 text-left ${selectedRole === role.id ? "border-[#d6b45a] bg-amber-50" : "bg-white"}`}>
+            <div className="space-y-2">{roles.map((role) => <button key={role.id} type="button" onClick={() => { selectedRoleRef.current = role.id; setSelectedRole(role.id); setSelectedPermissionIds(role.permissions.map((permission) => permission.id)); }} className={`w-full rounded-xl border p-4 text-left ${selectedRole === role.id ? "border-[#d6b45a] bg-amber-50" : "bg-white"}`}>
               <span className="block font-semibold text-[#10294b]">{role.name}</span>
               <span className="mt-1 block text-xs text-slate-500">{role.is_system_role ? t.systemRole : t.customRole} · {role.permissions.length} {t.permissionCount}</span>
             </button>)}</div>
