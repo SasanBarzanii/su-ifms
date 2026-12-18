@@ -5,7 +5,7 @@ const uuid=(v:string)=>/^[0-9a-f-]{36}$/i.test(v),fail=(error:string,status=400)
 export async function GET(request:Request){
  try{
   if(!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Tuition and student finance view permissions required.",403);
-  const u=new URL(request.url),db=await createClient(),q=(u.searchParams.get("q")||"").trim().slice(0,80),studentSearch=q.replace(/[^\\p{L}\\p{N}\\s_-]/gu,"").trim();
+  const u=new URL(request.url),db=await createClient(),q=(u.searchParams.get("q")||"").trim().slice(0,80),studentSearch=q.replace(/[^\p{L}\p{N}\s_-]/gu,"").trim();
   const studentsQuery=db.from("students").select("id,student_number,full_name,student_enrollments(id,academic_year,faculty_name,department_name,study_level,study_mode,is_current)").is("archived_at",null).order("student_number");
   if(studentSearch)studentsQuery.or("student_number.ilike.%"+studentSearch+"%,full_name.ilike.%"+studentSearch+"%");
   const [r,s,f,p,receiptRegister]=await Promise.all([
