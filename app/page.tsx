@@ -10,7 +10,10 @@ import ProcurementPanel from "@/components/procurement-panel";
 import ExchangeRatesPanel from "@/components/exchange-rates-panel";
 import PlannedBudgetPanel from "@/components/planned-budget-panel";
 import { canAccessModule } from "@/src/lib/module-permissions";
-import { formatMonetaryAmount } from "@/src/lib/journal-entry-validation";
+import {
+  formatMonetaryAmount,
+  formatMonetaryTotal,
+} from "@/src/lib/journal-entry-validation";
 import {
   getLedgerParentContext,
   getLedgerTieOut,
@@ -84,13 +87,6 @@ type JournalEntry = {
   journal_entry_lines: JournalLine[];
 };
 
-function formatAmount(value: number) {
-  return new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
-}
-
 function formatDate(value: string) {
   if (!value) return "—";
 
@@ -157,24 +153,16 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
     return () => window.clearTimeout(timeoutId);
   }, []);
 
-  const totalDebit = entries.reduce(
-    (total, entry) =>
-      total +
-      entry.journal_entry_lines.reduce(
-        (sum, line) => sum + Number(line.debit || 0),
-        0
-      ),
-    0
+  const totalDebit = formatMonetaryTotal(
+    entries.flatMap((entry) =>
+      entry.journal_entry_lines.map((line) => line.debit)
+    )
   );
 
-  const totalCredit = entries.reduce(
-    (total, entry) =>
-      total +
-      entry.journal_entry_lines.reduce(
-        (sum, line) => sum + Number(line.credit || 0),
-        0
-      ),
-    0
+  const totalCredit = formatMonetaryTotal(
+    entries.flatMap((entry) =>
+      entry.journal_entry_lines.map((line) => line.credit)
+    )
   );
 
   return (
@@ -193,7 +181,7 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <p className="text-sm text-slate-500">Total Debits</p>
           <p className="mt-3 text-2xl font-bold text-[#10294b]">
-            {loading ? "—" : formatAmount(totalDebit)}
+            {loading ? "—" : totalDebit ?? "Unable to calculate"}
           </p>
           <p className="mt-2 text-xs text-slate-400">
             Across retrieved entries
@@ -203,7 +191,7 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <p className="text-sm text-slate-500">Total Credits</p>
           <p className="mt-3 text-2xl font-bold text-[#10294b]">
-            {loading ? "—" : formatAmount(totalCredit)}
+            {loading ? "—" : totalCredit ?? "Unable to calculate"}
           </p>
           <p className="mt-2 text-xs text-slate-400">
             Across retrieved entries
@@ -287,14 +275,12 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
         ) : (
           <div className="divide-y divide-slate-100">
             {entries.map((entry) => {
-              const debit = entry.journal_entry_lines.reduce(
-                (sum, line) => sum + Number(line.debit || 0),
-                0
+              const debit = formatMonetaryTotal(
+                entry.journal_entry_lines.map((line) => line.debit)
               );
 
-              const credit = entry.journal_entry_lines.reduce(
-                (sum, line) => sum + Number(line.credit || 0),
-                0
+              const credit = formatMonetaryTotal(
+                entry.journal_entry_lines.map((line) => line.credit)
               );
 
               return (
@@ -339,7 +325,7 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
                             Debit / Credit
                           </p>
                           <p className="mt-1 text-sm font-semibold text-[#10294b]">
-                            {formatAmount(debit)} / {formatAmount(credit)}
+                            {debit ?? "Unable to calculate"} / {credit ?? "Unable to calculate"}
                           </p>
                         </div>
                         <span className="text-xs text-slate-400 group-open:rotate-180">
@@ -420,10 +406,10 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
                                   {line.description || "—"}
                                 </td>
                                 <td className="p-3 text-right tabular-nums">
-                                  {formatAmount(Number(line.debit || 0))}
+                                  {formatMonetaryAmount(line.debit) ?? "Unable to display"}
                                 </td>
                                 <td className="p-3 text-right tabular-nums">
-                                  {formatAmount(Number(line.credit || 0))}
+                                  {formatMonetaryAmount(line.credit) ?? "Unable to display"}
                                 </td>
                               </tr>
                             ))}
@@ -435,10 +421,10 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
                               Entry Total
                             </td>
                             <td className="p-3 text-right">
-                              {formatAmount(debit)}
+                              {debit ?? "Unable to calculate"}
                             </td>
                             <td className="p-3 text-right">
-                              {formatAmount(credit)}
+                              {credit ?? "Unable to calculate"}
                             </td>
                           </tr>
                         </tfoot>
