@@ -425,6 +425,7 @@ SET search_path = ''
 AS $function$
 DECLARE
   v_role_admin boolean;
+  v_sensitive boolean;
 BEGIN
   PERFORM private.admin_require_permission('users', 'manage');
   PERFORM private.admin_require_permission('roles', 'manage');
@@ -436,6 +437,21 @@ BEGIN
   END IF;
 
   PERFORM pg_catalog.pg_advisory_xact_lock(81422061);
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.role_permissions rp
+    JOIN public.permissions p ON p.id = rp.permission_id
+    WHERE rp.role_id = p_role_id
+      AND (
+        (p.module = 'roles' AND p.action = 'manage')
+        OR (p.module = 'users' AND p.action = 'manage')
+        OR (p.module = 'settings' AND p.action = 'manage')
+      )
+  ) INTO v_sensitive;
+  IF v_sensitive THEN
+    PERFORM private.admin_require_permission('settings', 'manage');
+  END IF;
+
   SELECT EXISTS (
     SELECT 1
     FROM public.role_permissions rp
