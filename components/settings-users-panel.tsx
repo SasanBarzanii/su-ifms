@@ -6,12 +6,13 @@ import { createClient } from "@/src/lib/supabase-client";
 type Permission = { id: string; module: string; action: string; description: string | null };
 type Role = { id: string; name: string; description: string | null; is_system_role: boolean; permissions: Permission[] };
 type User = { user_id: string; email: string | null; full_name: string | null; preferred_language: string | null; created_at: string; last_sign_in_at: string | null; roles: Array<{ id: string; name: string }> };
+type AdminAudit = { id: string; action: string; table_name: string | null; record_id: string | null; description: string | null; created_at: string };
 
 const copy = {
   EN: {
     title: "Settings & Users", subtitle: "Manage registered users, roles and access permissions.",
-    users: "Users", roles: "Roles & permissions", refresh: "Refresh", loading: "Loading administration data…",
-    noUsers: "No registered users were returned.", noRoles: "No roles are available.",
+    users: "Users", roles: "Roles & permissions", audit: "Administration audit", refresh: "Refresh", loading: "Loading administration data…",
+    noUsers: "No registered users were returned.", noRoles: "No roles are available.", noAudit: "No administration changes have been recorded yet.", action: "Action", record: "Record", date: "Date",
     email: "Email", fullName: "Full name", assignedRoles: "Assigned roles", created: "Registered",
     roleName: "Role name", description: "Description", createRole: "Create role", save: "Save permissions", saveDetails: "Save role details",
     systemRole: "System role", customRole: "Custom role", protected: "System roles are protected.",
@@ -23,8 +24,8 @@ const copy = {
   },
   KU: {
     title: "ڕێکخستنەکان و بەکارهێنەران", subtitle: "بەڕێوەبردنی بەکارهێنەران، ڕۆڵەکان و مۆڵەتەکانی دەستگەیشتن.",
-    users: "بەکارهێنەران", roles: "ڕۆڵ و مۆڵەتەکان", refresh: "نوێکردنەوە", loading: "داتاکانی بەڕێوەبردن بار دەکرێن…",
-    noUsers: "هیچ بەکارهێنەرێک نەدۆزرایەوە.", noRoles: "هیچ ڕۆڵێک بەردەست نییە.",
+    users: "بەکارهێنەران", roles: "ڕۆڵ و مۆڵەتەکان", audit: "مێژووی چاودێری بەڕێوەبردن", refresh: "نوێکردنەوە", loading: "داتاکانی بەڕێوەبردن بار دەکرێن…",
+    noUsers: "هیچ بەکارهێنەرێک نەدۆزرایەوە.", noRoles: "هیچ ڕۆڵێک بەردەست نییە.", noAudit: "هێشتا هیچ گۆڕانکارییەکی بەڕێوەبردن تۆمار نەکراوە.", action: "کردار", record: "تۆمار", date: "بەروار",
     email: "ئیمەیڵ", fullName: "ناوی تەواو", assignedRoles: "ڕۆڵە دیاریکراوەکان", created: "بەرواری تۆمارکردن",
     roleName: "ناوی ڕۆڵ", description: "وەسف", createRole: "دروستکردنی ڕۆڵ", save: "پاشەکەوتکردنی مۆڵەتەکان", saveDetails: "پاشەکەوتکردنی زانیارییەکانی ڕۆڵ",
     systemRole: "ڕۆڵی سیستەم", customRole: "ڕۆڵی تایبەت", protected: "ڕۆڵەکانی سیستەم پارێزراون.",
@@ -36,8 +37,8 @@ const copy = {
   },
   AR: {
     title: "الإعدادات والمستخدمون", subtitle: "إدارة المستخدمين والأدوار وصلاحيات الوصول.",
-    users: "المستخدمون", roles: "الأدوار والصلاحيات", refresh: "تحديث", loading: "جارٍ تحميل بيانات الإدارة…",
-    noUsers: "لم يتم العثور على مستخدمين.", noRoles: "لا توجد أدوار متاحة.",
+    users: "المستخدمون", roles: "الأدوار والصلاحيات", audit: "سجل تدقيق الإدارة", refresh: "تحديث", loading: "جارٍ تحميل بيانات الإدارة…",
+    noUsers: "لم يتم العثور على مستخدمين.", noRoles: "لا توجد أدوار متاحة.", noAudit: "لم يتم تسجيل تغييرات إدارية بعد.", action: "الإجراء", record: "السجل", date: "التاريخ",
     email: "البريد الإلكتروني", fullName: "الاسم الكامل", assignedRoles: "الأدوار المعيّنة", created: "تاريخ التسجيل",
     roleName: "اسم الدور", description: "الوصف", createRole: "إنشاء دور", save: "حفظ الصلاحيات", saveDetails: "حفظ تفاصيل الدور",
     systemRole: "دور نظام", customRole: "دور مخصص", protected: "أدوار النظام محمية.",
@@ -56,9 +57,11 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
   const canManageUsers = permissions.includes("users.manage") && permissions.includes("roles.manage");
   const canViewRoles = permissions.includes("roles.view") || permissions.includes("roles.manage");
   const canManageRoles = permissions.includes("roles.manage");
+  const canViewAudit = permissions.includes("audit.view");
   const [users, setUsers] = useState<User[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [availablePermissions, setAvailablePermissions] = useState<Permission[]>([]);
+  const [auditEntries, setAuditEntries] = useState<AdminAudit[]>([]);
   const [selectedRole, setSelectedRole] = useState("");
   const selectedRoleRef = useRef("");
   const [selectedPermissionIds, setSelectedPermissionIds] = useState<string[]>([]);
@@ -68,7 +71,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
   const [newRoleDescription, setNewRoleDescription] = useState("");
   const [roleNameDraft, setRoleNameDraft] = useState("");
   const [roleDescriptionDraft, setRoleDescriptionDraft] = useState("");
-  const [activeTab, setActiveTab] = useState<"users" | "roles">(canViewUsers ? "users" : "roles");
+  const [activeTab, setActiveTab] = useState<"users" | "roles" | "audit">(canViewUsers ? "users" : "roles");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -84,6 +87,18 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
         const { data, error: rpcError } = await supabase.rpc("admin_list_users");
         if (rpcError) throw rpcError;
         setUsers((data ?? []) as User[]);
+      })());
+    }
+    if (canViewAudit) {
+      requests.push((async () => {
+        const { data, error: auditError } = await supabase
+          .from("audit_logs")
+          .select("id,action,table_name,record_id,description,created_at")
+          .eq("module", "settings_users")
+          .order("created_at", { ascending: false })
+          .limit(100);
+        if (auditError) throw auditError;
+        setAuditEntries((data ?? []) as AdminAudit[]);
       })());
     }
     if (canViewRoles) {
@@ -116,7 +131,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
     } finally {
       setLoading(false);
     }
-  }, [canViewRoles, canViewUsers, supabase, t.error]);
+  }, [canViewAudit, canViewRoles, canViewUsers, supabase, t.error]);
 
   useEffect(() => {
     const handle = window.setTimeout(() => { void load(); }, 0);
@@ -187,6 +202,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
       <div className="flex flex-wrap gap-2 border-b pb-3">
         {canViewUsers && <button type="button" onClick={() => setActiveTab("users")} className={`rounded-lg px-4 py-2 text-sm font-semibold ${activeTab === "users" ? "bg-[#10294b] text-white" : "bg-slate-100 text-slate-700"}`}>{t.users}</button>}
         {canViewRoles && <button type="button" onClick={() => setActiveTab("roles")} className={`rounded-lg px-4 py-2 text-sm font-semibold ${activeTab === "roles" ? "bg-[#10294b] text-white" : "bg-slate-100 text-slate-700"}`}>{t.roles}</button>}
+        {canViewAudit && <button type="button" onClick={() => setActiveTab("audit")} className={`rounded-lg px-4 py-2 text-sm font-semibold ${activeTab === "audit" ? "bg-[#10294b] text-white" : "bg-slate-100 text-slate-700"}`}>{t.audit}</button>}
       </div>
       {loading ? <p className="rounded-xl bg-white p-6 text-sm text-slate-500">{t.loading}</p> : null}
       {message ? <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p> : null}
@@ -220,6 +236,20 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
             </table>
             {users.length === 0 && <p className="p-5 text-sm text-slate-500">{t.noUsers}</p>}
           </div>
+        </div>
+      )}
+      {!loading && activeTab === "audit" && canViewAudit && (
+        <div className="overflow-x-auto rounded-xl border bg-white">
+          <table className="w-full min-w-[620px] text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">{t.date}</th><th className="p-3">{t.action}</th><th className="p-3">{t.record}</th><th className="p-3">{t.description}</th></tr></thead>
+            <tbody className="divide-y">{auditEntries.map((entry) => <tr key={entry.id}>
+              <td className="p-3 whitespace-nowrap text-slate-500">{new Date(entry.created_at).toLocaleString()}</td>
+              <td className="p-3 font-medium">{entry.action}</td>
+              <td className="p-3 text-slate-500">{entry.table_name || "—"}{entry.record_id ? ` · ${entry.record_id.slice(0, 8)}` : ""}</td>
+              <td className="p-3">{entry.description || "—"}</td>
+            </tr>)}</tbody>
+          </table>
+          {auditEntries.length === 0 && <p className="p-5 text-sm text-slate-500">{t.noAudit}</p>}
         </div>
       )}
       {!loading && activeTab === "roles" && canViewRoles && (
