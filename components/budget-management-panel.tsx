@@ -149,7 +149,7 @@ export default function BudgetManagementPanel({ canView, canEdit }: { canView: b
     }
   }, [canView]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const timeoutId = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timeoutId); }, [load]);
 
   useEffect(() => {
     if (!canEdit) return;

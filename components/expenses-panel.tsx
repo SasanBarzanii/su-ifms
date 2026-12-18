@@ -22,8 +22,8 @@ export default function ExpensesPanel(p:Props){
    if(p.canViewSuppliers){const sr=await fetch("/api/procurement/suppliers",{cache:"no-store"});if(sr.ok){const sd=await sr.json();setSuppliers((sd.suppliers||[]).filter((s:Supplier)=>s.is_active));}}
   }catch(e){setError(e instanceof Error?e.message:"Unable to load expenses.");}
   finally{setLoading(false);}
- },[]);
- useEffect(()=>{void load();},[load]);
+ },[p.canViewSuppliers]);
+ useEffect(()=>{const timeoutId=window.setTimeout(()=>{void load();},0);return ()=>window.clearTimeout(timeoutId);},[load]);
  async function create(event:React.FormEvent<HTMLFormElement>){
   event.preventDefault();setBusy("create");setError("");setNotice("");
   const body={...form,expense_type:kind,due_date:form.due_date||null,supplier_id:kind==="reimbursement"?null:form.supplier_id||null,supplier_invoice_number:kind==="supplier_invoice"?form.supplier_invoice_number:null};
