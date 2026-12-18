@@ -230,6 +230,25 @@ DECLARE v_rows jsonb;v_count bigint;v_totals jsonb;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('reports','view') OR NOT public.has_permission('reports','view_student_finance') OR NOT public.has_permission('student_finance','view') OR NOT public.has_permission('tuition','view') THEN RAISE EXCEPTION 'Report permission denied' USING ERRCODE='42501';END IF;
  IF p_report NOT BETWEEN 15 AND 23 OR p_limit NOT BETWEEN 1 AND 101 OR p_offset NOT BETWEEN 0 AND 1000000 OR (p_start IS NOT NULL AND p_end IS NOT NULL AND p_start>p_end) THEN RAISE EXCEPTION 'Invalid report filters' USING ERRCODE='22023';END IF;
+ IF p_report=23 THEN
+  WITH q AS(
+   SELECT to_char(p.payment_date,'YYYY-MM') period,s.student_number,s.full_name,a.academic_year,e.faculty_name,e.department_name,e.study_mode,p.currency,
+    a.annual_fee::text annual_fee,p.amount::text installment_amount,p.amount::text paid_amount,'0.00'::text outstanding_amount,
+    p.payment_date due_date,i.label||' · '||p.receipt_number label,'payment'::text installment_type,a.id account_id,a.student_id,i.id installment_id,
+    p.receipt_number,p.amount::text amount,p.payment_method
+   FROM public.tuition_payments p JOIN public.tuition_installments i ON i.id=p.installment_id
+   JOIN public.student_tuition_accounts a ON a.id=i.account_id JOIN public.students s ON s.id=a.student_id
+   JOIN public.student_enrollments e ON e.id=a.enrollment_id
+   WHERE a.status='active' AND (p_year IS NULL OR a.academic_year=p_year)
+    AND (p_start IS NULL OR p.payment_date>=p_start) AND (p_end IS NULL OR p.payment_date<=p_end)
+  )
+  SELECT coalesce(jsonb_agg(to_jsonb(paged) ORDER BY paged.due_date DESC,paged.student_number),'[]'::jsonb),(SELECT count(*) FROM q),
+   jsonb_build_object('assessed','—','collected','—','outstanding','—',
+    'by_currency',coalesce((SELECT jsonb_agg(jsonb_build_object('currency',totals.currency,'collected',totals.collected::text) ORDER BY totals.currency)
+     FROM (SELECT currency,sum(installment_amount::numeric) collected FROM q GROUP BY currency) totals),'[]'::jsonb))
+  INTO v_rows,v_count,v_totals FROM (SELECT * FROM q ORDER BY due_date DESC,student_number LIMIT p_limit OFFSET p_offset) paged;
+  RETURN jsonb_build_object('rows',v_rows,'count',v_count,'totals',v_totals,'currency_note','Receipt amounts are grouped by payment date and currency; IQD and USD are not combined.');
+ END IF;
  IF p_report IN(17,18) THEN
   WITH q AS(
    SELECT CASE WHEN p_report=18 THEN to_char(p.payment_date,'YYYY') ELSE to_char(p.payment_date,'YYYY-MM') END period,
