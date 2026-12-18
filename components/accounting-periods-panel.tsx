@@ -749,6 +749,7 @@ export default function AccountingPeriodsPanel({
   }
 
   async function closePeriod(periodId: string) {
+    if (closingPeriodId !== null || lockingPeriodId !== null || reopeningPeriodId !== null) return;
     setCloseError("");
     setCloseSuccess("");
     setClosingPeriodId(periodId);
@@ -777,6 +778,7 @@ export default function AccountingPeriodsPanel({
   }
 
   async function lockPeriod(periodId: string) {
+    if (closingPeriodId !== null || lockingPeriodId !== null || reopeningPeriodId !== null) return;
     setLockError("");
     setLockSuccess("");
     setLockingPeriodId(periodId);
