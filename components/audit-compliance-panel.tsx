@@ -1,0 +1,204 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+type AuditRecord = {
+  id: string;
+  user_id: string | null;
+  action: string;
+  module: string;
+  table_name: string | null;
+  record_id: string | null;
+  description: string | null;
+  created_at: string;
+};
+
+type Filters = {
+  module: string;
+  action: string;
+  table: string;
+  record_id: string;
+  actor_id: string;
+  from: string;
+  to: string;
+};
+
+const EMPTY_FILTERS: Filters = {
+  module: "", action: "", table: "", record_id: "", actor_id: "", from: "", to: "",
+};
+
+const COPY = {
+  EN: {
+    title: "Audit & Compliance", subtitle: "Read-only register of recorded system events.",
+    refresh: "Refresh", filter: "Apply filters", clear: "Clear", module: "Module",
+    action: "Action", table: "Table", record: "Record ID", actor: "Actor user ID",
+    from: "From date", to: "To date", time: "Recorded at", description: "Description",
+    noRows: "No audit records match these filters.", loading: "Loading audit records…",
+    error: "Unable to load audit records.", previous: "Previous", next: "Next",
+    page: "Page", of: "of", total: "records", noActor: "System / unavailable",
+    immutable: "Audit entries are read-only. Sensitive before/after data is not exposed in this register.",
+  },
+  KU: {
+    title: "چاودێری و پابەندبوون", subtitle: "تۆماری تەنها-خوێندنەوەی ڕووداوە تۆمارکراوەکانی سیستەم.",
+    refresh: "نوێکردنەوە", filter: "جێبەجێکردنی فلتەر", clear: "پاککردنەوە", module: "مۆدیول",
+    action: "کردار", table: "خشتە", record: "ناسنامەی تۆمار", actor: "ناسنامەی بەکارهێنەر",
+    from: "لە بەرواری", to: "تا بەرواری", time: "کاتی تۆمارکردن", description: "وەسف",
+    noRows: "هیچ تۆمارێکی چاودێری بەم فلتەرانە نەدۆزرایەوە.", loading: "تۆمارەکانی چاودێری بار دەکرێن…",
+    error: "نەتوانرا تۆمارەکانی چاودێری بار بکرێن.", previous: "پێشوو", next: "دواتر",
+    page: "لاپەڕە", of: "لە", total: "تۆمار", noActor: "سیستەم / بەردەست نییە",
+    immutable: "تۆمارەکانی چاودێری تەنها بۆ خوێندنەوەن. زانیاری هەستیار پیشان نادرێت.",
+  },
+  AR: {
+    title: "التدقيق والامتثال", subtitle: "سجل للقراءة فقط بأحداث النظام المسجلة.",
+    refresh: "تحديث", filter: "تطبيق المرشحات", clear: "مسح", module: "الوحدة",
+    action: "الإجراء", table: "الجدول", record: "معرّف السجل", actor: "معرّف المستخدم",
+    from: "من تاريخ", to: "إلى تاريخ", time: "وقت التسجيل", description: "الوصف",
+    noRows: "لا توجد سجلات تدقيق تطابق هذه المرشحات.", loading: "جارٍ تحميل سجلات التدقيق…",
+    error: "تعذر تحميل سجلات التدقيق.", previous: "السابق", next: "التالي",
+    page: "صفحة", of: "من", total: "سجلات", noActor: "النظام / غير متاح",
+    immutable: "سجلات التدقيق للقراءة فقط. لا تُعرض بيانات ما قبل التغيير وبعده الحساسة هنا.",
+  },
+} as const;
+
+const MODULES = [
+  "accounting", "assets", "budget", "expenses", "exchange_rates", "hr",
+  "payroll", "procurement", "settings_users", "student_finance", "tuition",
+];
+
+export default function AuditCompliancePanel({ language = "EN" }: { language?: string }) {
+  const lang = language === "KU" || language === "AR" ? language : "EN";
+  const t = COPY[lang];
+  const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [records, setRecords] = useState<AuditRecord[]>([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const pageSize = 25;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  const queryString = useMemo(() => {
+    const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+    for (const [key, value] of Object.entries(filters)) {
+      if (value) params.set(key, value);
+    }
+    return params.toString();
+  }, [filters, page]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/audit?${queryString}`, { cache: "no-store" });
+      const payload = await response.json();
+      if (!response.ok || payload.success !== true) throw new Error("audit_request_failed");
+      setRecords(payload.records ?? []);
+      setTotal(payload.total ?? 0);
+    } catch {
+      setRecords([]);
+      setTotal(0);
+      setError(t.error);
+    } finally {
+      setLoading(false);
+    }
+  }, [queryString, t.error]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const updateDraft = (key: keyof Filters, value: string) => {
+    setDraft((current) => ({ ...current, [key]: value }));
+  };
+
+  const applyFilters = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setPage(1);
+    setFilters({ ...draft });
+  };
+
+  const clearFilters = () => {
+    setDraft(EMPTY_FILTERS);
+    setFilters(EMPTY_FILTERS);
+    setPage(1);
+  };
+
+  const rtl = lang === "KU" || lang === "AR";
+
+  return (
+    <section className="space-y-5" dir={rtl ? "rtl" : "ltr"}>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-bold text-[#10294b]">{t.title}</h2>
+          <p className="mt-1 text-sm text-slate-500">{t.subtitle}</p>
+        </div>
+        <button type="button" onClick={() => void load()} disabled={loading}
+          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">
+          {t.refresh}
+        </button>
+      </header>
+
+      <form onSubmit={applyFilters} className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-4">
+        <label className="space-y-1 text-sm"><span className="font-medium text-slate-700">{t.module}</span>
+          <select value={draft.module} onChange={(e) => updateDraft("module", e.target.value)} className="w-full rounded-lg border border-slate-300 p-2">
+            <option value="">All modules</option>{MODULES.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}
+          </select>
+        </label>
+        <label className="space-y-1 text-sm"><span className="font-medium text-slate-700">{t.action}</span>
+          <input value={draft.action} onChange={(e) => updateDraft("action", e.target.value)} maxLength={80} className="w-full rounded-lg border border-slate-300 p-2" />
+        </label>
+        <label className="space-y-1 text-sm"><span className="font-medium text-slate-700">{t.table}</span>
+          <input value={draft.table} onChange={(e) => updateDraft("table", e.target.value)} maxLength={63} className="w-full rounded-lg border border-slate-300 p-2" />
+        </label>
+        <label className="space-y-1 text-sm"><span className="font-medium text-slate-700">{t.record}</span>
+          <input value={draft.record_id} onChange={(e) => updateDraft("record_id", e.target.value)} maxLength={100} className="w-full rounded-lg border border-slate-300 p-2" />
+        </label>
+        <label className="space-y-1 text-sm"><span className="font-medium text-slate-700">{t.actor}</span>
+          <input value={draft.actor_id} onChange={(e) => updateDraft("actor_id", e.target.value)} maxLength={36} className="w-full rounded-lg border border-slate-300 p-2" />
+        </label>
+        <label className="space-y-1 text-sm"><span className="font-medium text-slate-700">{t.from}</span>
+          <input type="date" value={draft.from} onChange={(e) => updateDraft("from", e.target.value)} className="w-full rounded-lg border border-slate-300 p-2" />
+        </label>
+        <label className="space-y-1 text-sm"><span className="font-medium text-slate-700">{t.to}</span>
+          <input type="date" value={draft.to} onChange={(e) => updateDraft("to", e.target.value)} className="w-full rounded-lg border border-slate-300 p-2" />
+        </label>
+        <div className="flex items-end gap-2">
+          <button type="submit" className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white">{t.filter}</button>
+          <button type="button" onClick={clearFilters} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">{t.clear}</button>
+        </div>
+      </form>
+
+      <p className="text-xs text-slate-500">{t.immutable}</p>
+      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <table className="w-full min-w-[900px] text-left text-sm">
+          <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+            <tr><th className="p-3">{t.time}</th><th className="p-3">{t.module}</th><th className="p-3">{t.action}</th><th className="p-3">{t.table}</th><th className="p-3">{t.record}</th><th className="p-3">{t.actor}</th><th className="p-3">{t.description}</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {records.map((record) => <tr key={record.id}>
+              <td className="whitespace-nowrap p-3 text-slate-500">{new Date(record.created_at).toLocaleString()}</td>
+              <td className="p-3 font-medium">{record.module}</td>
+              <td className="p-3">{record.action}</td>
+              <td className="p-3">{record.table_name ?? "—"}</td>
+              <td className="p-3 font-mono text-xs">{record.record_id ? record.record_id.slice(0, 12) : "—"}</td>
+              <td className="p-3 font-mono text-xs">{record.user_id ? record.user_id.slice(0, 12) : t.noActor}</td>
+              <td className="max-w-[260px] p-3 text-slate-600">{record.description ?? "—"}</td>
+            </tr>)}
+          </tbody>
+        </table>
+        {!loading && !error && records.length === 0 && <p className="p-6 text-center text-sm text-slate-500">{t.noRows}</p>}
+        {loading && <p className="p-6 text-center text-sm text-slate-500">{t.loading}</p>}
+      </div>
+
+      <footer className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
+        <span>{total.toLocaleString()} {t.total}</span>
+        <div className="flex items-center gap-3">
+          <button type="button" disabled={loading || page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">{t.previous}</button>
+          <span>{t.page} {page} {t.of} {totalPages}</span>
+          <button type="button" disabled={loading || page >= totalPages} onClick={() => setPage((value) => value + 1)} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">{t.next}</button>
+        </div>
+      </footer>
+    </section>
+  );
+}
