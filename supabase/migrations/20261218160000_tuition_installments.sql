@@ -80,7 +80,7 @@ BEGIN
  INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description,new_values) VALUES(auth.uid(),'TUITION_FEE_SCHEDULE_CREATED','tuition','tuition_fee_schedules',v_id,'Tuition fee schedule created',jsonb_build_object('academic_year',p_year,'version',v_version,'study_mode',p_mode,'currency',p_currency));
  RETURN v_id;
 END;$$;
-CREATE FUNCTION public.activate_tuition_fee_schedule(p_id uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+CREATE FUNCTION public.activate_tuition_fee_schedule(p_id uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $tuition$
 DECLARE v public.tuition_fee_schedules%ROWTYPE;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('tuition','manage_schedules') THEN RAISE EXCEPTION 'Permission denied' USING ERRCODE='42501';END IF;
@@ -88,7 +88,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'Draft schedule not found' USING ERRCODE='P0002';END IF;
  UPDATE public.tuition_fee_schedules SET status='superseded' WHERE academic_year=v.academic_year AND lower(faculty_name)=lower(v.faculty_name) AND lower(department_name)=lower(v.department_name) AND study_level=v.study_level AND study_mode=v.study_mode AND status='active';
  UPDATE public.tuition_fee_schedules SET status='active' WHERE id=p_id;
-END;$;
+END;$tuition$;
 CREATE FUNCTION public.create_tuition_installment_plan(p_name text,p_year text,p_source text,p_lines jsonb)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v_id uuid;v_total numeric;v_count int;
