@@ -28,3 +28,14 @@ describe("Procurement and Expenses module permissions", () => {
     expect(canAccessModule("Expenses & Suppliers", ["expenses.create"])).toBe(false);
   });
 });
+
+
+describe("Settings & Users module permissions", () => {
+  it("is available to user or role administrators only", () => {
+    expect(canAccessModule("Settings & Users", ["users.view"])).toBe(true);
+    expect(canAccessModule("Settings & Users", ["roles.view"])).toBe(true);
+    expect(canAccessModule("Settings & Users", ["roles.manage"])).toBe(true);
+    expect(canAccessModule("Settings & Users", ["accounting.view"])).toBe(false);
+    expect(canAccessModule("Settings & Users", ["settings.manage"])).toBe(false);
+  });
+});

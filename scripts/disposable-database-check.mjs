@@ -184,6 +184,7 @@ try {
     "fixed_assets_security.sql",
     "student_finance_security.sql",
     "tuition_installments_security.sql",
+    "settings_users_admin_security.sql",
     "procurement_creation_audit.sql",
     "purchase_order_draft_status_hardening.sql",
     "r1_accounting_privileges.sql",

@@ -14,6 +14,7 @@ import FixedAssetsPanel from "@/components/fixed-assets-panel";
 import StudentFinancePanel from "@/components/student-finance-panel";
 import TuitionInstallmentsPanel from "@/components/tuition-installments-panel";
 import TuitionReportsPanel from "@/components/tuition-reports-panel";
+import SettingsUsersPanel from "@/components/settings-users-panel";
 import { canAccessModule } from "@/src/lib/module-permissions";
 import {
   formatMonetaryAmount,
@@ -1201,6 +1202,8 @@ export default function Home() {
                   canViewAudit={(permissions?.includes("assets.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
                 />
               </div>
+            ) : displayedActive === "Settings & Users" ? (
+              <SettingsUsersPanel permissions={permissions ?? []} language={language} />
             ) : (
               <>
                 <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
