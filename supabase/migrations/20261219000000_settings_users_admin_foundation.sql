@@ -179,8 +179,6 @@ BEGIN
   PERFORM private.admin_require_permission('roles', 'manage');
   PERFORM pg_catalog.pg_advisory_xact_lock(81422061);
   PERFORM private.admin_require_permission('roles', 'manage');
-  PERFORM pg_catalog.pg_advisory_xact_lock(81422061);
-  PERFORM private.admin_require_permission('roles', 'manage');
   IF p_name IS NULL OR length(btrim(p_name)) NOT BETWEEN 2 AND 100 THEN
     RAISE EXCEPTION 'Role name must contain between 2 and 100 characters.';
   END IF;
@@ -215,6 +213,8 @@ AS $function$
 DECLARE
   v_old public.roles%ROWTYPE;
 BEGIN
+  PERFORM private.admin_require_permission('roles', 'manage');
+  PERFORM pg_catalog.pg_advisory_xact_lock(81422061);
   PERFORM private.admin_require_permission('roles', 'manage');
   IF p_name IS NULL OR length(btrim(p_name)) NOT BETWEEN 2 AND 100 THEN
     RAISE EXCEPTION 'Role name must contain between 2 and 100 characters.';
