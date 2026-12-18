@@ -36,5 +36,6 @@ describe("Settings & Users module permissions", () => {
     expect(canAccessModule("Settings & Users", ["roles.view"])).toBe(true);
     expect(canAccessModule("Settings & Users", ["roles.manage"])).toBe(true);
     expect(canAccessModule("Settings & Users", ["accounting.view"])).toBe(false);
+    expect(canAccessModule("Settings & Users", ["settings.manage"])).toBe(false);
   });
 });
