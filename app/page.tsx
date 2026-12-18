@@ -15,6 +15,7 @@ import StudentFinancePanel from "@/components/student-finance-panel";
 import TuitionInstallmentsPanel from "@/components/tuition-installments-panel";
 import TuitionReportsPanel from "@/components/tuition-reports-panel";
 import SettingsUsersPanel from "@/components/settings-users-panel";
+import AuditCompliancePanel from "@/components/audit-compliance-panel";
 import { canAccessModule } from "@/src/lib/module-permissions";
 import {
   formatMonetaryAmount,
@@ -1202,6 +1203,8 @@ export default function Home() {
                   canViewAudit={(permissions?.includes("assets.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
                 />
               </div>
+            ) : displayedActive === "Audit & Compliance" ? (
+              <AuditCompliancePanel language={language} />
             ) : displayedActive === "Settings & Users" ? (
               <SettingsUsersPanel permissions={permissions ?? []} language={language} />
             ) : (
