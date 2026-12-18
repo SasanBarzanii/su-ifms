@@ -66,6 +66,7 @@ BEGIN
   END IF;
 
   v_custom_role := public.admin_create_role('settings-custom-created','created by SQL regression');
+  PERFORM public.admin_update_role(v_custom_role,'settings-custom-renamed','updated by SQL regression');
   PERFORM public.admin_set_role_permissions(v_custom_role, ARRAY[v_accounting_permission]);
   PERFORM public.admin_assign_user_role('bbbbbbbb-7000-4000-8000-000000000003',v_custom_role);
 
