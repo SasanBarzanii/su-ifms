@@ -148,7 +148,7 @@ BEGIN
  SELECT * INTO i FROM public.tuition_installments WHERE id=p_installment AND account_id=p_account AND installment_type='scheduled' FOR UPDATE;
  IF a.id IS NULL OR i.id IS NULL THEN RAISE EXCEPTION 'Active account and scheduled installment required' USING ERRCODE='P0002';END IF;
  IF EXISTS(SELECT 1 FROM public.tuition_payments WHERE installment_id=i.id) THEN RAISE EXCEPTION 'Paid installments cannot be adjusted' USING ERRCODE='22023';END IF;
- IF p_type IN('discount','waiver') AND (i.due_date<p_from OR (p_to IS NOT NULL AND i.due_date>p_to)) THEN RAISE EXCEPTION 'Discount effective dates must include the installment due date' USING ERRCODE='22023';END IF;
+ IF i.due_date<p_from OR (p_to IS NOT NULL AND i.due_date>p_to) THEN RAISE EXCEPTION 'Adjustment effective dates must include the installment due date' USING ERRCODE='22023';END IF;
  v_base:=i.original_amount;v_amount:=CASE WHEN p_calc='percentage' THEN round(v_base*p_rate/100,2) ELSE p_rate END;
  IF p_type='waiver' THEN v_amount:=v_base;END IF;
  IF v_amount<=0 OR v_amount>v_base THEN RAISE EXCEPTION 'Adjustment exceeds installment amount' USING ERRCODE='22023';END IF;
