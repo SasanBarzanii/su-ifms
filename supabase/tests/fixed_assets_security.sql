@@ -31,9 +31,9 @@ BEGIN
   RAISE EXCEPTION 'Fixed asset test permissions are missing';
  END IF;
  INSERT INTO public.fixed_assets(asset_tag,asset_name,category,acquisition_date,depreciation_start_date,
-  acquisition_cost,residual_value,useful_life_months,currency_code,location,custodian_name,created_by)
+  acquisition_cost,residual_value,useful_life_months,currency_code,location,custodian_name)
  VALUES('LOCAL-ASSET-001','Synthetic computer','IT equipment','2026-01-01','2026-02-01',
-  1000.00,100.00,10,'IQD','Test location','Test custodian',auth.uid())
+  1000.00,100.00,10,'IQD','Test location','Test custodian')
  RETURNING id INTO v_id;
 
  SELECT monthly_depreciation,accumulated_depreciation,net_book_value,status

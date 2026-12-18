@@ -31,8 +31,8 @@ BEGIN
  WHERE account_code='LOCAL-BUDGET-MGMT-1';
  IF v_account IS NULL THEN RAISE EXCEPTION 'Eligible account was not listed'; END IF;
 
- INSERT INTO public.budget_lines(financial_year,account_id,planned_amount,created_by)
- VALUES(2098,v_account,123456789012345678.90,auth.uid()) RETURNING id INTO v_line;
+ INSERT INTO public.budget_lines(financial_year,account_id,planned_amount)
+ VALUES(2098,v_account,123456789012345678.90) RETURNING id INTO v_line;
  UPDATE public.budget_lines SET planned_amount=987654321098765432.10 WHERE id=v_line;
  SELECT planned_amount::text INTO v_amount FROM public.budget_lines WHERE id=v_line;
  IF v_amount <> '987654321098765432.10' THEN RAISE EXCEPTION 'Exact budget amount was not preserved: %',v_amount; END IF;
