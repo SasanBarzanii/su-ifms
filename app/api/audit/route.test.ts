@@ -62,9 +62,9 @@ describe("Audit register API", () => {
   });
 
   it.each([
-    "page=0", "page=-1", "page_size=100", "module=bad%20module",
+    "page=0", "page=-1", "page=10001", "page_size=100", "module=bad%20module",
     "action=%3Cscript%3E", "actor_id=not-a-uuid", "from=2026-02-30",
-    "from=2026-12-20&to=2026-12-01",
+    "from=2026-12-20&to=2026-12-01", "to=9999-12-31",
   ])("rejects invalid query parameters (%s)", async (query) => {
     const response = await GET(new Request(`http://localhost/api/audit?${query}`));
     expect(response.status).toBe(400);
