@@ -1,0 +1,116 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/src/lib/supabase-server";
+import { requirePermission } from "@/src/lib/authorization";
+
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const MONEY_PATTERN = /^(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,2})?$/;
+
+function validDate(value: unknown): value is string {
+  if (typeof value !== "string" || !DATE_PATTERN.test(value)) return false;
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+function validMoney(value: unknown): value is string {
+  return typeof value === "string" && MONEY_PATTERN.test(value);
+}
+function minorUnits(value: string): bigint {
+  const [whole, fraction = ""] = value.split(".");
+  return BigInt(whole) * 100n + BigInt((fraction + "00").slice(0, 2));
+}
+function validText(value: unknown, max: number, required = false): value is string | null {
+  return value === null && !required || typeof value === "string" &&
+    (required ? value.trim().length > 0 : true) && value.length <= max;
+}
+
+export async function GET(request: Request) {
+  try {
+    if (!(await requirePermission("assets", "view"))) {
+      return NextResponse.json({ error: "You do not have permission to view fixed assets." }, { status: 403 });
+    }
+    const date = new URL(request.url).searchParams.get("as_of_date") ?? new Date().toISOString().slice(0, 10);
+    if (!validDate(date)) return NextResponse.json({ error: "A valid as-of date is required." }, { status: 400 });
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("list_fixed_asset_register", { p_as_of_date: date });
+    if (error) {
+      console.error("Fixed asset register query failed.");
+      return NextResponse.json({ error: "Unable to retrieve fixed assets." }, { status: 500 });
+    }
+    return NextResponse.json({ success: true, as_of_date: date, assets: data ?? [] });
+  } catch {
+    return NextResponse.json({ error: "Unable to load fixed assets." }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    if (!(await requirePermission("assets", "create"))) {
+      return NextResponse.json({ error: "You do not have permission to create fixed assets." }, { status: 403 });
+    }
+    const body = await request.json();
+    const {
+      asset_tag, asset_name, category, description, serial_number, acquisition_date,
+      depreciation_start_date, acquisition_cost, residual_value, useful_life_months,
+      currency_code, location, custodian_name,
+    } = body ?? {};
+
+    if (!validText(asset_tag, 50, true) || !validText(asset_name, 200, true) ||
+        !validText(category, 100, true) || !validText(description, 5000) ||
+        !validText(serial_number, 100) || !validDate(acquisition_date) ||
+        !validDate(depreciation_start_date) || depreciation_start_date < acquisition_date ||
+        !validMoney(acquisition_cost) || minorUnits(acquisition_cost) <= 0n ||
+        !validMoney(residual_value) || minorUnits(residual_value) > minorUnits(acquisition_cost) ||
+        !Number.isInteger(useful_life_months) || useful_life_months < 1 || useful_life_months > 1200 ||
+        typeof currency_code !== "string" || !/^[A-Z]{3}$/.test(currency_code) ||
+        !validText(location, 500) || !validText(custodian_name, 200)) {
+      return NextResponse.json({ error: "Enter valid asset details, dates, currency, cost, residual value, and useful life." }, { status: 400 });
+    }
+
+    const supabase = await createClient();
+    const { error } = await supabase.from("fixed_assets").insert({
+      asset_tag: asset_tag.trim(), asset_name: asset_name.trim(), category: category.trim(),
+      description: description?.trim() || null, serial_number: serial_number?.trim() || null,
+      acquisition_date, depreciation_start_date, acquisition_cost, residual_value,
+      useful_life_months, currency_code, location: location?.trim() || null,
+      custodian_name: custodian_name?.trim() || null,
+    });
+    if (error) {
+      if (error.code === "23505") return NextResponse.json({ error: "An asset with this tag already exists." }, { status: 409 });
+      if (error.code === "23503" || error.code === "23514") return NextResponse.json({ error: "The asset details do not satisfy the database rules." }, { status: 400 });
+      console.error("Fixed asset creation failed.");
+      return NextResponse.json({ error: "Unable to create the fixed asset." }, { status: 500 });
+    }
+    return NextResponse.json({ success: true }, { status: 201 });
+  } catch {
+    return NextResponse.json({ error: "Unable to create the fixed asset." }, { status: 500 });
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    if (!(await requirePermission("assets", "edit"))) {
+      return NextResponse.json({ error: "You do not have permission to edit fixed assets." }, { status: 403 });
+    }
+    const body = await request.json();
+    const { id, asset_name, category, description, serial_number, location, custodian_name } = body ?? {};
+    if (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ||
+        !validText(asset_name, 200, true) || !validText(category, 100, true) ||
+        !validText(description, 5000) || !validText(serial_number, 100) ||
+        !validText(location, 500) || !validText(custodian_name, 200)) {
+      return NextResponse.json({ error: "Enter valid asset details." }, { status: 400 });
+    }
+    const supabase = await createClient();
+    const { data, error } = await supabase.from("fixed_assets").update({
+      asset_name: asset_name.trim(), category: category.trim(),
+      description: description?.trim() || null, serial_number: serial_number?.trim() || null,
+      location: location?.trim() || null, custodian_name: custodian_name?.trim() || null,
+    }).eq("id", id.toLowerCase()).eq("status", "active").select("id").maybeSingle();
+    if (error) {
+      console.error("Fixed asset update failed.");
+      return NextResponse.json({ error: "Unable to update the fixed asset." }, { status: 500 });
+    }
+    if (!data) return NextResponse.json({ error: "The active asset was not found or is not accessible." }, { status: 404 });
+    return NextResponse.json({ success: true });
+  } catch {
+    return NextResponse.json({ error: "Unable to update the fixed asset." }, { status: 500 });
+  }
+}

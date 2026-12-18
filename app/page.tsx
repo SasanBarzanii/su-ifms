@@ -10,6 +10,7 @@ import ProcurementPanel from "@/components/procurement-panel";
 import ExpensesPanel from "@/components/expenses-panel";
 import ExchangeRatesPanel from "@/components/exchange-rates-panel";
 import BudgetManagementPanel from "@/components/budget-management-panel";
+import FixedAssetsPanel from "@/components/fixed-assets-panel";
 import { canAccessModule } from "@/src/lib/module-permissions";
 import {
   formatMonetaryAmount,
@@ -1170,10 +1171,19 @@ export default function Home() {
                 canViewAudit={(permissions?.includes("expenses.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
               />
             ) : displayedActive === "Budgets & Assets" ? (
-              <BudgetManagementPanel
-                canView={permissions?.includes("budget.view") ?? false}
-                canEdit={permissions?.includes("budget.edit") ?? false}
-              />
+              <div className="space-y-8">
+                <BudgetManagementPanel
+                  canView={permissions?.includes("budget.view") ?? false}
+                  canEdit={permissions?.includes("budget.edit") ?? false}
+                />
+                <FixedAssetsPanel
+                  canView={permissions?.includes("assets.view") ?? false}
+                  canCreate={permissions?.includes("assets.create") ?? false}
+                  canEdit={permissions?.includes("assets.edit") ?? false}
+                  canDispose={permissions?.includes("assets.dispose") ?? false}
+                  canViewAudit={(permissions?.includes("assets.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
+                />
+              </div>
             ) : (
               <>
                 <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
