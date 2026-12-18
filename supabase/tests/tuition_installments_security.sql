@@ -12,7 +12,7 @@ WHERE r.name='tuition-admin-test' AND (p.module='tuition' OR (p.module='student_
 INSERT INTO public.user_roles(user_id,role_id) SELECT 'bbbbbbbb-6000-4000-8000-000000000001',id FROM public.roles WHERE name='tuition-admin-test';
 SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
 DO $workflow$
-DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;pay uuid;receipt jsonb;rep jsonb;register jsonb;rejected boolean;
+DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;acc uuid;inst uuid;pay uuid;receipt jsonb;rep jsonb;register jsonb;rejected boolean;
 BEGIN
  sid:=public.create_student_record('TUITION-TEST-1','Tuition Test Student',NULL,NULL,NULL,NULL,DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',DATE '2026-09-15',true);
  sch:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Bachelor','morning',1000000,'IQD',DATE '2026-09-01','Synthetic test schedule');
