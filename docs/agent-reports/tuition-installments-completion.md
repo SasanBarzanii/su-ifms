@@ -83,3 +83,14 @@ The hosted development Supabase project also received the Tuition migrations. A 
 - students, enrollments, fee schedules, installment plans, tuition accounts and payments all remain at zero rows.
 
 **Environment boundary:** changes were made only on `dev/journal-entries-complete` and the authorized development Supabase project. The `main` branch and any future production project were not modified.
+
+
+## Fee schedule approval governance extension
+
+The Student Finance expansion adds a separate `tuition.approve_schedules` permission. A schedule manager can create a new draft version with a revised amount and effective date; a separately authorized approver must activate it using a non-empty official approval reference. The database records the approver, approval timestamp, reference, and previous/new fee details in the audit log. The legacy activation RPC without an approval reference is revoked from client roles.
+
+Student tuition assessment now requires an approved active schedule whose effective period covers the enrollment start date. Each assessment snapshots its annual amount and currency. A later schedule revision does not alter any existing account, installment, payment, or receipt.
+
+No official rates are seeded. Fee amounts, currency, academic year, faculty, department, study level, study mode, effective date, and source/approval references remain entered and governed inside SU-IFMS. This is a configurable mechanism, not a claim that a particular fee or exemption is official. The new approval permission must be assigned to the appropriate approver role; no role assignments are changed automatically.
+
+Automated regression coverage is added for separation of schedule-management and approval permissions, rejection of the legacy activation entry point, approval metadata/audit, and preservation of previously assessed tuition after a fee revision.
