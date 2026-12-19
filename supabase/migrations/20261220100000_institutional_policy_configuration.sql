@@ -91,6 +91,8 @@ BEGIN
  IF (SELECT auth.uid()) IS NULL OR NOT public.has_permission('policy_settings','approve') THEN RAISE EXCEPTION 'You do not have permission to approve institutional settings.'; END IF;
  SELECT * INTO v_draft FROM public.institutional_policy_settings WHERE id=p_setting_id FOR UPDATE;
  IF NOT FOUND OR v_draft.status<>'draft' THEN RAISE EXCEPTION 'Only an existing draft can be approved.'; END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(v_draft.setting_key,0));
+ IF v_draft.status<>'draft' THEN RAISE EXCEPTION 'This draft has already been processed.'; END IF;
  IF v_draft.created_by=(SELECT auth.uid()) THEN RAISE EXCEPTION 'The draft creator cannot approve the same draft.'; END IF;
  IF NULLIF(btrim(p_approval_reference),'') IS NULL OR length(btrim(p_approval_reference))>300 THEN RAISE EXCEPTION 'A valid approval reference is required.'; END IF;
  IF v_draft.value_text IS NULL OR v_draft.effective_from IS NULL THEN RAISE EXCEPTION 'Enter a value and effective start date before approval.'; END IF;
