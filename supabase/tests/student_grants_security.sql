@@ -56,8 +56,12 @@ BEGIN
   OR NOT public.has_permission('student_grants','record_disbursements') THEN
   RAISE EXCEPTION 'Grant manager permissions missing';
  END IF;
- IF public.student_grant_policy_options()->'grant_types'->0->>'value' <> 'synthetic_grant' THEN
-  RAISE EXCEPTION 'Student Grants did not load the institution-configured option list';
+ IF public.student_grant_policy_options()->'grant_types'->0->>'value' <> 'synthetic_grant'
+  OR public.student_grant_policy_options(DATE '2026-09-01')->'grant_types'->0->>'value' <> 'synthetic_grant' THEN
+  RAISE EXCEPTION 'Student Grants did not load the institution-configured option list for the requested effective date';
+ END IF;
+ IF public.student_grant_policy_options(DATE '2030-01-01') <> '{}'::jsonb THEN
+  RAISE EXCEPTION 'Student Grants returned policy options outside their effective date range';
  END IF;
 
  v_student:=public.create_student_record('SU-GRANT-TEST-001','Synthetic Grant Student',NULL,NULL,NULL,NULL,

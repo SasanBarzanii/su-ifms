@@ -94,6 +94,22 @@ $function$;
 ALTER FUNCTION private.student_grant_payer_allowed(text,text,text,date) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.student_grant_payer_allowed(text,text,text,date) FROM PUBLIC, anon, authenticated, service_role;
 
+CREATE OR REPLACE FUNCTION public.student_grant_policy_options(p_on_date date)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $function$
+BEGIN
+  IF p_on_date IS NULL OR auth.uid() IS NULL
+    OR NOT public.has_permission('student_grants','view')
+    OR NOT public.has_permission('student_finance','view') THEN
+    RAISE EXCEPTION 'Student grant policy access is not authorized.' USING ERRCODE = '42501';
+  END IF;
+  RETURN private.student_grant_policy_options(p_on_date);
+END;
+$function$;
+ALTER FUNCTION public.student_grant_policy_options(date) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.student_grant_policy_options(date) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.student_grant_policy_options(date) TO authenticated;
+
 CREATE OR REPLACE FUNCTION public.student_grant_policy_options()
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $function$
