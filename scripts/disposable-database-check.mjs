@@ -183,6 +183,7 @@ try {
     "budget_management_security.sql",
     "fixed_assets_security.sql",
     "student_finance_security.sql",
+    "student_grants_security.sql",
     "tuition_installments_security.sql",
     "settings_users_admin_security.sql",
     "procurement_creation_audit.sql",
