@@ -6,7 +6,7 @@ VALUES
  ('bbbbbbbb-6000-4000-8000-000000000022','authenticated','authenticated','fee-approver@example.invalid','','{}','{}',now(),now());
 INSERT INTO public.permissions(module,action,description) VALUES
  ('student_finance','view','test'),('student_finance','create','test'),('student_finance','manage_enrollments','test'),
- ('tuition','manage_schedules','test'),('tuition','approve_schedules','test'),('tuition','create_accounts','test')
+ ('tuition','view','test'),('tuition','manage_schedules','test'),('tuition','approve_schedules','test'),('tuition','create_accounts','test')
 ON CONFLICT(module,action) DO NOTHING;
 INSERT INTO public.roles(name,description) VALUES
  ('fee-manager-approval-test','synthetic fee schedule manager'),
@@ -14,11 +14,11 @@ INSERT INTO public.roles(name,description) VALUES
 INSERT INTO public.role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
 WHERE r.name='fee-manager-approval-test'
- AND ((p.module='student_finance' AND p.action IN('view','create','manage_enrollments')) OR (p.module='tuition' AND p.action='manage_schedules'));
+ AND ((p.module='student_finance' AND p.action IN('view','create','manage_enrollments')) OR (p.module='tuition' AND p.action IN('view','manage_schedules')));
 INSERT INTO public.role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
 WHERE r.name='fee-approver-approval-test'
- AND ((p.module='student_finance' AND p.action IN('view','create','manage_enrollments')) OR (p.module='tuition' AND p.action IN('manage_schedules','approve_schedules','create_accounts')));
+ AND ((p.module='student_finance' AND p.action IN('view','create','manage_enrollments')) OR (p.module='tuition' AND p.action IN('view','manage_schedules','approve_schedules','create_accounts')));
 INSERT INTO public.user_roles(user_id,role_id)
 SELECT 'bbbbbbbb-6000-4000-8000-000000000021',id FROM public.roles WHERE name='fee-manager-approval-test';
 INSERT INTO public.user_roles(user_id,role_id)
