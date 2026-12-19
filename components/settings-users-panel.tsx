@@ -96,7 +96,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
         const { data, error: auditError } = await supabase
           .from("audit_logs")
           .select("id,action,table_name,record_id,description,created_at")
-          .eq("module", "settings_users")
+          .in("module", ["settings_users", "policy_settings"])
           .order("created_at", { ascending: false })
           .limit(100);
         if (auditError) throw auditError;
