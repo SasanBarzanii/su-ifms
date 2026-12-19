@@ -116,7 +116,7 @@ BEGIN
  ELSIF TG_TABLE_NAME='student_grant_awards' THEN
   v_record:=NEW.id;
   v_action:='STUDENT_GRANT_AWARDED'; v_description:='Student grant award recorded';
-  v_fields:=ARRAY['program_id','student_id','enrollment_id','award_amount','currency','award_dates','eligibility_reference','approval_reference','approved_by'];
+  v_fields:=ARRAY['program_id','student_id','enrollment_id','award_amount','currency','award_dates','eligibility_reference','approval_reference','created_by'];
   INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description,new_values)
   VALUES(auth.uid(),v_action,'student_grants',TG_TABLE_NAME,v_record,v_description,jsonb_build_object('changed_fields',to_jsonb(v_fields)));
  ELSE
