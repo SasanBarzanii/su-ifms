@@ -17,6 +17,7 @@ export async function POST(request: Request) {
       typeof body.award_amount !== "string" || !/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/.test(body.award_amount) || !/[1-9]/.test(body.award_amount) ||
       !["IQD","USD"].includes(String(body.currency)) || !date(body.start_date) ||
       !(body.end_date === null || body.end_date === "" || date(body.end_date)) ||
+      !(body.eligibility_category === undefined || body.eligibility_category === null || body.eligibility_category === "" || (typeof body.eligibility_category === "string" && body.eligibility_category.trim().length <= 200)) ||
       typeof body.eligibility_reference !== "string" || body.eligibility_reference.trim().length < 1 || body.eligibility_reference.length > 1000 ||
       typeof body.approval_reference !== "string" || body.approval_reference.trim().length < 1 || body.approval_reference.length > 1000 ||
       (body.end_date && String(body.end_date) < String(body.start_date))) {
