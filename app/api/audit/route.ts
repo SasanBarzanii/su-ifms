@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requirePermission } from "@/src/lib/authorization";
 import { createClient } from "@/src/lib/supabase-server";
 
-const DATE_PATTERN = /^\\d{4}-\\d{2}-\\d{2}$/;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function validDate(value: string | null) {
@@ -20,7 +20,7 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     const pageRaw = params.get("page") ?? "1";
     const pageSizeRaw = params.get("page_size") ?? "25";
-    if (!/^\\d{1,6}$/.test(pageRaw) || !/^\\d{1,3}$/.test(pageSizeRaw)) {
+    if (!/^\d{1,6}$/.test(pageRaw) || !/^\d{1,3}$/.test(pageSizeRaw)) {
       return NextResponse.json({ error: "Invalid audit pagination." }, { status: 400 });
     }
     const page = Number(pageRaw);
