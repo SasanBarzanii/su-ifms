@@ -76,7 +76,7 @@ CREATE TABLE public.student_grant_disbursements (
  source_reference text NOT NULL CHECK(length(btrim(source_reference)) BETWEEN 1 AND 1000),
  recorded_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
  recorded_at timestamptz NOT NULL DEFAULT now(),
- CHECK(period_end IS NULL OR (period_start IS NOT NULL AND period_end>=period_start))
+ CHECK((period_start IS NULL)=(period_end IS NULL) AND (period_end IS NULL OR period_end>=period_start))
 );
 CREATE UNIQUE INDEX student_grant_disbursement_reference_uq ON public.student_grant_disbursements(award_id,lower(btrim(payment_reference)));
 CREATE INDEX student_grant_disbursements_date_idx ON public.student_grant_disbursements(payment_date DESC,id);
@@ -220,7 +220,7 @@ BEGIN
  SELECT * INTO v_program FROM public.student_grant_programs WHERE id=p_program_id AND status='active' FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'Active grant programme not found.' USING ERRCODE='P0002'; END IF;
  IF p_currency<>v_program.currency OR p_start_date<v_program.effective_from OR
-  (v_program.effective_to IS NOT NULL AND (p_start_date>v_program.effective_to OR (p_end_date IS NOT NULL AND p_end_date>v_program.effective_to))) THEN
+  (v_program.effective_to IS NOT NULL AND (p_start_date>v_program.effective_to OR p_end_date IS NULL OR p_end_date>v_program.effective_to)) THEN
   RAISE EXCEPTION 'Award currency or dates do not match the grant programme.' USING ERRCODE='22023';
  END IF;
  PERFORM 1 FROM public.students WHERE id=p_student_id AND archived_at IS NULL FOR SHARE;
@@ -251,7 +251,7 @@ BEGIN
   OR p_payment_channel NOT IN('cash','bank_transfer','pos','other')
   OR p_payment_reference IS NULL OR length(btrim(p_payment_reference)) NOT BETWEEN 1 AND 120
   OR p_source_reference IS NULL OR length(btrim(p_source_reference)) NOT BETWEEN 1 AND 1000
-  OR (p_period_end IS NOT NULL AND (p_period_start IS NULL OR p_period_end<p_period_start))
+  OR ((p_period_start IS NULL)<>(p_period_end IS NULL)) OR (p_period_end IS NOT NULL AND p_period_end<p_period_start)
  THEN RAISE EXCEPTION 'Invalid grant payment record.' USING ERRCODE='22023'; END IF;
  SELECT a.* INTO v_award FROM public.student_grant_awards a
  WHERE a.id=p_award_id AND a.status='approved' FOR SHARE;
