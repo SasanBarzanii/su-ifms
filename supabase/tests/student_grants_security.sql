@@ -64,7 +64,7 @@ BEGIN
  BEGIN
   PERFORM public.record_student_grant_disbursement(v_award,DATE '2026-10-01',DATE '2026-10-31',
    75000,'USD',DATE '2026-10-31','university','bank_transfer','PAYMENT-TEST-02','Bank statement reference BANK-TEST-02');
- EXCEPTION WHEN check_violation OR raise_exception THEN v_rejected:=true; END;
+ EXCEPTION WHEN SQLSTATE '22023' THEN v_rejected:=true; END;
  IF NOT v_rejected THEN RAISE EXCEPTION 'Disbursement with mismatched currency was accepted'; END IF;
 
  v_rejected:=false;
