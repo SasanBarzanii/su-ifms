@@ -70,10 +70,11 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
   const t = COPY[lang];
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
-  const [records, setRecords] = useState<AuditRecord[]>([]);
+  const [records, setRecords] = useState<AuditRecord[] | null>(null);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const loading = records === null;
   const [error, setError] = useState("");
   const pageSize = 25;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -98,12 +99,10 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
       setRecords([]);
       setTotal(0);
       setError(t.error);
-    } finally {
-      setLoading(false);
     }
   }, [queryString, t.error]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, refreshKey]);
 
   const updateDraft = (key: keyof Filters, value: string) => {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -111,11 +110,15 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
 
   const applyFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setRecords(null);
+    setRefreshKey((value) => value + 1);
     setPage(1);
     setFilters({ ...draft });
   };
 
   const clearFilters = () => {
+    setRecords(null);
+    setRefreshKey((value) => value + 1);
     setDraft(EMPTY_FILTERS);
     setFilters(EMPTY_FILTERS);
     setPage(1);
@@ -130,7 +133,7 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
           <h2 className="text-2xl font-bold text-[#10294b]">{t.title}</h2>
           <p className="mt-1 text-sm text-slate-500">{t.subtitle}</p>
         </div>
-        <button type="button" onClick={() => { setLoading(true); void load(); }} disabled={loading}
+        <button type="button" onClick={() => { setRecords(null); setRefreshKey((value) => value + 1); }} disabled={loading}
           className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">
           {t.refresh}
         </button>
@@ -175,7 +178,7 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
             <tr><th className="p-3">{t.time}</th><th className="p-3">{t.module}</th><th className="p-3">{t.action}</th><th className="p-3">{t.table}</th><th className="p-3">{t.record}</th><th className="p-3">{t.actor}</th><th className="p-3">{t.description}</th></tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {records.map((record) => <tr key={record.id}>
+            {(records ?? []).map((record) => <tr key={record.id}>
               <td className="whitespace-nowrap p-3 text-slate-500">{new Date(record.created_at).toLocaleString()}</td>
               <td className="p-3 font-medium">{record.module}</td>
               <td className="p-3">{record.action}</td>
@@ -186,16 +189,16 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
             </tr>)}
           </tbody>
         </table>
-        {!loading && !error && records.length === 0 && <p className="p-6 text-center text-sm text-slate-500">{t.noRows}</p>}
+        {!loading && !error && records?.length === 0 && <p className="p-6 text-center text-sm text-slate-500">{t.noRows}</p>}
         {loading && <p className="p-6 text-center text-sm text-slate-500">{t.loading}</p>}
       </div>
 
       <footer className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
         <span>{total.toLocaleString()} {t.total}</span>
         <div className="flex items-center gap-3">
-          <button type="button" disabled={loading || page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">{t.previous}</button>
+          <button type="button" disabled={loading || page <= 1} onClick={() => { setRecords(null); setRefreshKey((value) => value + 1); setPage((value) => Math.max(1, value - 1)); }} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">{t.previous}</button>
           <span>{t.page} {page} {t.of} {totalPages}</span>
-          <button type="button" disabled={loading || page >= totalPages} onClick={() => setPage((value) => value + 1)} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">{t.next}</button>
+          <button type="button" disabled={loading || page >= totalPages} onClick={() => { setRecords(null); setRefreshKey((value) => value + 1); setPage((value) => value + 1); }} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">{t.next}</button>
         </div>
       </footer>
     </section>
