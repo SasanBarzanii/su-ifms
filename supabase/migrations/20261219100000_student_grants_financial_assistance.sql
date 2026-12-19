@@ -228,6 +228,11 @@ BEGIN
  IF p_enrollment_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.student_enrollments WHERE id=p_enrollment_id AND student_id=p_student_id) THEN
   RAISE EXCEPTION 'Enrollment does not belong to the selected student.' USING ERRCODE='22023';
  END IF;
+ IF v_program.academic_year IS NOT NULL AND (p_enrollment_id IS NULL OR NOT EXISTS(
+  SELECT 1 FROM public.student_enrollments WHERE id=p_enrollment_id AND student_id=p_student_id AND academic_year=v_program.academic_year
+ )) THEN
+  RAISE EXCEPTION 'A matching academic-year enrollment is required for this grant programme.' USING ERRCODE='22023';
+ END IF;
  INSERT INTO public.student_grant_awards(program_id,student_id,enrollment_id,award_amount,currency,start_date,end_date,
   eligibility_reference,approval_reference,created_by)
  VALUES(p_program_id,p_student_id,p_enrollment_id,p_award_amount,p_currency,p_start_date,p_end_date,
