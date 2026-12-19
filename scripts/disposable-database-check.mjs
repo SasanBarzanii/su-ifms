@@ -185,6 +185,7 @@ try {
     "student_finance_security.sql",
     "student_grants_security.sql",
     "tuition_installments_security.sql",
+    "tuition_fee_schedule_approval_security.sql",
     "settings_users_admin_security.sql",
     "procurement_creation_audit.sql",
     "purchase_order_draft_status_hardening.sql",
