@@ -16,9 +16,9 @@ export async function POST(request: Request) {
     if (!uuid(body.award_id) || (body.period_start !== null && body.period_start !== "" && !date(body.period_start)) ||
       (body.period_end !== null && body.period_end !== "" && !date(body.period_end)) ||
       typeof body.amount !== "string" || !/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/.test(body.amount) || !/[1-9]/.test(body.amount) ||
-      !["IQD","USD"].includes(String(body.currency)) || !date(body.payment_date) ||
-      !["university","government","external","student_reported"].includes(String(body.payer_type)) ||
-      !["cash","bank_transfer","pos","other"].includes(String(body.payment_channel)) ||
+      typeof body.currency !== "string" || !/^[A-Z]{3}$/.test(body.currency) || !date(body.payment_date) ||
+      typeof body.payer_type !== "string" || body.payer_type.trim().length < 1 || body.payer_type.length > 80 ||
+      typeof body.payment_channel !== "string" || body.payment_channel.trim().length < 1 || body.payment_channel.length > 80 ||
       typeof body.payment_reference !== "string" || body.payment_reference.trim().length < 1 || body.payment_reference.length > 120 ||
       typeof body.source_reference !== "string" || body.source_reference.trim().length < 1 || body.source_reference.length > 1000 ||
       (!!body.period_start !== !!body.period_end) || (body.period_end && String(body.period_end) < String(body.period_start))) {
@@ -34,6 +34,7 @@ export async function POST(request: Request) {
     if (error) {
       if (error.code === "23505") return NextResponse.json({ error: "That payment reference is already recorded for this award." }, { status: 409 });
       if (error.code === "42501") return NextResponse.json({ error: "You are not authorized to record this payment." }, { status: 403 });
+      if (error.code === "P0001") return NextResponse.json({ error: "Student Grants payment options or payer rules are not configured for this programme." }, { status: 409 });
       console.error("Student grant disbursement RPC failed.");
       return NextResponse.json({ error: "Unable to record the payment. Verify the approved award, payer, currency and payment dates." }, { status: 400 });
     }
