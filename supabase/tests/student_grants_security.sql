@@ -58,7 +58,7 @@ BEGIN
  PERFORM public.set_student_grant_program_status(v_program,'active');
 
  v_award:=public.create_student_grant_award(v_program,v_student,v_enrollment,75000,'IQD',
-  DATE '2026-09-01',DATE '2027-06-30','Eligibility file reference ELIG-TEST-01',
+  DATE '2026-09-01',DATE '2027-06-30','Residence tier A','Eligibility file reference ELIG-TEST-01',
   'Approval reference APPROVAL-TEST-01');
 
  v_payment:=public.record_student_grant_disbursement(v_award,DATE '2026-09-01',DATE '2026-09-30',
