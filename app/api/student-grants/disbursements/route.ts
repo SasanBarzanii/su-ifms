@@ -8,7 +8,7 @@ const date = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test
 
 export async function POST(request: Request) {
   try {
-    if (!(await requirePermission("student_grants", "record_disbursements"))) {
+    if (!(await requirePermission("student_grants", "view")) || !(await requirePermission("student_grants", "record_disbursements")) || !(await requirePermission("student_finance", "view"))) {
       return NextResponse.json({ error: "You do not have permission to record grant payments." }, { status: 403 });
     }
     let body: Body;
