@@ -30,11 +30,11 @@ DO $manager$
 DECLARE sid uuid;plan_id uuid;sch uuid;rejected boolean;
 BEGIN
  sid:=public.create_student_record('FEE-APPROVAL-1','Fee Approval Student',NULL,NULL,NULL,NULL,DATE '2026-09-01',
-  '2026-2027','Faculty of Science','Computer Science','Master\'s','morning',DATE '2026-09-15',true);
+  '2026-2027','Faculty of Science','Computer Science','Master''s','morning',DATE '2026-09-15',true);
  plan_id:=public.create_tuition_installment_plan('Fee approval test plan','2026-2027',NULL,
   '[{"percentage":100,"due_date":"2026-09-15","label":"Annual fee"}]'::jsonb);
  PERFORM public.activate_tuition_installment_plan(plan_id);
- sch:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Master\'s','morning',
+ sch:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Master''s','morning',
   1000000,'IQD',DATE '2026-09-01','POLICY-FEE-2026');
  rejected:=false;
  BEGIN PERFORM public.activate_tuition_fee_schedule(sch,'APPROVAL-2026-01');
@@ -54,7 +54,7 @@ BEGIN
  PERFORM public.assess_student_tuition(sid,sch,plan_id);
  -- A later approved price revision must not rewrite the first assessed account.
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
- sch:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Master\'s','morning',
+ sch:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Master''s','morning',
   1250000,'IQD',DATE '2026-09-01','POLICY-FEE-REVISION-2026');
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000022',true);
  PERFORM public.activate_tuition_fee_schedule(sch,'APPROVAL-2026-02');
