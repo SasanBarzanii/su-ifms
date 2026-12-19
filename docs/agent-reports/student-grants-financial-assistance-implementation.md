@@ -16,7 +16,8 @@ The public sources describe different grant programmes and rules. Their amounts 
 
 - Replaces the Scholarships navigation placeholder with Student Grants & Financial Assistance.
 - Adds configurable programme records: programme type, funding source and organisation, who administers payment, academic year, payment frequency, optional default amount, currency, effective dates, and official source reference.
-- Adds approved student awards linked to existing student and optional enrollment records.
+- Adds records of externally approved student awards linked to existing student and optional enrollment records. The approval reference identifies the source authorization; the app does not claim to implement an internal maker-checker approval workflow.
+- Monetary values are passed and stored as exact decimal strings; recurring award amounts are per scheduled payment period, while one-time programme amounts are total awards.
 - Requires eligibility and approval reference identifiers; does not collect household income documents or other sensitive evidence files.
 - Adds disbursement evidence with payer classification, payment channel, date/period, payment reference and source reference.
 - Supports separate classification of university-administered payments, direct government/external-funder payments, and record-only programmes.
@@ -29,7 +30,7 @@ The public sources describe different grant programmes and rules. Their amounts 
 - Read access requires both student grant view permission and the existing student-finance view permission at the API/module boundary.
 - Programme management, award recording and disbursement recording use separate permissions.
 - Database functions validate programme status, student status, currency, dates, payer type and required source/approval references.
-- Grant payment evidence is append-only. Audit events record changed-field names, not student identity or document contents.
+- Grant payment evidence is append-only. Audit events record changed-field names, not student identity or document contents. Payment records do not initiate transfers or create journal entries.
 - This module does not initiate bank/cash payments, calculate legal eligibility, decide grant amounts, post journal entries, or create accounting liabilities automatically.
 - It does not duplicate tuition fee discounts/waivers, which remain in Tuition & Installments.
 - Dormitory allocation and occupancy remain outside this financial-support register; the dormitory support category can track a documented financial programme only.
