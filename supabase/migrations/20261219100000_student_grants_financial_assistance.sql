@@ -168,6 +168,7 @@ BEGIN
   OR p_funding_source NOT IN('krg','federal','university','external','other')
   OR p_funding_organization IS NULL OR length(btrim(p_funding_organization)) NOT BETWEEN 1 AND 200
   OR p_administration_mode NOT IN('university_administered','funder_direct','record_only')
+  OR (p_administration_mode='funder_direct' AND p_funding_source='university')
   OR (p_academic_year IS NOT NULL AND (p_academic_year !~ '^[0-9]{4}-[0-9]{4}$' OR substring(p_academic_year,6,4)::int<>substring(p_academic_year,1,4)::int+1))
   OR p_payment_frequency NOT IN('monthly','term','one_time','custom')
   OR (p_default_amount IS NOT NULL AND p_default_amount<=0)
