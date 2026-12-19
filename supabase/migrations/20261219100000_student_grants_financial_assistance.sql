@@ -159,7 +159,7 @@ CREATE FUNCTION public.create_student_grant_program(
 AS $function$
 DECLARE v_id uuid;
 BEGIN
- IF auth.uid() IS NULL OR NOT public.has_permission('student_grants','manage_programs') THEN
+ IF auth.uid() IS NULL OR NOT public.has_permission('student_grants','view') OR NOT public.has_permission('student_grants','manage_programs') THEN
   RAISE EXCEPTION 'Grant programme management permission is required.' USING ERRCODE='42501';
  END IF;
  IF p_code IS NULL OR length(btrim(p_code)) NOT BETWEEN 1 AND 40
@@ -211,7 +211,7 @@ CREATE FUNCTION public.create_student_grant_award(
 AS $function$
 DECLARE v_id uuid; v_program public.student_grant_programs%ROWTYPE;
 BEGIN
- IF auth.uid() IS NULL OR NOT public.has_permission('student_grants','award') THEN
+ IF auth.uid() IS NULL OR NOT public.has_permission('student_grants','view') OR NOT public.has_permission('student_finance','view') OR NOT public.has_permission('student_grants','award') THEN
   RAISE EXCEPTION 'Student grant award permission is required.' USING ERRCODE='42501';
  END IF;
  IF p_program_id IS NULL OR p_student_id IS NULL OR p_award_amount IS NULL OR p_award_amount<=0
@@ -251,7 +251,7 @@ CREATE FUNCTION public.record_student_grant_disbursement(
 AS $function$
 DECLARE v_id uuid; v_award public.student_grant_awards%ROWTYPE; v_mode text; v_funding_source text; v_frequency text; v_paid numeric(18,2);
 BEGIN
- IF auth.uid() IS NULL OR NOT public.has_permission('student_grants','record_disbursements') THEN
+ IF auth.uid() IS NULL OR NOT public.has_permission('student_grants','view') OR NOT public.has_permission('student_finance','view') OR NOT public.has_permission('student_grants','record_disbursements') THEN
   RAISE EXCEPTION 'Grant disbursement recording permission is required.' USING ERRCODE='42501';
  END IF;
  IF p_award_id IS NULL OR p_amount IS NULL OR p_amount<=0 OR p_currency NOT IN('IQD','USD')
