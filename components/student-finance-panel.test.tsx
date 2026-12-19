@@ -9,7 +9,7 @@ describe("Student Finance panel",()=>{
   expect(html).toContain("Student Register");
   expect(html).toContain("Student number");
   expect(html).toContain("Academic year");
-  expect(html).toContain("Master's");
+  expect(html).toContain("Master&#x27;s");
   expect(html).toContain("PhD / Doctorate");
   expect(html).toContain("Higher Diploma");
   expect(html).toContain("Tuition charges and payment plans");
