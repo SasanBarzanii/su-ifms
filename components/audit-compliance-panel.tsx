@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 type AuditRecord = {
   id: string;
@@ -87,22 +87,27 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
     return params.toString();
   }, [filters, page]);
 
-  const load = useCallback(async () => {
-    try {
-      const response = await fetch(`/api/audit?${queryString}`, { cache: "no-store" });
-      const payload = await response.json();
-      if (!response.ok || payload.success !== true) throw new Error("audit_request_failed");
-      setError("");
-      setRecords(payload.records ?? []);
-      setTotal(payload.total ?? 0);
-    } catch {
-      setRecords([]);
-      setTotal(0);
-      setError(t.error);
-    }
-  }, [queryString, t.error]);
-
-  useEffect(() => { void load(); }, [load, refreshKey]);
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const response = await fetch(`/api/audit?${queryString}`, { cache: "no-store" });
+        const payload = await response.json();
+        if (!response.ok || payload.success !== true) throw new Error("audit_request_failed");
+        if (!active) return;
+        setError("");
+        setRecords(payload.records ?? []);
+        setTotal(payload.total ?? 0);
+      } catch {
+        if (!active) return;
+        setRecords([]);
+        setTotal(0);
+        setError(t.error);
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, [queryString, refreshKey, t.error]);
 
   const updateDraft = (key: keyof Filters, value: string) => {
     setDraft((current) => ({ ...current, [key]: value }));
