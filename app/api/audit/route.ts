@@ -29,7 +29,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Invalid audit pagination." }, { status: 400 });
     }
 
-    const module = params.get("module");
+    const moduleFilter = params.get("module");
     const action = params.get("action");
     const table = params.get("table");
     const recordId = params.get("record_id");
@@ -37,7 +37,7 @@ export async function GET(request: Request) {
     const from = params.get("from");
     const to = params.get("to");
 
-    if ((module && !/^[a-z][a-z0-9_]{0,39}$/.test(module)) ||
+    if ((moduleFilter && !/^[a-z][a-z0-9_]{0,39}$/.test(moduleFilter)) ||
         (action && (action.length > 80 || !/^[A-Za-z0-9_. -]+$/.test(action))) ||
         (table && !/^[a-z][a-z0-9_]{0,62}$/.test(table)) ||
         (recordId && recordId.length > 100) ||
@@ -53,7 +53,7 @@ export async function GET(request: Request) {
       .from("audit_logs")
       .select("id,user_id,action,module,table_name,record_id,description,created_at", { count: "exact" });
 
-    if (module) query = query.eq("module", module);
+    if (moduleFilter) query = query.eq("module", moduleFilter);
     if (action) query = query.eq("action", action);
     if (table) query = query.eq("table_name", table);
     if (recordId) query = query.eq("record_id", recordId);
