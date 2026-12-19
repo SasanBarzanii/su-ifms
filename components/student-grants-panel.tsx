@@ -42,7 +42,7 @@ export default function StudentGrantsPanel(p:Props){
   }catch(e){setError(e instanceof Error?e.message:t.error);}finally{setLoading(false);}
  },[p.canAward,t.error]);
  async function loadPolicyOptionsForDate(policyDate:string):Promise<boolean>{try{const r=await fetch("/api/student-grants/policy-options?date="+encodeURIComponent(policyDate),{cache:"no-store"}),d=await r.json();if(!r.ok)throw new Error(d.error||t.error);setPolicyOptions(d.policyOptions??{});return true;}catch(e){setError(e instanceof Error?e.message:t.error);return false;}}
- async function openPayment(a:Award){if(paymentAward===a.id){setPaymentAward("");return;}const program=programs.find(x=>x.id===a.program_id);if(program&&!(await loadPolicyOptionsForDate(program.effective_from)))return;setPaymentForm({...paymentForm,currency:a.currency,amount:"",payer_type:"",payment_channel:""});setPaymentAward(a.id);}
+ async function openPayment(a:Award){if(paymentAward===a.id){setPaymentAward("");return;}setBusy(true);try{if(!(await loadPolicyOptionsForDate(paymentForm.payment_date)))return;setPaymentForm({...paymentForm,currency:a.currency,amount:"",payer_type:"",payment_channel:""});setPaymentAward(a.id);}finally{setBusy(false);}}
  useEffect(()=>{void load();},[load]);
  async function send(url:string,method:string,body:unknown){
   setBusy(true);setError("");setNotice("");
@@ -113,7 +113,7 @@ export default function StudentGrantsPanel(p:Props){
    {paymentAward&&<form onSubmit={recordPayment} className="grid gap-3 border-t bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-3">
     {field(t.amount,paymentForm.amount,v=>setPaymentForm({...paymentForm,amount:v}),"number")}
     <p className="self-center text-sm text-slate-600">{t.currency}: <strong>{paymentForm.currency||"—"}</strong></p>
-    {field(t.paymentDate,paymentForm.payment_date,v=>setPaymentForm({...paymentForm,payment_date:v}),"date")}
+    {field(t.paymentDate,paymentForm.payment_date,v=>{setPaymentForm({...paymentForm,payment_date:v,period_start:"",period_end:""});void loadPolicyOptionsForDate(v);},"date")}
     {field(t.periodStart,paymentForm.period_start,v=>setPaymentForm({...paymentForm,period_start:v}),"date",paymentNeedsPeriod)}
     {field(t.periodEnd,paymentForm.period_end,v=>setPaymentForm({...paymentForm,period_end:v}),"date",paymentNeedsPeriod)}
     {select(t.payer,paymentForm.payer_type,v=>setPaymentForm({...paymentForm,payer_type:v}),optionList("payer_types").filter(([value])=>allowedPayersForSelectedAward.includes(value)))}

@@ -58,8 +58,9 @@ Each `payment_frequencies` option must also include `requires_period` as `true` 
 
 ## Enforcement and historical behavior
 
-- The database validates selected values against the approved configuration version effective on the programme's effective start date.
-- Programme payment-frequency and payer-compatibility behavior therefore continues to use the policy version that governed that programme's effective date, even after a later version is approved.
+- Programme creation validates its option values against the approved configuration effective on the programme start date.
+- Award currency is checked against the policy effective on the award start date.
+- Payment frequency behavior, payer compatibility, currency and payment channel are checked against the approved policy effective on each payment date. A later policy version can therefore govern future payment events for an existing programme without rewriting earlier payment records.
 - Missing option lists, a missing `requires_period` flag, or a missing payer-compatibility mapping block the affected create/payment action; the application does not substitute an assumed rule.
 - Existing grant programmes, awards and disbursement records are not rewritten.
 - The grant register remains readable while configuration is incomplete.

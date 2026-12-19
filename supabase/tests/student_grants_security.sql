@@ -39,7 +39,7 @@ INSERT INTO public.institutional_policy_settings(
  created_by,created_at,approved_by,approved_at,approval_reference
 ) VALUES (
  'student_grants.options','Student Grants','Synthetic grant options','Test-only configuration; no institutional values are seeded.',
- '{"grant_types":[{"value":"synthetic_grant","label_en":"Synthetic grant"}],"funding_sources":[{"value":"synthetic_funder","label_en":"Synthetic funder"}],"administration_modes":[{"value":"synthetic_admin","label_en":"Synthetic administration"}],"payment_frequencies":[{"value":"synthetic_periodic","label_en":"Synthetic periodic","requires_period":true}],"currencies":[{"value":"TST","label_en":"Test currency"},{"value":"ALT","label_en":"Alternate test currency"}],"payer_types":[{"value":"synthetic_payer","label_en":"Synthetic payer"},{"value":"synthetic_other_payer","label_en":"Other synthetic payer"}],"payment_channels":[{"value":"synthetic_channel","label_en":"Synthetic channel"}],"payer_compatibility":{"synthetic_admin|synthetic_funder":["synthetic_payer"]}}',
+ '{"grant_types":[{"value":"synthetic_grant","label_en":"Synthetic grant"}],"funding_sources":[{"value":"synthetic_funder","label_en":"Synthetic funder"}],"administration_modes":[{"value":"synthetic_admin","label_en":"Synthetic administration"}],"payment_frequencies":[{"value":"synthetic_periodic","label_en":"Synthetic periodic","requires_period":true},{"value":"synthetic_missing_period_rule","label_en":"Missing period rule"}],"currencies":[{"value":"TST","label_en":"Test currency"},{"value":"ALT","label_en":"Alternate test currency"}],"payer_types":[{"value":"synthetic_payer","label_en":"Synthetic payer"},{"value":"synthetic_other_payer","label_en":"Other synthetic payer"}],"payment_channels":[{"value":"synthetic_channel","label_en":"Synthetic channel"}],"payer_compatibility":{"synthetic_admin|synthetic_funder":["synthetic_payer"]}}',
  'json',DATE '2026-01-01',DATE '2026-12-31',1,'active',
  'bbbbbbbb-6000-4000-8000-000000000001',now(),
  'bbbbbbbb-6000-4000-8000-000000000002',now(),'SYNTHETIC-GRANT-POLICY-01'
@@ -73,6 +73,13 @@ BEGIN
    'Synthetic funder','synthetic_admin','2026-2027','synthetic_periodic',NULL,'TST',DATE '2026-09-01',NULL,'Synthetic reference');
  EXCEPTION WHEN SQLSTATE 'P0001' THEN v_rejected:=true; END;
  IF NOT v_rejected THEN RAISE EXCEPTION 'A grant programme accepted an option absent from institutional configuration'; END IF;
+
+ v_rejected:=false;
+ BEGIN
+  PERFORM public.create_student_grant_program('TEST-MISSING-FREQUENCY-RULE','Missing frequency rule',NULL,NULL,'synthetic_grant','synthetic_funder',
+   'Synthetic funder','synthetic_admin','2026-2027','synthetic_missing_period_rule',NULL,'TST',DATE '2026-09-01',NULL,'Synthetic reference');
+ EXCEPTION WHEN SQLSTATE 'P0001' THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'A grant programme accepted a payment frequency without requires_period'; END IF;
 
  v_rejected:=false;
  BEGIN
@@ -120,6 +127,13 @@ BEGIN
    1,'TST',DATE '2026-10-31','synthetic_other_payer','synthetic_channel','PAYMENT-TEST-PAYER','Bank statement reference BANK-TEST-PAYER');
  EXCEPTION WHEN SQLSTATE '22023' THEN v_rejected:=true; END;
  IF NOT v_rejected THEN RAISE EXCEPTION 'A payer excluded by the configured programme compatibility rule was accepted'; END IF;
+
+ v_rejected:=false;
+ BEGIN
+  PERFORM public.record_student_grant_disbursement(v_award,DATE '2030-01-01',DATE '2030-01-31',
+   1,'TST',DATE '2030-01-31','synthetic_payer','synthetic_channel','PAYMENT-TEST-OUTSIDE-POLICY','Bank statement reference BANK-TEST-OUTSIDE-POLICY');
+ EXCEPTION WHEN SQLSTATE 'P0001' THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'A grant payment was accepted outside the effective policy date range'; END IF;
 
  v_rejected:=false;
  BEGIN

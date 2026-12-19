@@ -151,6 +151,7 @@ BEGIN
   OR NOT private.student_grant_policy_option_allowed('funding_sources',p_funding_source,p_effective_from)
   OR NOT private.student_grant_policy_option_allowed('administration_modes',p_administration_mode,p_effective_from)
   OR NOT private.student_grant_policy_option_allowed('payment_frequencies',p_payment_frequency,p_effective_from)
+  OR private.student_grant_frequency_requires_period(p_payment_frequency,p_effective_from) IS NULL
   OR NOT private.student_grant_policy_option_allowed('currencies',p_currency,p_effective_from) THEN
   RAISE EXCEPTION 'GRANT_POLICY_NOT_CONFIGURED_OR_OPTION_NOT_ALLOWED' USING ERRCODE='P0001';
  END IF;
@@ -181,7 +182,7 @@ BEGIN
  THEN RAISE EXCEPTION 'Invalid student grant award details.' USING ERRCODE='22023'; END IF;
  SELECT * INTO v_program FROM public.student_grant_programs WHERE id=p_program_id AND status='active' FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'Active grant programme not found.' USING ERRCODE='P0002'; END IF;
- IF NOT private.student_grant_policy_option_allowed('currencies',p_currency,v_program.effective_from) THEN
+ IF NOT private.student_grant_policy_option_allowed('currencies',p_currency,p_start_date) THEN
   RAISE EXCEPTION 'GRANT_POLICY_NOT_CONFIGURED_OR_OPTION_NOT_ALLOWED' USING ERRCODE='P0001';
  END IF;
  IF p_currency<>v_program.currency OR p_start_date<v_program.effective_from OR
@@ -223,13 +224,13 @@ BEGIN
  SELECT a.* INTO v_award FROM public.student_grant_awards a WHERE a.id=p_award_id AND a.status='approved' FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'Approved student grant award not found.' USING ERRCODE='P0002'; END IF;
  SELECT * INTO v_program FROM public.student_grant_programs WHERE id=v_award.program_id;
- IF NOT private.student_grant_policy_option_allowed('currencies',p_currency,v_program.effective_from)
-  OR NOT private.student_grant_policy_option_allowed('payer_types',p_payer_type,v_program.effective_from)
-  OR NOT private.student_grant_policy_option_allowed('payment_channels',p_payment_channel,v_program.effective_from) THEN
+ IF NOT private.student_grant_policy_option_allowed('currencies',p_currency,p_payment_date)
+  OR NOT private.student_grant_policy_option_allowed('payer_types',p_payer_type,p_payment_date)
+  OR NOT private.student_grant_policy_option_allowed('payment_channels',p_payment_channel,p_payment_date) THEN
   RAISE EXCEPTION 'GRANT_POLICY_NOT_CONFIGURED_OR_OPTION_NOT_ALLOWED' USING ERRCODE='P0001';
  END IF;
- v_requires_period:=private.student_grant_frequency_requires_period(v_program.payment_frequency,v_program.effective_from);
- v_payer_allowed:=private.student_grant_payer_allowed(v_program.administration_mode,v_program.funding_source,p_payer_type,v_program.effective_from);
+ v_requires_period:=private.student_grant_frequency_requires_period(v_program.payment_frequency,p_payment_date);
+ v_payer_allowed:=private.student_grant_payer_allowed(v_program.administration_mode,v_program.funding_source,p_payer_type,p_payment_date);
  IF v_requires_period IS NULL OR v_payer_allowed IS NULL THEN
   RAISE EXCEPTION 'GRANT_POLICY_NOT_CONFIGURED_OR_OPTION_NOT_ALLOWED' USING ERRCODE='P0001';
  END IF;

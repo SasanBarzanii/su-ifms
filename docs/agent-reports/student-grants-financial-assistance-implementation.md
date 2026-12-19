@@ -40,6 +40,6 @@ The public sources describe different grant programmes and rules. Their amounts 
 
 ## Institutional configuration integration
 
-The follow-up integration is documented in `student-grants-policy-configuration-integration.md`. It uses the shared effective-dated setting `student_grants.options`; administrators establish values in Settings & Users → Institutional Configuration using a JSON value, then a separate authorized user approves it. Programme policy is resolved at the programme effective start date so a later settings revision does not silently change the rules for an existing programme.
+The follow-up integration is documented in `student-grants-policy-configuration-integration.md`. It uses the shared effective-dated setting `student_grants.options`; administrators establish values in Settings & Users → Institutional Configuration using a JSON value, then a separate authorized user approves it. Programme creation and award currency are validated against the policy effective on their respective start dates. Future payment events use the policy effective on the payment date, so approved rule revisions can govern future payments for existing programmes while prior payment records remain unchanged.
 
 The SQL regression suite uses synthetic values only inside the disposable test database. No production grant options, amounts, payer rules, or currencies are seeded by this integration.
