@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/src/lib/supabase-client";
 
 type PolicySetting = {
@@ -23,7 +23,7 @@ export default function InstitutionalPolicySettingsPanel({permissions,language="
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
  const [settingKey,setSettingKey]=useState(""),[category,setCategory]=useState(""),[label,setLabel]=useState(""),[description,setDescription]=useState(""),[valueType,setValueType]=useState<PolicySetting["value_type"]>("text"),[value,setValue]=useState(""),[from,setFrom]=useState(""),[to,setTo]=useState("");
  const [references,setReferences]=useState<Record<string,string>>({});
- const supabase=createClient();
+ const supabase=useMemo(()=>createClient(),[]);
  const load=useCallback(async()=>{setLoading(true);setError("");try{const {data,error:rpcError}=await supabase.rpc("policy_settings_list");if(rpcError)throw rpcError;setRows((data??[]) as PolicySetting[]);}catch(e){setError(e instanceof Error?e.message:t.error);}finally{setLoading(false);}},[supabase,t.error]);
  useEffect(()=>{void load();},[load]);
  async function createDraft(event:React.FormEvent<HTMLFormElement>){event.preventDefault();setBusy(true);setError("");setMessage("");try{const {error:rpcError}=await supabase.rpc("policy_settings_create_draft",{p_setting_key:settingKey.trim(),p_category:category.trim(),p_label:label.trim(),p_description:description.trim()||null,p_value_text:value===""?null:value,p_value_type:valueType,p_effective_from:from||null,p_effective_to:to||null});if(rpcError)throw rpcError;setSettingKey("");setCategory("");setLabel("");setDescription("");setValue("");setFrom("");setTo("");setMessage(t.saved);await load();}catch(e){setError(e instanceof Error?e.message:t.error);}finally{setBusy(false);}}

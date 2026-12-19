@@ -12,7 +12,7 @@ type AdminAudit = { id: string; action: string; table_name: string | null; recor
 const copy = {
   EN: {
     title: "Settings & Users", subtitle: "Manage registered users, roles and access permissions.",
-    users: "Users", roles: "Roles & permissions", audit: "Administration audit", refresh: "Refresh", loading: "Loading administration data…",
+    users: "Users", roles: "Roles & permissions", audit: "Administration audit", policySettings: "Institutional configuration", refresh: "Refresh", loading: "Loading administration data…",
     noUsers: "No registered users were returned.", noRoles: "No roles are available.", noAudit: "No administration changes have been recorded yet.", action: "Action", record: "Record", date: "Date",
     email: "Email", fullName: "Full name", assignedRoles: "Assigned roles", created: "Registered",
     roleName: "Role name", description: "Description", createRole: "Create role", save: "Save permissions", saveDetails: "Save role details",
@@ -25,7 +25,7 @@ const copy = {
   },
   KU: {
     title: "ڕێکخستنەکان و بەکارهێنەران", subtitle: "بەڕێوەبردنی بەکارهێنەران، ڕۆڵەکان و مۆڵەتەکانی دەستگەیشتن.",
-    users: "بەکارهێنەران", roles: "ڕۆڵ و مۆڵەتەکان", audit: "مێژووی چاودێری بەڕێوەبردن", refresh: "نوێکردنەوە", loading: "داتاکانی بەڕێوەبردن بار دەکرێن…",
+    users: "بەکارهێنەران", roles: "ڕۆڵ و مۆڵەتەکان", audit: "مێژووی چاودێری بەڕێوەبردن", policySettings: "ڕێکخستنی دامەزراوەیی", refresh: "نوێکردنەوە", loading: "داتاکانی بەڕێوەبردن بار دەکرێن…",
     noUsers: "هیچ بەکارهێنەرێک نەدۆزرایەوە.", noRoles: "هیچ ڕۆڵێک بەردەست نییە.", noAudit: "هێشتا هیچ گۆڕانکارییەکی بەڕێوەبردن تۆمار نەکراوە.", action: "کردار", record: "تۆمار", date: "بەروار",
     email: "ئیمەیڵ", fullName: "ناوی تەواو", assignedRoles: "ڕۆڵە دیاریکراوەکان", created: "بەرواری تۆمارکردن",
     roleName: "ناوی ڕۆڵ", description: "وەسف", createRole: "دروستکردنی ڕۆڵ", save: "پاشەکەوتکردنی مۆڵەتەکان", saveDetails: "پاشەکەوتکردنی زانیارییەکانی ڕۆڵ",
@@ -38,7 +38,7 @@ const copy = {
   },
   AR: {
     title: "الإعدادات والمستخدمون", subtitle: "إدارة المستخدمين والأدوار وصلاحيات الوصول.",
-    users: "المستخدمون", roles: "الأدوار والصلاحيات", audit: "سجل تدقيق الإدارة", refresh: "تحديث", loading: "جارٍ تحميل بيانات الإدارة…",
+    users: "المستخدمون", roles: "الأدوار والصلاحيات", audit: "سجل تدقيق الإدارة", policySettings: "الإعدادات المؤسسية", refresh: "تحديث", loading: "جارٍ تحميل بيانات الإدارة…",
     noUsers: "لم يتم العثور على مستخدمين.", noRoles: "لا توجد أدوار متاحة.", noAudit: "لم يتم تسجيل تغييرات إدارية بعد.", action: "الإجراء", record: "السجل", date: "التاريخ",
     email: "البريد الإلكتروني", fullName: "الاسم الكامل", assignedRoles: "الأدوار المعيّنة", created: "تاريخ التسجيل",
     roleName: "اسم الدور", description: "الوصف", createRole: "إنشاء دور", save: "حفظ الصلاحيات", saveDetails: "حفظ تفاصيل الدور",
@@ -204,7 +204,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
       <div className="flex flex-wrap gap-2 border-b pb-3">
         {canViewUsers && <button type="button" onClick={() => setActiveTab("users")} className={`rounded-lg px-4 py-2 text-sm font-semibold ${activeTab === "users" ? "bg-[#10294b] text-white" : "bg-slate-100 text-slate-700"}`}>{t.users}</button>}
         {canViewRoles && <button type="button" onClick={() => setActiveTab("roles")} className={`rounded-lg px-4 py-2 text-sm font-semibold ${activeTab === "roles" ? "bg-[#10294b] text-white" : "bg-slate-100 text-slate-700"}`}>{t.roles}</button>}
-        {canViewPolicySettings && <button type="button" onClick={() => setActiveTab("policies")} className={`rounded-lg px-4 py-2 text-sm font-semibold ${activeTab === "policies" ? "bg-[#10294b] text-white" : "bg-slate-100 text-slate-700"}`}>Institutional configuration</button>}
+        {canViewPolicySettings && <button type="button" onClick={() => setActiveTab("policies")} className={`rounded-lg px-4 py-2 text-sm font-semibold ${activeTab === "policies" ? "bg-[#10294b] text-white" : "bg-slate-100 text-slate-700"}`}>{t.policySettings}</button>}
         {canViewAudit && <button type="button" onClick={() => setActiveTab("audit")} className={`rounded-lg px-4 py-2 text-sm font-semibold ${activeTab === "audit" ? "bg-[#10294b] text-white" : "bg-slate-100 text-slate-700"}`}>{t.audit}</button>}
       </div>
       {loading ? <p className="rounded-xl bg-white p-6 text-sm text-slate-500">{t.loading}</p> : null}
