@@ -247,7 +247,7 @@ CREATE FUNCTION public.record_student_grant_disbursement(
  p_payer_type text,p_payment_channel text,p_payment_reference text,p_source_reference text
 ) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $function$
-DECLARE v_id uuid; v_award public.student_grant_awards%ROWTYPE; v_mode text; v_funding_source text;
+DECLARE v_id uuid; v_award public.student_grant_awards%ROWTYPE; v_mode text; v_funding_source text; v_frequency text;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('student_grants','record_disbursements') THEN
   RAISE EXCEPTION 'Grant disbursement recording permission is required.' USING ERRCODE='42501';
@@ -262,7 +262,10 @@ BEGIN
  SELECT a.* INTO v_award FROM public.student_grant_awards a
  WHERE a.id=p_award_id AND a.status='approved' FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'Approved student grant award not found.' USING ERRCODE='P0002'; END IF;
- SELECT administration_mode,funding_source INTO v_mode,v_funding_source FROM public.student_grant_programs WHERE id=v_award.program_id;
+ SELECT administration_mode,funding_source,payment_frequency INTO v_mode,v_funding_source,v_frequency FROM public.student_grant_programs WHERE id=v_award.program_id;
+ IF v_frequency<>'one_time' AND p_period_start IS NULL THEN
+  RAISE EXCEPTION 'A covered period is required for recurring grant payments.' USING ERRCODE='22023';
+ END IF;
  IF p_currency<>v_award.currency OR p_payment_date<v_award.start_date OR (v_award.end_date IS NOT NULL AND p_payment_date>v_award.end_date)
   OR (p_period_start IS NOT NULL AND (p_period_start<v_award.start_date OR p_period_end>p_payment_date OR p_period_start>p_payment_date OR (v_award.end_date IS NOT NULL AND p_period_end>v_award.end_date))) THEN
   RAISE EXCEPTION 'Payment currency or date does not match the award.' USING ERRCODE='22023';
