@@ -10,8 +10,7 @@ INSERT INTO public.permissions(module,action,description) VALUES
  ('student_finance','view','synthetic grant test'),('student_finance','create','synthetic grant test'),
  ('student_finance','manage_enrollments','synthetic grant test'),
  ('student_grants','view','synthetic grant test'),('student_grants','manage_programs','synthetic grant test'),
- ('student_grants','award','synthetic grant test'),('student_grants','record_disbursements','synthetic grant test'),
- ('student_grants','view_audit','synthetic grant test')
+ ('student_grants','award','synthetic grant test'),('student_grants','record_disbursements','synthetic grant test')
 ON CONFLICT(module,action) DO NOTHING;
 
 INSERT INTO public.roles(name,description) VALUES
