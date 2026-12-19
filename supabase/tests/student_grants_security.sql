@@ -37,7 +37,7 @@ SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
 
 DO $grant_workflow$
-DECLARE v_student uuid; v_program uuid; v_award uuid; v_payment uuid; v_rejected boolean:=false; v_count integer;
+DECLARE v_student uuid; v_enrollment uuid; v_program uuid; v_award uuid; v_payment uuid; v_rejected boolean:=false; v_count integer;
 BEGIN
  IF NOT public.has_permission('student_grants','manage_programs')
   OR NOT public.has_permission('student_grants','award')
@@ -48,6 +48,8 @@ BEGIN
  v_student:=public.create_student_record('SU-GRANT-TEST-001','Synthetic Grant Student',NULL,NULL,NULL,NULL,
   DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor''s','morning',DATE '2026-09-15',true);
 
+ SELECT id INTO v_enrollment FROM public.student_enrollments WHERE student_id=v_student AND is_current;
+
  v_program:=public.create_student_grant_program(
   'TEST-DARMALLA-01','Synthetic Government Student Grant',NULL,NULL,'government_monthly','krg',
   'Synthetic public funder','university_administered','2026-2027','monthly',NULL,'IQD',
@@ -55,7 +57,7 @@ BEGIN
  );
  PERFORM public.set_student_grant_program_status(v_program,'active');
 
- v_award:=public.create_student_grant_award(v_program,v_student,NULL,75000,'IQD',
+ v_award:=public.create_student_grant_award(v_program,v_student,v_enrollment,75000,'IQD',
   DATE '2026-09-01',DATE '2027-06-30','Eligibility file reference ELIG-TEST-01',
   'Approval reference APPROVAL-TEST-01');
 
