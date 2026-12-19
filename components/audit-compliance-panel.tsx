@@ -111,13 +111,11 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
 
   const applyFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setLoading(true);
     setPage(1);
     setFilters({ ...draft });
   };
 
   const clearFilters = () => {
-    setLoading(true);
     setDraft(EMPTY_FILTERS);
     setFilters(EMPTY_FILTERS);
     setPage(1);
@@ -195,9 +193,9 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
       <footer className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
         <span>{total.toLocaleString()} {t.total}</span>
         <div className="flex items-center gap-3">
-          <button type="button" disabled={loading || page <= 1} onClick={() => { setLoading(true); setPage((value) => Math.max(1, value - 1)); }} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">{t.previous}</button>
+          <button type="button" disabled={loading || page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">{t.previous}</button>
           <span>{t.page} {page} {t.of} {totalPages}</span>
-          <button type="button" disabled={loading || page >= totalPages} onClick={() => { setLoading(true); setPage((value) => value + 1); }} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">{t.next}</button>
+          <button type="button" disabled={loading || page >= totalPages} onClick={() => setPage((value) => value + 1)} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">{t.next}</button>
         </div>
       </footer>
     </section>
