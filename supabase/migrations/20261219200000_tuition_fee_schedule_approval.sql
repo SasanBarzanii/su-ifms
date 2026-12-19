@@ -121,3 +121,56 @@ $function$;
 ALTER FUNCTION public.assess_student_tuition(uuid,uuid,uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.assess_student_tuition(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.assess_student_tuition(uuid,uuid,uuid) TO authenticated;
+
+
+-- New schedules can have a bounded effective period. The legacy signature is
+-- revoked so every new schedule records both ends of its effective window.
+REVOKE ALL ON FUNCTION public.create_tuition_fee_schedule(text,text,text,text,text,numeric,text,date,text)
+ FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION public.create_tuition_fee_schedule(
+ p_year text,p_faculty text,p_department text,p_level text,p_mode text,
+ p_fee numeric,p_currency text,p_effective date,p_effective_to date,p_source text
+) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
+DECLARE v_id uuid;v_version int;v_lock_key bigint;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('tuition','manage_schedules') THEN
+  RAISE EXCEPTION 'Permission denied' USING ERRCODE='42501';
+ END IF;
+ IF p_year !~ '^[0-9]{4}-[0-9]{4}$'
+  OR substring(p_year,6,4)::int<>substring(p_year,1,4)::int+1
+  OR length(btrim(p_faculty)) NOT BETWEEN 1 AND 200
+  OR length(btrim(p_department)) NOT BETWEEN 1 AND 200
+  OR length(btrim(p_level)) NOT BETWEEN 1 AND 60
+  OR p_mode NOT IN('morning','parallel','evening')
+  OR p_fee IS NULL OR p_fee<=0 OR p_currency NOT IN('IQD','USD')
+  OR p_effective IS NULL OR (p_effective_to IS NOT NULL AND p_effective_to<p_effective)
+  OR (p_source IS NOT NULL AND length(p_source)>1000)
+ THEN RAISE EXCEPTION 'Invalid fee schedule' USING ERRCODE='22023'; END IF;
+ v_lock_key:=pg_catalog.hashtextextended(concat_ws('|',p_year,lower(btrim(p_faculty)),
+  lower(btrim(p_department)),btrim(p_level),p_mode),0);
+ PERFORM pg_catalog.pg_advisory_xact_lock(v_lock_key);
+ SELECT coalesce(max(version),0)+1 INTO v_version FROM public.tuition_fee_schedules
+ WHERE academic_year=p_year AND lower(faculty_name)=lower(btrim(p_faculty))
+  AND lower(department_name)=lower(btrim(p_department)) AND study_level=btrim(p_level)
+  AND study_mode=p_mode;
+ INSERT INTO public.tuition_fee_schedules(
+  academic_year,faculty_name,department_name,study_level,study_mode,annual_fee,currency,
+  effective_from,effective_to,source_reference,version,created_by)
+ VALUES(p_year,btrim(p_faculty),btrim(p_department),btrim(p_level),p_mode,p_fee,p_currency,
+  p_effective,p_effective_to,nullif(btrim(p_source),''),v_version,auth.uid())
+ RETURNING id INTO v_id;
+ INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description,new_values)
+ VALUES(auth.uid(),'TUITION_FEE_SCHEDULE_CREATED','tuition','tuition_fee_schedules',v_id,
+  'Tuition fee schedule created',jsonb_build_object('academic_year',p_year,'version',v_version,
+  'study_mode',p_mode,'study_level',btrim(p_level),'annual_fee',p_fee::text,
+  'currency',p_currency,'effective_from',p_effective,'effective_to',p_effective_to,
+  'source_reference',p_source));
+ RETURN v_id;
+END;
+$function$;
+ALTER FUNCTION public.create_tuition_fee_schedule(text,text,text,text,text,numeric,text,date,date,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.create_tuition_fee_schedule(text,text,text,text,text,numeric,text,date,date,text)
+ FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.create_tuition_fee_schedule(text,text,text,text,text,numeric,text,date,date,text)
+ TO authenticated;
