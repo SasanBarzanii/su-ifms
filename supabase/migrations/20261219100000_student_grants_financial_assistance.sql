@@ -36,6 +36,9 @@ CREATE TABLE public.student_grant_programs (
  CONSTRAINT student_grant_program_year_check CHECK(academic_year IS NULL OR (academic_year ~ '^[0-9]{4}-[0-9]{4}$' AND substring(academic_year,6,4)::int=substring(academic_year,1,4)::int+1)),
  CONSTRAINT student_grant_program_dates_check CHECK(effective_to IS NULL OR effective_to>=effective_from)
 );
+COMMENT ON COLUMN public.student_grant_programs.default_amount IS 'Default amount per scheduled payment period; for one-time programmes this is the total award amount.';
+COMMENT ON COLUMN public.student_grant_awards.award_amount IS 'Approved amount per scheduled payment period; for one-time programmes this is the total award amount.';
+
 CREATE UNIQUE INDEX student_grant_program_code_ci_uq ON public.student_grant_programs(lower(btrim(program_code)));
 CREATE INDEX student_grant_program_status_idx ON public.student_grant_programs(status,effective_from DESC);
 
