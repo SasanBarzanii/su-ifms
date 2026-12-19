@@ -6,8 +6,7 @@ INSERT INTO public.permissions(module,action,description) VALUES
  ('student_grants','view','View student grant programmes, awards and payment records'),
  ('student_grants','manage_programs','Create and manage student grant programmes'),
  ('student_grants','award','Record approved student grant awards'),
- ('student_grants','record_disbursements','Record grant payment or disbursement evidence'),
- ('student_grants','view_audit','View student grants audit history')
+ ('student_grants','record_disbursements','Record grant payment or disbursement evidence')
 ON CONFLICT(module,action) DO NOTHING;
 
 CREATE TABLE public.student_grant_programs (
