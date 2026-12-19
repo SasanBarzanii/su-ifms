@@ -15,7 +15,7 @@ type Award = {
  student_grant_programs:{name:string;name_ku:string|null;name_ar:string|null;program_code:string;administration_mode:string;funding_source:string;payment_frequency:string}|null;
  students:{student_number:string;full_name:string;full_name_ku:string|null;full_name_ar:string|null}|null;
 };
-type Disbursement = {id:string;award_id:string;amount:string;currency:string;payment_date:string;payer_type:string;payment_reference:string;source_reference:string};
+type Disbursement = {id:string;award_id:string;period_start:string|null;period_end:string|null;amount:string;currency:string;payment_date:string;payer_type:string;payment_reference:string;source_reference:string};
 type Props = {language:string;canView:boolean;canManagePrograms:boolean;canAward:boolean;canRecordDisbursements:boolean};
 const today=()=>new Date().toISOString().slice(0,10);
 const copy={
