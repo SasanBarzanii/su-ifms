@@ -95,9 +95,9 @@ GRANT SELECT ON TABLE public.student_grant_programs,public.student_grant_awards,
 CREATE POLICY student_grant_programs_select_permission ON public.student_grant_programs
  FOR SELECT TO authenticated USING((SELECT auth.uid()) IS NOT NULL AND public.has_permission('student_grants','view'));
 CREATE POLICY student_grant_awards_select_permission ON public.student_grant_awards
- FOR SELECT TO authenticated USING((SELECT auth.uid()) IS NOT NULL AND public.has_permission('student_grants','view'));
+ FOR SELECT TO authenticated USING((SELECT auth.uid()) IS NOT NULL AND public.has_permission('student_grants','view') AND public.has_permission('student_finance','view'));
 CREATE POLICY student_grant_disbursements_select_permission ON public.student_grant_disbursements
- FOR SELECT TO authenticated USING((SELECT auth.uid()) IS NOT NULL AND public.has_permission('student_grants','view'));
+ FOR SELECT TO authenticated USING((SELECT auth.uid()) IS NOT NULL AND public.has_permission('student_grants','view') AND public.has_permission('student_finance','view'));
 
 CREATE FUNCTION public.audit_student_grant_change()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
