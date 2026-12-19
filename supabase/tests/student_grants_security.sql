@@ -83,6 +83,13 @@ BEGIN
 
  v_rejected:=false;
  BEGIN
+  PERFORM public.record_student_grant_disbursement(v_award,DATE '2026-09-01',DATE '2026-09-30',
+   1,'IQD',DATE '2026-09-30','university','bank_transfer','PAYMENT-TEST-04','Bank statement reference BANK-TEST-04');
+ EXCEPTION WHEN SQLSTATE '22023' THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'Grant disbursement above the approved period amount was accepted'; END IF;
+
+ v_rejected:=false;
+ BEGIN
   INSERT INTO public.student_grant_disbursements(award_id,amount,currency,payment_date,payer_type,payment_channel,payment_reference,source_reference)
   VALUES(v_award,1,'IQD',DATE '2026-09-30','university','cash','FORGED-PAYMENT','Forged direct insert');
  EXCEPTION WHEN insufficient_privilege THEN v_rejected:=true; END;
