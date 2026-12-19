@@ -52,8 +52,6 @@ CREATE TABLE public.student_grant_awards (
  eligibility_reference text NOT NULL CHECK(length(btrim(eligibility_reference)) BETWEEN 1 AND 1000),
  approval_reference text NOT NULL CHECK(length(btrim(approval_reference)) BETWEEN 1 AND 1000),
  status text NOT NULL DEFAULT 'approved' CHECK(status IN ('approved','suspended','completed','cancelled')),
- approved_by uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
- approved_at timestamptz NOT NULL DEFAULT now(),
  created_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
  created_at timestamptz NOT NULL DEFAULT now(),
  updated_at timestamptz NOT NULL DEFAULT now(),
@@ -229,9 +227,9 @@ BEGIN
   RAISE EXCEPTION 'Enrollment does not belong to the selected student.' USING ERRCODE='22023';
  END IF;
  INSERT INTO public.student_grant_awards(program_id,student_id,enrollment_id,award_amount,currency,start_date,end_date,
-  eligibility_reference,approval_reference,approved_by,created_by)
+  eligibility_reference,approval_reference,created_by)
  VALUES(p_program_id,p_student_id,p_enrollment_id,p_award_amount,p_currency,p_start_date,p_end_date,
-  btrim(p_eligibility_reference),btrim(p_approval_reference),auth.uid(),auth.uid()) RETURNING id INTO v_id;
+  btrim(p_eligibility_reference),btrim(p_approval_reference),auth.uid()) RETURNING id INTO v_id;
  RETURN v_id;
 END;
 $function$;
@@ -241,7 +239,7 @@ CREATE FUNCTION public.record_student_grant_disbursement(
  p_payer_type text,p_payment_channel text,p_payment_reference text,p_source_reference text
 ) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $function$
-DECLARE v_id uuid; v_award public.student_grant_awards%ROWTYPE; v_mode text;
+DECLARE v_id uuid; v_award public.student_grant_awards%ROWTYPE; v_mode text; v_funding_source text;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('student_grants','record_disbursements') THEN
   RAISE EXCEPTION 'Grant disbursement recording permission is required.' USING ERRCODE='42501';
@@ -256,13 +254,14 @@ BEGIN
  SELECT a.* INTO v_award FROM public.student_grant_awards a
  WHERE a.id=p_award_id AND a.status='approved' FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'Approved student grant award not found.' USING ERRCODE='P0002'; END IF;
- SELECT administration_mode INTO v_mode FROM public.student_grant_programs WHERE id=v_award.program_id;
+ SELECT administration_mode,funding_source INTO v_mode,v_funding_source FROM public.student_grant_programs WHERE id=v_award.program_id;
  IF p_currency<>v_award.currency OR p_payment_date<v_award.start_date OR (v_award.end_date IS NOT NULL AND p_payment_date>v_award.end_date)
-  OR (p_period_start IS NOT NULL AND (p_period_start<v_award.start_date OR (v_award.end_date IS NOT NULL AND p_period_end>v_award.end_date))) THEN
+  OR (p_period_start IS NOT NULL AND (p_period_start<v_award.start_date OR p_period_end>p_payment_date OR p_period_start>p_payment_date OR (v_award.end_date IS NOT NULL AND p_period_end>v_award.end_date))) THEN
   RAISE EXCEPTION 'Payment currency or date does not match the award.' USING ERRCODE='22023';
  END IF;
  IF (v_mode='university_administered' AND p_payer_type<>'university')
-  OR (v_mode='funder_direct' AND p_payer_type NOT IN('government','external')) THEN
+  OR (v_mode='funder_direct' AND ((v_funding_source IN('krg','federal') AND p_payer_type<>'government')
+    OR (v_funding_source IN('external','other') AND p_payer_type<>'external') OR v_funding_source='university')) THEN
   RAISE EXCEPTION 'Payer type does not match the programme administration mode.' USING ERRCODE='22023';
  END IF;
  INSERT INTO public.student_grant_disbursements(award_id,period_start,period_end,amount,currency,payment_date,payer_type,
