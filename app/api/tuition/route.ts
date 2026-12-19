@@ -11,7 +11,7 @@ export async function GET(request:Request){
   const [r,s,f,p,receiptRegister]=await Promise.all([
    db.rpc("get_tuition_register",{p_query:q||null,p_year:u.searchParams.get("year"),p_mode:u.searchParams.get("mode"),p_status:u.searchParams.get("status"),p_start:u.searchParams.get("start_date"),p_end:u.searchParams.get("end_date")}),
    studentsQuery.limit(100),
-   db.from("tuition_fee_schedules").select("id,academic_year,faculty_name,department_name,study_level,study_mode,annual_fee,currency,version,status").limit(500),
+   db.from("tuition_fee_schedules").select("id,academic_year,faculty_name,department_name,study_level,study_mode,annual_fee,currency,version,status,effective_from,effective_to,approval_reference,approved_at").limit(500),
    db.from("tuition_installment_plans").select("id,name,academic_year,status,tuition_installment_plan_lines(sequence_no,percentage,due_date,label)").limit(100),
    db.rpc("get_tuition_receipt_register",{p_query:q||null,p_year:u.searchParams.get("year"),p_start:u.searchParams.get("start_date"),p_end:u.searchParams.get("end_date")})
   ]);
