@@ -18,7 +18,7 @@ The public sources describe different grant programmes and rules. Their amounts 
 - Adds configurable programme records: programme type, funding source and organisation, who administers payment, academic year, payment frequency, optional default amount, currency, effective dates, and official source reference.
 - Adds records of externally approved student awards linked to existing student and optional enrollment records. The approval reference identifies the source authorization; the app does not claim to implement an internal maker-checker approval workflow.
 - Monetary values are passed and stored as exact decimal strings; recurring award amounts are per scheduled payment period, while one-time programme amounts are total awards.
-- Requires eligibility and approval reference identifiers; does not collect household income documents or other sensitive evidence files.
+- Captures an optional policy-defined eligibility category/tier (for example, a university-defined residence tier) without hardcoding category names, and requires eligibility and approval reference identifiers. It does not collect household income documents or other sensitive evidence files.
 - Adds disbursement evidence with payer classification, payment channel, date/period, payment reference and source reference.
 - Supports separate classification of university-administered payments, direct government/external-funder payments, and record-only programmes.
 - Adds English, Kurdish and Arabic interface text with RTL support.
