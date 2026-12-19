@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     const { data, error } = await supabase.rpc("create_student_grant_award", {
       p_program_id: body.program_id, p_student_id: body.student_id, p_enrollment_id: body.enrollment_id || null,
       p_award_amount: body.award_amount, p_currency: body.currency, p_start_date: body.start_date,
-      p_end_date: body.end_date || null, p_eligibility_reference: body.eligibility_reference,
+      p_end_date: body.end_date || null, p_eligibility_category: body.eligibility_category || null, p_eligibility_reference: body.eligibility_reference,
       p_approval_reference: body.approval_reference,
     });
     if (error) {
