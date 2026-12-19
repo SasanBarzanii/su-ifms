@@ -76,6 +76,13 @@ BEGIN
 
  v_rejected:=false;
  BEGIN
+  PERFORM public.record_student_grant_disbursement(v_award,NULL,NULL,75000,'IQD',DATE '2026-10-31',
+   'university','bank_transfer','PAYMENT-TEST-03','Bank statement reference BANK-TEST-03');
+ EXCEPTION WHEN SQLSTATE '22023' THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'Recurring grant disbursement without a covered period was accepted'; END IF;
+
+ v_rejected:=false;
+ BEGIN
   INSERT INTO public.student_grant_disbursements(award_id,amount,currency,payment_date,payer_type,payment_channel,payment_reference,source_reference)
   VALUES(v_award,1,'IQD',DATE '2026-09-30','university','cash','FORGED-PAYMENT','Forged direct insert');
  EXCEPTION WHEN insufficient_privilege THEN v_rejected:=true; END;
