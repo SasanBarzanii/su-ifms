@@ -33,7 +33,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    if (!(await requirePermission("student_grants", "view")) || !(await requirePermission("student_grants", "manage_programs"))) {
+    if (!(await requirePermission("student_grants", "view")) || !(await requirePermission("student_finance", "view")) || !(await requirePermission("student_grants", "manage_programs"))) {
       return NextResponse.json({ error: "You do not have permission to manage grant programmes." }, { status: 403 });
     }
     let body: Body;
