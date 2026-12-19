@@ -8,7 +8,7 @@ const optionalText = (v: unknown, max: number) => v === null || v === "" || (typ
 const date = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + "T00:00:00Z")) && new Date(v + "T00:00:00Z").toISOString().slice(0,10) === v;
 const year = (v: unknown) => v === null || v === "" || (typeof v === "string" && /^\d{4}-\d{4}$/.test(v) && Number(v.slice(5)) === Number(v.slice(0,4)) + 1);
 const oneOf = (v: unknown, allowed: string[]) => typeof v === "string" && allowed.includes(v);
-const amount = (v: unknown) => v === null || v === "" || (typeof v === "string" && /^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,2})?$/.test(v) && /[1-9]/.test(v));
+const amount = (v: unknown) => v === null || v === "" || (typeof v === "string" && /^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/.test(v) && /[1-9]/.test(v));
 
 export async function GET() {
   try {
