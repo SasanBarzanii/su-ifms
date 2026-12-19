@@ -29,7 +29,7 @@ The public sources describe different grant programmes and rules. Their amounts 
 - All three tables have RLS enabled and forced. Authenticated direct table writes are revoked; the app uses permission-checked RPCs.
 - Read access requires both student grant view permission and the existing student-finance view permission at the API/module boundary.
 - Programme management, award recording and disbursement recording use separate permissions. New permissions are registered but are not automatically assigned to existing roles; role access is configured separately in Settings & Users.
-- Database functions validate programme status, student status, academic-year enrollment match, currency, dates, payer type, recurring payment periods and required source/approval references.
+- Database functions validate programme status, student status, academic-year enrollment match, currency, dates, payer type, recurring payment periods and required source/approval references. Disbursement recording locks the award row and prevents payments from exceeding the approved amount for the covered period (or the total one-time award).
 - Grant payment evidence is append-only. Audit events record changed-field names, not student identity or document contents. Payment records do not initiate transfers or create journal entries.
 - This module does not initiate bank/cash payments, calculate legal eligibility, decide grant amounts, post journal entries, or create accounting liabilities automatically.
 - It does not duplicate tuition fee discounts/waivers, which remain in Tuition & Installments.
