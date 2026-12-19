@@ -16,7 +16,7 @@
 
 ## Important integration boundary
 
-This is the shared configuration foundation. Existing modules have not yet been switched to consume every policy key. That work must be performed module by module so existing financial records remain intact and no new default policy is silently applied. Existing records are not rewritten by this migration.
+This is the shared configuration foundation. Student Grants & Financial Assistance is the first module integration, using the `student_grants.options` key for institution-defined lists and payer rules. Other modules will be connected one at a time so existing financial records remain intact and no new default policy is silently applied. Existing records are not rewritten by the integration migration.
 
 ## Operational boundary
 

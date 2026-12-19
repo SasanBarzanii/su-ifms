@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     try { body = await request.json() as Body; } catch { return NextResponse.json({ error: "Invalid request body." }, { status: 400 }); }
     if (!uuid(body.program_id) || !uuid(body.student_id) || (body.enrollment_id !== undefined && body.enrollment_id !== null && body.enrollment_id !== "" && !uuid(body.enrollment_id)) ||
       typeof body.award_amount !== "string" || !/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/.test(body.award_amount) || !/[1-9]/.test(body.award_amount) ||
-      !["IQD","USD"].includes(String(body.currency)) || !date(body.start_date) ||
+      typeof body.currency !== "string" || !/^[A-Z]{3}$/.test(body.currency) || !date(body.start_date) ||
       !(body.end_date === null || body.end_date === "" || date(body.end_date)) ||
       !(body.eligibility_category === undefined || body.eligibility_category === null || body.eligibility_category === "" || (typeof body.eligibility_category === "string" && body.eligibility_category.trim().length <= 200)) ||
       typeof body.eligibility_reference !== "string" || body.eligibility_reference.trim().length < 1 || body.eligibility_reference.length > 1000 ||
@@ -32,6 +32,7 @@ export async function POST(request: Request) {
     });
     if (error) {
       if (error.code === "42501") return NextResponse.json({ error: "You are not authorized to record this award." }, { status: 403 });
+      if (error.code === "P0001") return NextResponse.json({ error: "Student Grants currency options are not configured for this programme, or the selected currency is not allowed." }, { status: 409 });
       console.error("Student grant award RPC failed.");
       return NextResponse.json({ error: "Unable to record the award. Verify that the student and programme are active and the approval reference is valid." }, { status: 400 });
     }

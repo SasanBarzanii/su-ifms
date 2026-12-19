@@ -21,9 +21,9 @@ describe("Student grant programme API",()=>{
     createClientMock.mockResolvedValue({ rpc });
     const body = {
       program_code: "DARMALLA-2026", name: "Government student grant", name_ku: "", name_ar: "",
-      grant_type: "government_monthly", funding_source: "krg", funding_organization: "KRG",
-      administration_mode: "university_administered", academic_year: "2026-2027",
-      payment_frequency: "monthly", default_amount: "100000.25", currency: "IQD",
+      grant_type: "custom_grant", funding_source: "local_funder", funding_organization: "Local funder",
+      administration_mode: "custom_admin", academic_year: "2026-2027",
+      payment_frequency: "every_10_days", default_amount: "100000.25", currency: "EUR",
       effective_from: "2026-09-01", effective_to: "2027-06-30", source_reference: "Circular REF-2026",
     };
     const r = await POST(new Request("http://localhost/api/student-grants", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));

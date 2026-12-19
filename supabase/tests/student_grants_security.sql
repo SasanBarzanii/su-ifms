@@ -33,6 +33,18 @@ WHERE r.name='student-grants-program-viewer-test' AND p.module='student_grants' 
 INSERT INTO public.user_roles(user_id,role_id)
 SELECT 'bbbbbbbb-6000-4000-8000-000000000003',id FROM public.roles WHERE name='student-grants-program-viewer-test';
 
+-- Synthetic test-only policy values prove the module consumes institution-defined options.
+INSERT INTO public.institutional_policy_settings(
+ setting_key,category,label,description,value_text,value_type,effective_from,effective_to,version,status,
+ created_by,created_at,approved_by,approved_at,approval_reference
+) VALUES (
+ 'student_grants.options','Student Grants','Synthetic grant options','Test-only configuration; no institutional values are seeded.',
+ '{"grant_types":[{"value":"synthetic_grant","label_en":"Synthetic grant"}],"funding_sources":[{"value":"synthetic_funder","label_en":"Synthetic funder"}],"administration_modes":[{"value":"synthetic_admin","label_en":"Synthetic administration"}],"payment_frequencies":[{"value":"synthetic_periodic","label_en":"Synthetic periodic","requires_period":true}],"currencies":[{"value":"TST","label_en":"Test currency"},{"value":"ALT","label_en":"Alternate test currency"}],"payer_types":[{"value":"synthetic_payer","label_en":"Synthetic payer"},{"value":"synthetic_other_payer","label_en":"Other synthetic payer"}],"payment_channels":[{"value":"synthetic_channel","label_en":"Synthetic channel"}],"payer_compatibility":{"synthetic_admin|synthetic_funder":["synthetic_payer"]}}',
+ 'json',DATE '2026-01-01',DATE '2026-12-31',1,'active',
+ 'bbbbbbbb-6000-4000-8000-000000000001',now(),
+ 'bbbbbbbb-6000-4000-8000-000000000002',now(),'SYNTHETIC-GRANT-POLICY-01'
+);
+
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
 
@@ -44,25 +56,42 @@ BEGIN
   OR NOT public.has_permission('student_grants','record_disbursements') THEN
   RAISE EXCEPTION 'Grant manager permissions missing';
  END IF;
+ IF public.student_grant_policy_options()->'grant_types'->0->>'value' <> 'synthetic_grant' THEN
+  RAISE EXCEPTION 'Student Grants did not load the institution-configured option list';
+ END IF;
 
  v_student:=public.create_student_record('SU-GRANT-TEST-001','Synthetic Grant Student',NULL,NULL,NULL,NULL,
   DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor''s','morning',DATE '2026-09-15',true);
 
+ v_rejected:=false;
+ BEGIN
+  PERFORM public.create_student_grant_program('TEST-BAD-OPTION','Unsupported option',NULL,NULL,'not_configured','synthetic_funder',
+   'Synthetic funder','synthetic_admin','2026-2027','synthetic_periodic',NULL,'TST',DATE '2026-09-01',NULL,'Synthetic reference');
+ EXCEPTION WHEN SQLSTATE 'P0001' THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'A grant programme accepted an option absent from institutional configuration'; END IF;
+
+ v_rejected:=false;
+ BEGIN
+  PERFORM public.create_student_grant_program('TEST-UNCONFIGURED-DATE','Outside policy dates',NULL,NULL,'synthetic_grant','synthetic_funder',
+   'Synthetic funder','synthetic_admin','2026-2027','synthetic_periodic',NULL,'TST',DATE '2030-01-01',NULL,'Synthetic reference');
+ EXCEPTION WHEN SQLSTATE 'P0001' THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'A grant programme was accepted outside the effective configuration period'; END IF;
+
  SELECT id INTO v_enrollment FROM public.student_enrollments WHERE student_id=v_student AND is_current;
 
  v_program:=public.create_student_grant_program(
-  'TEST-DARMALLA-01','Synthetic Government Student Grant',NULL,NULL,'government_monthly','krg',
-  'Synthetic public funder','university_administered','2026-2027','monthly',NULL,'IQD',
+  'TEST-DARMALLA-01','Synthetic Government Student Grant',NULL,NULL,'synthetic_grant','synthetic_funder',
+  'Synthetic public funder','synthetic_admin','2026-2027','synthetic_periodic',NULL,'TST',
   DATE '2026-09-01',DATE '2027-06-30','Synthetic policy reference GRANT-TEST-01'
  );
  PERFORM public.set_student_grant_program_status(v_program,'active');
 
- v_award:=public.create_student_grant_award(v_program,v_student,v_enrollment,75000,'IQD',
+ v_award:=public.create_student_grant_award(v_program,v_student,v_enrollment,75000,'TST',
   DATE '2026-09-01',DATE '2027-06-30','Residence tier A','Eligibility file reference ELIG-TEST-01',
   'Approval reference APPROVAL-TEST-01');
 
  v_payment:=public.record_student_grant_disbursement(v_award,DATE '2026-09-01',DATE '2026-09-30',
-  75000,'IQD',DATE '2026-09-30','university','bank_transfer','PAYMENT-TEST-01','Bank statement reference BANK-TEST-01');
+  75000,'TST',DATE '2026-09-30','synthetic_payer','synthetic_channel','PAYMENT-TEST-01','Bank statement reference BANK-TEST-01');
 
  SELECT count(*) INTO v_count FROM public.student_grant_disbursements WHERE award_id=v_award;
  IF v_count<>1 OR v_payment IS NULL THEN RAISE EXCEPTION 'Disbursement record was not saved'; END IF;
@@ -70,28 +99,35 @@ BEGIN
  v_rejected:=false;
  BEGIN
   PERFORM public.record_student_grant_disbursement(v_award,DATE '2026-10-01',DATE '2026-10-31',
-   75000,'USD',DATE '2026-10-31','university','bank_transfer','PAYMENT-TEST-02','Bank statement reference BANK-TEST-02');
+   75000,'ALT',DATE '2026-10-31','synthetic_payer','synthetic_channel','PAYMENT-TEST-02','Bank statement reference BANK-TEST-02');
  EXCEPTION WHEN SQLSTATE '22023' THEN v_rejected:=true; END;
  IF NOT v_rejected THEN RAISE EXCEPTION 'Disbursement with mismatched currency was accepted'; END IF;
 
  v_rejected:=false;
  BEGIN
-  PERFORM public.record_student_grant_disbursement(v_award,NULL,NULL,75000,'IQD',DATE '2026-10-31',
-   'university','bank_transfer','PAYMENT-TEST-03','Bank statement reference BANK-TEST-03');
+  PERFORM public.record_student_grant_disbursement(v_award,NULL,NULL,75000,'TST',DATE '2026-10-31',
+   'synthetic_payer','synthetic_channel','PAYMENT-TEST-03','Bank statement reference BANK-TEST-03');
  EXCEPTION WHEN SQLSTATE '22023' THEN v_rejected:=true; END;
  IF NOT v_rejected THEN RAISE EXCEPTION 'Recurring grant disbursement without a covered period was accepted'; END IF;
 
  v_rejected:=false;
  BEGIN
+  PERFORM public.record_student_grant_disbursement(v_award,DATE '2026-10-01',DATE '2026-10-31',
+   1,'TST',DATE '2026-10-31','synthetic_other_payer','synthetic_channel','PAYMENT-TEST-PAYER','Bank statement reference BANK-TEST-PAYER');
+ EXCEPTION WHEN SQLSTATE '22023' THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'A payer excluded by the configured programme compatibility rule was accepted'; END IF;
+
+ v_rejected:=false;
+ BEGIN
   PERFORM public.record_student_grant_disbursement(v_award,DATE '2026-09-01',DATE '2026-09-30',
-   1,'IQD',DATE '2026-09-30','university','bank_transfer','PAYMENT-TEST-04','Bank statement reference BANK-TEST-04');
+   1,'TST',DATE '2026-09-30','synthetic_payer','synthetic_channel','PAYMENT-TEST-04','Bank statement reference BANK-TEST-04');
  EXCEPTION WHEN SQLSTATE '22023' THEN v_rejected:=true; END;
  IF NOT v_rejected THEN RAISE EXCEPTION 'Grant disbursement above the approved period amount was accepted'; END IF;
 
  v_rejected:=false;
  BEGIN
   INSERT INTO public.student_grant_disbursements(award_id,amount,currency,payment_date,payer_type,payment_channel,payment_reference,source_reference)
-  VALUES(v_award,1,'IQD',DATE '2026-09-30','university','cash','FORGED-PAYMENT','Forged direct insert');
+  VALUES(v_award,1,'TST',DATE '2026-09-30','synthetic_payer','synthetic_channel','FORGED-PAYMENT','Forged direct insert');
  EXCEPTION WHEN insufficient_privilege THEN v_rejected:=true; END;
  IF NOT v_rejected THEN RAISE EXCEPTION 'Authenticated client directly inserted a disbursement'; END IF;
 
