@@ -21,7 +21,7 @@ export async function POST(request: Request) {
       !["cash","bank_transfer","pos","other"].includes(String(body.payment_channel)) ||
       typeof body.payment_reference !== "string" || body.payment_reference.trim().length < 1 || body.payment_reference.length > 120 ||
       typeof body.source_reference !== "string" || body.source_reference.trim().length < 1 || body.source_reference.length > 1000 ||
-      (body.period_end && (!body.period_start || String(body.period_end) < String(body.period_start)))) {
+      (!!body.period_start !== !!body.period_end) || (body.period_end && String(body.period_end) < String(body.period_start))) {
       return NextResponse.json({ error: "Check the payment amount, dates, payer and supporting references." }, { status: 400 });
     }
     const supabase = await createClient();
