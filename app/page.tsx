@@ -14,6 +14,7 @@ import FixedAssetsPanel from "@/components/fixed-assets-panel";
 import StudentFinancePanel from "@/components/student-finance-panel";
 import TuitionInstallmentsPanel from "@/components/tuition-installments-panel";
 import TuitionReportsPanel from "@/components/tuition-reports-panel";
+import StudentGrantsPanel from "@/components/student-grants-panel";
 import SettingsUsersPanel from "@/components/settings-users-panel";
 import AuditCompliancePanel from "@/components/audit-compliance-panel";
 import { canAccessModule } from "@/src/lib/module-permissions";
@@ -40,7 +41,7 @@ const modules = [
   { name: "Chart of Accounts", icon: "▦", group: "FINANCE" },
   { name: "Student Finance", icon: "♙", group: "UNIVERSITY" },
   { name: "Tuition & Installments", icon: "▣", group: "UNIVERSITY" },
-  { name: "Scholarships", icon: "◇", group: "UNIVERSITY" },
+  { name: "Student Grants & Financial Assistance", icon: "◇", group: "UNIVERSITY" },
   { name: "Human Resources", icon: "♧", group: "WORKFORCE" },
   { name: "Attendance & Scheduling", icon: "◷", group: "WORKFORCE" },
   { name: "Payroll", icon: "＄", group: "WORKFORCE" },
@@ -1172,6 +1173,14 @@ export default function Home() {
               />
             ) : displayedActive === "Tuition & Installments" ? (
               <TuitionInstallmentsPanel language={language} canView={(permissions?.includes("tuition.view") ?? false) && (permissions?.includes("student_finance.view") ?? false)} canManageSchedules={permissions?.includes("tuition.manage_schedules") ?? false} canAssess={permissions?.includes("tuition.create_accounts") ?? false} canAdjust={permissions?.includes("tuition.adjust") ?? false} canPay={permissions?.includes("tuition.record_payments") ?? false} />
+            ) : displayedActive === "Student Grants & Financial Assistance" ? (
+              <StudentGrantsPanel
+                language={language}
+                canView={(permissions?.includes("student_grants.view") ?? false) && (permissions?.includes("student_finance.view") ?? false)}
+                canManagePrograms={permissions?.includes("student_grants.manage_programs") ?? false}
+                canAward={permissions?.includes("student_grants.award") ?? false}
+                canRecordDisbursements={permissions?.includes("student_grants.record_disbursements") ?? false}
+              />
             ) : displayedActive === "Financial Reports" ? (
               <TuitionReportsPanel language={language} canView={(permissions?.includes("reports.view") ?? false) && (permissions?.includes("reports.view_student_finance") ?? false) && (permissions?.includes("student_finance.view") ?? false) && (permissions?.includes("tuition.view") ?? false)} />
             ) : displayedActive === "Procurement" ? (

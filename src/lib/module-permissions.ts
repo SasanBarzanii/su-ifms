@@ -7,7 +7,7 @@ export const modulePermissions: Record<string, string[]> = {
   "Chart of Accounts": ["accounting.view"],
   "Student Finance": ["student_finance.view"],
   "Tuition & Installments": ["student_finance.view", "tuition.view"],
-  "Scholarships": ["student_finance.view"],
+  "Student Grants & Financial Assistance": ["student_finance.view", "student_grants.view"],
   "Human Resources": ["hr.view"],
   "Attendance & Scheduling": ["hr.manage_attendance"],
   "Payroll": ["payroll.view"],
@@ -27,7 +27,7 @@ export function canAccessModule(
 
   if (!required) return false;
 
-  return moduleName === "Tuition & Installments"
+  return moduleName === "Tuition & Installments" || moduleName === "Student Grants & Financial Assistance"
     ? required.every((permission) => permissions.includes(permission))
     : required.some((permission) => permissions.includes(permission));
 }

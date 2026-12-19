@@ -39,3 +39,14 @@ describe("Settings & Users module permissions", () => {
     expect(canAccessModule("Settings & Users", ["settings.manage"])).toBe(false);
   });
 });
+
+
+describe("Student Grants & Financial Assistance module permissions", () => {
+  it("requires both student finance and grant viewing permissions", () => {
+    const name = "Student Grants & Financial Assistance";
+    expect(modulePermissions[name]).toEqual(["student_finance.view", "student_grants.view"]);
+    expect(canAccessModule(name, ["student_grants.view"])).toBe(false);
+    expect(canAccessModule(name, ["student_finance.view"])).toBe(false);
+    expect(canAccessModule(name, ["student_finance.view", "student_grants.view"])).toBe(true);
+  });
+});
