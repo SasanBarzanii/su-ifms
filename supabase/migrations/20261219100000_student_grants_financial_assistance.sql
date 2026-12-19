@@ -37,7 +37,6 @@ CREATE TABLE public.student_grant_programs (
  CONSTRAINT student_grant_program_dates_check CHECK(effective_to IS NULL OR effective_to>=effective_from)
 );
 COMMENT ON COLUMN public.student_grant_programs.default_amount IS 'Default amount per scheduled payment period; for one-time programmes this is the total award amount.';
-COMMENT ON COLUMN public.student_grant_awards.award_amount IS 'Approved amount per scheduled payment period; for one-time programmes this is the total award amount.';
 
 CREATE UNIQUE INDEX student_grant_program_code_ci_uq ON public.student_grant_programs(lower(btrim(program_code)));
 CREATE INDEX student_grant_program_status_idx ON public.student_grant_programs(status,effective_from DESC);
@@ -61,6 +60,7 @@ CREATE TABLE public.student_grant_awards (
 );
 CREATE INDEX student_grant_awards_student_idx ON public.student_grant_awards(student_id,start_date DESC);
 CREATE INDEX student_grant_awards_program_idx ON public.student_grant_awards(program_id,status,start_date DESC);
+COMMENT ON COLUMN public.student_grant_awards.award_amount IS 'Approved amount per scheduled payment period; for one-time programmes this is the total award amount.';
 
 CREATE TABLE public.student_grant_disbursements (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
