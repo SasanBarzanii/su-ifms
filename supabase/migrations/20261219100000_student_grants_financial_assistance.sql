@@ -50,6 +50,7 @@ CREATE TABLE public.student_grant_awards (
  currency text NOT NULL CHECK(currency IN ('IQD','USD')),
  start_date date NOT NULL,
  end_date date,
+ eligibility_category text CHECK(eligibility_category IS NULL OR length(btrim(eligibility_category))<=200),
  eligibility_reference text NOT NULL CHECK(length(btrim(eligibility_reference)) BETWEEN 1 AND 1000),
  approval_reference text NOT NULL CHECK(length(btrim(approval_reference)) BETWEEN 1 AND 1000),
  status text NOT NULL DEFAULT 'approved' CHECK(status IN ('approved','suspended','completed','cancelled')),
@@ -118,7 +119,7 @@ BEGIN
  ELSIF TG_TABLE_NAME='student_grant_awards' THEN
   v_record:=NEW.id;
   v_action:='STUDENT_GRANT_AWARDED'; v_description:='Student grant award recorded';
-  v_fields:=ARRAY['program_id','student_id','enrollment_id','award_amount','currency','award_dates','eligibility_reference','approval_reference','created_by'];
+  v_fields:=ARRAY['program_id','student_id','enrollment_id','award_amount','currency','award_dates','eligibility_category','eligibility_reference','approval_reference','created_by'];
   INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description,new_values)
   VALUES(auth.uid(),v_action,'student_grants',TG_TABLE_NAME,v_record,v_description,jsonb_build_object('changed_fields',to_jsonb(v_fields)));
  ELSE
@@ -205,7 +206,7 @@ $function$;
 
 CREATE FUNCTION public.create_student_grant_award(
  p_program_id uuid,p_student_id uuid,p_enrollment_id uuid,p_award_amount numeric,p_currency text,
- p_start_date date,p_end_date date,p_eligibility_reference text,p_approval_reference text
+ p_start_date date,p_end_date date,p_eligibility_category text,p_eligibility_reference text,p_approval_reference text
 ) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $function$
 DECLARE v_id uuid; v_program public.student_grant_programs%ROWTYPE;
@@ -215,6 +216,7 @@ BEGIN
  END IF;
  IF p_program_id IS NULL OR p_student_id IS NULL OR p_award_amount IS NULL OR p_award_amount<=0
   OR p_currency NOT IN('IQD','USD') OR p_start_date IS NULL OR (p_end_date IS NOT NULL AND p_end_date<p_start_date)
+  OR (p_eligibility_category IS NOT NULL AND length(btrim(p_eligibility_category))>200)
   OR p_eligibility_reference IS NULL OR length(btrim(p_eligibility_reference)) NOT BETWEEN 1 AND 1000
   OR p_approval_reference IS NULL OR length(btrim(p_approval_reference)) NOT BETWEEN 1 AND 1000
  THEN RAISE EXCEPTION 'Invalid student grant award details.' USING ERRCODE='22023'; END IF;
@@ -235,9 +237,9 @@ BEGIN
   RAISE EXCEPTION 'A matching academic-year enrollment is required for this grant programme.' USING ERRCODE='22023';
  END IF;
  INSERT INTO public.student_grant_awards(program_id,student_id,enrollment_id,award_amount,currency,start_date,end_date,
-  eligibility_reference,approval_reference,created_by)
+  eligibility_category,eligibility_reference,approval_reference,created_by)
  VALUES(p_program_id,p_student_id,p_enrollment_id,p_award_amount,p_currency,p_start_date,p_end_date,
-  btrim(p_eligibility_reference),btrim(p_approval_reference),auth.uid()) RETURNING id INTO v_id;
+  NULLIF(btrim(p_eligibility_category),''),btrim(p_eligibility_reference),btrim(p_approval_reference),auth.uid()) RETURNING id INTO v_id;
  RETURN v_id;
 END;
 $function$;
@@ -285,7 +287,7 @@ $function$;
 
 ALTER FUNCTION public.create_student_grant_program(text,text,text,text,text,text,text,text,text,text,numeric,text,date,date,text) OWNER TO postgres;
 ALTER FUNCTION public.set_student_grant_program_status(uuid,text) OWNER TO postgres;
-ALTER FUNCTION public.create_student_grant_award(uuid,uuid,uuid,numeric,text,date,date,text,text) OWNER TO postgres;
+ALTER FUNCTION public.create_student_grant_award(uuid,uuid,uuid,numeric,text,date,date,text,text,text) OWNER TO postgres;
 ALTER FUNCTION public.record_student_grant_disbursement(uuid,date,date,numeric,text,date,text,text,text,text) OWNER TO postgres;
 
 REVOKE ALL ON FUNCTION public.create_student_grant_program(text,text,text,text,text,text,text,text,text,text,numeric,text,date,date,text) FROM PUBLIC,anon,service_role;
