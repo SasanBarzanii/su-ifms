@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import InstitutionalPolicySettingsPanel from "@/components/institutional-policy-settings-panel";
 import { createClient } from "@/src/lib/supabase-client";
 
 type Permission = { id: string; module: string; action: string; description: string | null };
@@ -58,6 +59,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
   const canViewRoles = permissions.includes("roles.view") || permissions.includes("roles.manage");
   const canManageRoles = permissions.includes("roles.manage");
   const canViewAudit = permissions.includes("audit.view");
+  const canViewPolicySettings = permissions.includes("policy_settings.view") || permissions.includes("policy_settings.manage") || permissions.includes("policy_settings.approve");
   const [users, setUsers] = useState<User[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [availablePermissions, setAvailablePermissions] = useState<Permission[]>([]);
@@ -71,7 +73,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
   const [newRoleDescription, setNewRoleDescription] = useState("");
   const [roleNameDraft, setRoleNameDraft] = useState("");
   const [roleDescriptionDraft, setRoleDescriptionDraft] = useState("");
-  const [activeTab, setActiveTab] = useState<"users" | "roles" | "audit">(canViewUsers ? "users" : canViewRoles ? "roles" : "audit");
+  const [activeTab, setActiveTab] = useState<"users" | "roles" | "policies" | "audit">(canViewUsers ? "users" : canViewRoles ? "roles" : canViewPolicySettings ? "policies" : "audit");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -189,7 +191,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
     return groups;
   }, {});
 
-  if (!canViewUsers && !canViewRoles && !canViewAudit) {
+  if (!canViewUsers && !canViewRoles && !canViewAudit && !canViewPolicySettings) {
     return <section className="rounded-xl border bg-white p-6 text-sm text-slate-600">{t.noPermission}</section>;
   }
 
@@ -202,6 +204,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
       <div className="flex flex-wrap gap-2 border-b pb-3">
         {canViewUsers && <button type="button" onClick={() => setActiveTab("users")} className={`rounded-lg px-4 py-2 text-sm font-semibold ${activeTab === "users" ? "bg-[#10294b] text-white" : "bg-slate-100 text-slate-700"}`}>{t.users}</button>}
         {canViewRoles && <button type="button" onClick={() => setActiveTab("roles")} className={`rounded-lg px-4 py-2 text-sm font-semibold ${activeTab === "roles" ? "bg-[#10294b] text-white" : "bg-slate-100 text-slate-700"}`}>{t.roles}</button>}
+        {canViewPolicySettings && <button type="button" onClick={() => setActiveTab("policies")} className={`rounded-lg px-4 py-2 text-sm font-semibold ${activeTab === "policies" ? "bg-[#10294b] text-white" : "bg-slate-100 text-slate-700"}`}>Institutional configuration</button>}
         {canViewAudit && <button type="button" onClick={() => setActiveTab("audit")} className={`rounded-lg px-4 py-2 text-sm font-semibold ${activeTab === "audit" ? "bg-[#10294b] text-white" : "bg-slate-100 text-slate-700"}`}>{t.audit}</button>}
       </div>
       {loading ? <p className="rounded-xl bg-white p-6 text-sm text-slate-500">{t.loading}</p> : null}
@@ -238,6 +241,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
           </div>
         </div>
       )}
+      {!loading && activeTab === "policies" && canViewPolicySettings && <InstitutionalPolicySettingsPanel permissions={permissions} language={language} />}
       {!loading && activeTab === "audit" && canViewAudit && (
         <div className="overflow-x-auto rounded-xl border bg-white">
           <table className="w-full min-w-[620px] text-left text-sm">
