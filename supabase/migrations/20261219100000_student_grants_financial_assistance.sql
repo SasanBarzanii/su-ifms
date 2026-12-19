@@ -292,9 +292,9 @@ ALTER FUNCTION public.record_student_grant_disbursement(uuid,date,date,numeric,t
 
 REVOKE ALL ON FUNCTION public.create_student_grant_program(text,text,text,text,text,text,text,text,text,text,numeric,text,date,date,text) FROM PUBLIC,anon,service_role;
 REVOKE ALL ON FUNCTION public.set_student_grant_program_status(uuid,text) FROM PUBLIC,anon,service_role;
-REVOKE ALL ON FUNCTION public.create_student_grant_award(uuid,uuid,uuid,numeric,text,date,date,text,text) FROM PUBLIC,anon,service_role;
+REVOKE ALL ON FUNCTION public.create_student_grant_award(uuid,uuid,uuid,numeric,text,date,date,text,text,text) FROM PUBLIC,anon,service_role;
 REVOKE ALL ON FUNCTION public.record_student_grant_disbursement(uuid,date,date,numeric,text,date,text,text,text,text) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.create_student_grant_program(text,text,text,text,text,text,text,text,text,text,numeric,text,date,date,text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.set_student_grant_program_status(uuid,text) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.create_student_grant_award(uuid,uuid,uuid,numeric,text,date,date,text,text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.create_student_grant_award(uuid,uuid,uuid,numeric,text,date,date,text,text,text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_student_grant_disbursement(uuid,date,date,numeric,text,date,text,text,text,text) TO authenticated;
