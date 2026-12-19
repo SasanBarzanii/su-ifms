@@ -31,7 +31,7 @@ export default function StudentGrantsPanel(p:Props){
  const [showProgram,setShowProgram]=useState(false),[showAward,setShowAward]=useState(false),[paymentAward,setPaymentAward]=useState("");
  const [programForm,setProgramForm]=useState({program_code:"",name:"",grant_type:"government_monthly",funding_source:"krg",funding_organization:"",administration_mode:"university_administered",academic_year:"",payment_frequency:"monthly",default_amount:"",currency:"IQD",effective_from:today(),effective_to:"",source_reference:""});
  const [awardForm,setAwardForm]=useState({program_id:"",student_id:"",award_amount:"",currency:"IQD",start_date:today(),end_date:"",eligibility_reference:"",approval_reference:""});
- const [paymentForm,setPaymentForm]=useState({period_start:today(),period_end:"",amount:"",currency:"IQD",payment_date:today(),payer_type:"university",payment_channel:"bank_transfer",payment_reference:"",source_reference:""});
+ const [paymentForm,setPaymentForm]=useState({period_start:"",period_end:"",amount:"",currency:"IQD",payment_date:today(),payer_type:"university",payment_channel:"bank_transfer",payment_reference:"",source_reference:""});
  const load=useCallback(async()=>{
   try{setError("");const r=await fetch("/api/student-grants",{cache:"no-store"}),d=await r.json();if(!r.ok)throw new Error(d.error||t.error);
    setPrograms(d.programs??[]);setAwards(d.awards??[]);setPayments(d.disbursements??[]);
@@ -81,7 +81,7 @@ export default function StudentGrantsPanel(p:Props){
   <section className="rounded-xl border border-slate-200 bg-white">
    <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4"><h4 className="font-bold text-[#10294b]">{t.awards}</h4>{p.canAward&&<button onClick={()=>setShowAward(!showAward)} className="rounded-lg bg-[#10294b] px-3 py-2 text-sm font-semibold text-white">{t.award}</button>}</div>
    {showAward&&<form onSubmit={createAward} className="grid gap-3 border-b bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-3">
-    {select(t.program,awardForm.program_id,v=>{const x=programs.find(a=>a.id===v);setAwardForm({...awardForm,program_id:v,currency:x?.currency??"IQD"});},programs.filter(x=>x.status==="active").map(x=>[x.id,x.name] as [string,string]))}
+    {select(t.program,awardForm.program_id,v=>{const x=programs.find(a=>a.id===v);setAwardForm({...awardForm,program_id:v,currency:x?.currency??"IQD",start_date:x?.effective_from??today(),end_date:x?.effective_to??""});},programs.filter(x=>x.status==="active").map(x=>[x.id,x.name] as [string,string]))}
     {select(t.student,awardForm.student_id,v=>setAwardForm({...awardForm,student_id:v}),students.map(x=>[x.id,x.student_number+" — "+x.full_name] as [string,string]))}
     {field(t.amount,awardForm.award_amount,v=>setAwardForm({...awardForm,award_amount:v}),"number")}
     {select(t.currency,awardForm.currency,v=>setAwardForm({...awardForm,currency:v}),[["IQD","IQD"],["USD","USD"]])}
