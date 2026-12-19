@@ -15,8 +15,8 @@ jobs:
           version: 3.0.0
       - name: Verify migration command
         run: supabase migration new --help
-      - name: Record generation attempt
-        run: echo "Generate the migration after the policy foundation timestamp"
+      - name: Align ephemeral runner clock after the existing policy migration
+        run: sudo date -u -s "2026-12-20 10:05:00"
       - name: Generate migration filename
         run: supabase migration new student_grants_policy_configuration
       - name: Upload generated migration
