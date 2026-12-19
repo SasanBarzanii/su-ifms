@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     try { body = await request.json() as Body; } catch { return NextResponse.json({ error: "Invalid request body." }, { status: 400 }); }
     if (!uuid(body.award_id) || (body.period_start !== null && body.period_start !== "" && !date(body.period_start)) ||
       (body.period_end !== null && body.period_end !== "" && !date(body.period_end)) ||
-      typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount <= 0 ||
+      typeof body.amount !== "string" || !/^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,2})?$/.test(body.amount) || !/[1-9]/.test(body.amount) ||
       !["IQD","USD"].includes(String(body.currency)) || !date(body.payment_date) ||
       !["university","government","external","student_reported"].includes(String(body.payer_type)) ||
       !["cash","bank_transfer","pos","other"].includes(String(body.payment_channel)) ||
