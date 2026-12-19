@@ -22,7 +22,7 @@ The public sources describe different grant programmes and rules. Their amounts 
 - Adds disbursement evidence with payer classification, payment channel, date/period, payment reference and source reference.
 - Supports separate classification of university-administered payments, direct government/external-funder payments, and record-only programmes.
 - Adds English, Kurdish and Arabic interface text with RTL support.
-- Adds permission-protected APIs and database RPCs.
+- Adds permission-protected APIs and database RPCs, with PostgreSQL regression tests wired into the repository's disposable-database CI harness.
 
 ## Security and accounting boundaries
 
