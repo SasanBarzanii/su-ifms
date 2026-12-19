@@ -47,6 +47,7 @@ export async function POST(request: Request) {
       oneOf(body.funding_source, ["krg","federal","university","external","other"]) &&
       text(body.funding_organization, 200) &&
       oneOf(body.administration_mode, ["university_administered","funder_direct","record_only"]) &&
+      !(body.administration_mode === "funder_direct" && body.funding_source === "university") &&
       year(body.academic_year) &&
       oneOf(body.payment_frequency, ["monthly","term","one_time","custom"]) &&
       amount(body.default_amount) && oneOf(body.currency, ["IQD","USD"]) &&
