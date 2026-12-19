@@ -18,7 +18,7 @@ export async function GET() {
     const supabase = await createClient();
     const [programs, awards, disbursements] = await Promise.all([
       supabase.from("student_grant_programs").select("id,program_code,name,name_ku,name_ar,grant_type,funding_source,funding_organization,administration_mode,academic_year,payment_frequency,default_amount,currency,effective_from,effective_to,source_reference,status,created_at").order("created_at", { ascending: false }).limit(250),
-      supabase.from("student_grant_awards").select("id,program_id,student_id,enrollment_id,award_amount,currency,start_date,end_date,eligibility_reference,approval_reference,status,created_at,student_grant_programs(name,name_ku,name_ar,program_code,administration_mode,funding_source),students(student_number,full_name,full_name_ku,full_name_ar)").order("created_at", { ascending: false }).limit(500),
+      supabase.from("student_grant_awards").select("id,program_id,student_id,enrollment_id,award_amount,currency,start_date,end_date,eligibility_reference,approval_reference,status,created_at,student_grant_programs(name,name_ku,name_ar,program_code,administration_mode,funding_source,payment_frequency),students(student_number,full_name,full_name_ku,full_name_ar)").order("created_at", { ascending: false }).limit(500),
       supabase.from("student_grant_disbursements").select("id,award_id,period_start,period_end,amount,currency,payment_date,payer_type,payment_channel,payment_reference,source_reference,recorded_at").order("payment_date", { ascending: false }).limit(1000),
     ]);
     if (programs.error || awards.error || disbursements.error) {
