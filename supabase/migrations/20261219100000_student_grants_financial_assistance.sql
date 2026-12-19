@@ -249,7 +249,7 @@ CREATE FUNCTION public.record_student_grant_disbursement(
  p_payer_type text,p_payment_channel text,p_payment_reference text,p_source_reference text
 ) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $function$
-DECLARE v_id uuid; v_award public.student_grant_awards%ROWTYPE; v_mode text; v_funding_source text; v_frequency text;
+DECLARE v_id uuid; v_award public.student_grant_awards%ROWTYPE; v_mode text; v_funding_source text; v_frequency text; v_paid numeric(18,2);
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('student_grants','record_disbursements') THEN
   RAISE EXCEPTION 'Grant disbursement recording permission is required.' USING ERRCODE='42501';
@@ -262,7 +262,7 @@ BEGIN
   OR ((p_period_start IS NULL)<>(p_period_end IS NULL)) OR (p_period_end IS NOT NULL AND p_period_end<p_period_start)
  THEN RAISE EXCEPTION 'Invalid grant payment record.' USING ERRCODE='22023'; END IF;
  SELECT a.* INTO v_award FROM public.student_grant_awards a
- WHERE a.id=p_award_id AND a.status='approved' FOR SHARE;
+ WHERE a.id=p_award_id AND a.status='approved' FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'Approved student grant award not found.' USING ERRCODE='P0002'; END IF;
  SELECT administration_mode,funding_source,payment_frequency INTO v_mode,v_funding_source,v_frequency FROM public.student_grant_programs WHERE id=v_award.program_id;
  IF v_frequency<>'one_time' AND p_period_start IS NULL THEN
@@ -276,6 +276,15 @@ BEGIN
   OR (v_mode='funder_direct' AND ((v_funding_source IN('krg','federal') AND p_payer_type<>'government')
     OR (v_funding_source IN('external','other') AND p_payer_type<>'external') OR v_funding_source='university')) THEN
   RAISE EXCEPTION 'Payer type does not match the programme administration mode.' USING ERRCODE='22023';
+ END IF;
+ IF v_frequency='one_time' THEN
+  SELECT COALESCE(sum(amount),0) INTO v_paid FROM public.student_grant_disbursements WHERE award_id=p_award_id;
+ ELSE
+  SELECT COALESCE(sum(amount),0) INTO v_paid FROM public.student_grant_disbursements
+   WHERE award_id=p_award_id AND period_start=p_period_start AND period_end=p_period_end;
+ END IF;
+ IF v_paid+p_amount>v_award.award_amount THEN
+  RAISE EXCEPTION 'Payment exceeds the remaining approved amount for this award period.' USING ERRCODE='22023';
  END IF;
  INSERT INTO public.student_grant_disbursements(award_id,period_start,period_end,amount,currency,payment_date,payer_type,
   payment_channel,payment_reference,source_reference,recorded_by)
