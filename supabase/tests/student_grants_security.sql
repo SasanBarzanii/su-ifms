@@ -3,7 +3,8 @@ BEGIN;
 
 INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) VALUES
  ('bbbbbbbb-6000-4000-8000-000000000001','authenticated','authenticated','grant-manager@example.invalid','','{}','{}',now(),now()),
- ('bbbbbbbb-6000-4000-8000-000000000002','authenticated','authenticated','grant-viewer@example.invalid','','{}','{}',now(),now());
+ ('bbbbbbbb-6000-4000-8000-000000000002','authenticated','authenticated','grant-viewer@example.invalid','','{}','{}',now(),now()),
+ ('bbbbbbbb-6000-4000-8000-000000000003','authenticated','authenticated','grant-program-viewer@example.invalid','','{}','{}',now(),now());
 
 INSERT INTO public.permissions(module,action,description) VALUES
  ('student_finance','view','synthetic grant test'),('student_finance','create','synthetic grant test'),
@@ -14,7 +15,7 @@ INSERT INTO public.permissions(module,action,description) VALUES
 ON CONFLICT(module,action) DO NOTHING;
 
 INSERT INTO public.roles(name,description) VALUES
- ('student-grants-manager-test','synthetic'),('student-grants-viewer-test','synthetic');
+ ('student-grants-manager-test','synthetic'),('student-grants-viewer-test','synthetic'),('student-grants-program-viewer-test','synthetic');
 INSERT INTO public.role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
 WHERE r.name='student-grants-manager-test' AND
@@ -27,6 +28,11 @@ INSERT INTO public.user_roles(user_id,role_id)
 SELECT 'bbbbbbbb-6000-4000-8000-000000000001',id FROM public.roles WHERE name='student-grants-manager-test';
 INSERT INTO public.user_roles(user_id,role_id)
 SELECT 'bbbbbbbb-6000-4000-8000-000000000002',id FROM public.roles WHERE name='student-grants-viewer-test';
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE r.name='student-grants-program-viewer-test' AND p.module='student_grants' AND p.action='view';
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT 'bbbbbbbb-6000-4000-8000-000000000003',id FROM public.roles WHERE name='student-grants-program-viewer-test';
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
@@ -114,4 +120,18 @@ BEGIN
 END;
 $grant_viewer$;
 RESET ROLE;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000003',true);
+DO $grant_program_only$
+DECLARE v_programs integer; v_awards integer;
+BEGIN
+ SELECT count(*) INTO v_programs FROM public.student_grant_programs WHERE program_code='TEST-DARMALLA-01';
+ SELECT count(*) INTO v_awards FROM public.student_grant_awards;
+ IF v_programs<>1 THEN RAISE EXCEPTION 'Grant-only viewer should be able to view programme metadata'; END IF;
+ IF v_awards<>0 THEN RAISE EXCEPTION 'Grant-only viewer without student_finance.view read student award records'; END IF;
+END;
+$grant_program_only$;
+RESET ROLE;
 ROLLBACK;
+
