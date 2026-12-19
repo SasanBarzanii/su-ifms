@@ -82,6 +82,7 @@ BEGIN
  SELECT * INTO pl FROM public.tuition_installment_plans
  WHERE id=p_plan AND status='active' AND academic_year=e.academic_year FOR SHARE;
  IF e.id IS NULL OR s.id IS NULL OR pl.id IS NULL
+  OR s.approval_reference IS NULL OR s.approved_by IS NULL OR s.approved_at IS NULL
   OR s.academic_year<>e.academic_year OR s.faculty_name<>e.faculty_name
   OR s.department_name<>e.department_name OR s.study_level<>e.study_level
   OR s.study_mode<>e.study_mode
