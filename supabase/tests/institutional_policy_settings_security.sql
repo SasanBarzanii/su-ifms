@@ -1,0 +1,77 @@
+\set ON_ERROR_STOP on
+BEGIN;
+INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) VALUES
+('cccccccc-7000-4000-8000-000000000001','authenticated','authenticated','policy-maker@example.invalid','','{}','{}',now(),now()),
+('cccccccc-7000-4000-8000-000000000002','authenticated','authenticated','policy-approver@example.invalid','','{}','{}',now(),now()),
+('cccccccc-7000-4000-8000-000000000003','authenticated','authenticated','policy-unauthorized@example.invalid','','{}','{}',now(),now());
+INSERT INTO public.roles(name,description,is_system_role) VALUES
+('policy-maker-test','draft maker',false),('policy-approver-test','separate approver',false),('policy-unauthorized-test','no policy access',false);
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE (r.name='policy-maker-test' AND p.module='policy_settings' AND p.action IN('view','manage'))
+ OR (r.name='policy-approver-test' AND p.module='policy_settings' AND p.action IN('view','approve'));
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT 'cccccccc-7000-4000-8000-000000000001',id FROM public.roles WHERE name='policy-maker-test';
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT 'cccccccc-7000-4000-8000-000000000002',id FROM public.roles WHERE name='policy-approver-test';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','cccccccc-7000-4000-8000-000000000001',true);
+DO $maker_one$
+DECLARE v_blank uuid; v_first uuid; v_rejected boolean:=false;
+BEGIN
+ v_blank:=public.policy_settings_create_draft('student_finance.test_rule','Student Finance','Test rule',NULL,NULL,'number',NULL,NULL);
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.policy_settings_list()) x WHERE x->>'id'=v_blank::text AND x->>'value_text' IS NULL AND x->>'status'='draft') THEN
+  RAISE EXCEPTION 'Blank policy draft was not retained as unconfigured.';
+ END IF;
+ v_first:=public.policy_settings_create_draft('student_finance.test_rule','Student Finance','Test rule',NULL,'1250.00','number','2026-01-01',NULL);
+ BEGIN PERFORM public.policy_settings_approve(v_first,'APPROVAL-SELF'); EXCEPTION WHEN raise_exception THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'Draft creator approved their own policy change.'; END IF;
+END $maker_one$;
+SELECT set_config('request.jwt.claim.sub','cccccccc-7000-4000-8000-000000000002',true);
+DO $approver_one$
+DECLARE v_blank uuid; v_first uuid; v_rejected boolean:=false;
+BEGIN
+ SELECT id INTO v_blank FROM public.institutional_policy_settings WHERE setting_key='student_finance.test_rule' AND version=1;
+ BEGIN PERFORM public.policy_settings_approve(v_blank,'APPROVAL-BLANK'); EXCEPTION WHEN raise_exception THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'A blank policy draft was approved.'; END IF;
+ SELECT id INTO v_first FROM public.institutional_policy_settings WHERE setting_key='student_finance.test_rule' AND version=2;
+ PERFORM public.policy_settings_approve(v_first,'APPROVAL-2026-01');
+END $approver_one$;
+SELECT set_config('request.jwt.claim.sub','cccccccc-7000-4000-8000-000000000001',true);
+DO $maker_two$
+DECLARE v_second uuid;
+BEGIN
+ v_second:=public.policy_settings_create_draft('student_finance.test_rule','Student Finance','Test rule revised',NULL,'1500.00','number','2027-01-01',NULL);
+END $maker_two$;
+SELECT set_config('request.jwt.claim.sub','cccccccc-7000-4000-8000-000000000002',true);
+DO $approver_two$
+DECLARE v_first uuid; v_second uuid;
+BEGIN
+ SELECT id INTO v_first FROM public.institutional_policy_settings WHERE setting_key='student_finance.test_rule' AND version=2;
+ SELECT id INTO v_second FROM public.institutional_policy_settings WHERE setting_key='student_finance.test_rule' AND version=3;
+ PERFORM public.policy_settings_approve(v_second,'APPROVAL-2027-01');
+ IF NOT EXISTS(SELECT 1 FROM public.institutional_policy_settings WHERE id=v_first AND status='superseded' AND effective_to='2026-12-31') THEN
+  RAISE EXCEPTION 'Previous policy version was not preserved with its closing effective date.';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.institutional_policy_settings WHERE id=v_second AND status='active' AND approved_by='cccccccc-7000-4000-8000-000000000002') THEN
+  RAISE EXCEPTION 'Approved policy version was not activated with approver metadata.';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.audit_logs WHERE module='policy_settings' AND action='approve_activate' AND record_id=v_second) THEN
+  RAISE EXCEPTION 'Policy activation audit event is missing.';
+ END IF;
+END $approver_two$;
+SELECT set_config('request.jwt.claim.sub','cccccccc-7000-4000-8000-000000000003',true);
+DO $policy_denied$
+DECLARE v_rejected boolean:=false;
+BEGIN
+ BEGIN PERFORM public.policy_settings_list(); EXCEPTION WHEN raise_exception THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'User without policy permissions listed institutional settings.'; END IF;
+ v_rejected:=false;
+ BEGIN INSERT INTO public.institutional_policy_settings(setting_key,category,label,version) VALUES('x.y','x','x',1); EXCEPTION WHEN insufficient_privilege THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'Direct table write was allowed.'; END IF;
+ v_rejected:=false;
+ BEGIN PERFORM * FROM public.institutional_policy_settings; EXCEPTION WHEN insufficient_privilege THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'Direct table read was allowed.'; END IF;
+END $policy_denied$;
+RESET ROLE;
+ROLLBACK;
