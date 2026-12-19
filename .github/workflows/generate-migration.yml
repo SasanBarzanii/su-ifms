@@ -15,6 +15,8 @@ jobs:
           version: 3.0.0
       - name: Verify migration command
         run: supabase migration new --help
+      - name: Record generation attempt
+        run: echo "Generate the migration after the policy foundation timestamp"
       - name: Generate migration filename
         run: supabase migration new student_grants_policy_configuration
       - name: Upload generated migration
