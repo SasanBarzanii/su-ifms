@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     let body: Body;
     try { body = await request.json() as Body; } catch { return NextResponse.json({ error: "Invalid request body." }, { status: 400 }); }
     if (!uuid(body.program_id) || !uuid(body.student_id) || (body.enrollment_id !== null && body.enrollment_id !== "" && !uuid(body.enrollment_id)) ||
-      typeof body.award_amount !== "string" || !/^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,2})?$/.test(body.award_amount) || !/[1-9]/.test(body.award_amount) ||
+      typeof body.award_amount !== "string" || !/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/.test(body.award_amount) || !/[1-9]/.test(body.award_amount) ||
       !["IQD","USD"].includes(String(body.currency)) || !date(body.start_date) ||
       !(body.end_date === null || body.end_date === "" || date(body.end_date)) ||
       typeof body.eligibility_reference !== "string" || body.eligibility_reference.trim().length < 1 || body.eligibility_reference.length > 1000 ||
