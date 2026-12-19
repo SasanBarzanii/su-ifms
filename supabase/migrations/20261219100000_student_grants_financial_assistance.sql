@@ -159,7 +159,7 @@ CREATE FUNCTION public.create_student_grant_program(
 AS $function$
 DECLARE v_id uuid;
 BEGIN
- IF auth.uid() IS NULL OR NOT public.has_permission('student_grants','view') OR NOT public.has_permission('student_grants','manage_programs') THEN
+ IF auth.uid() IS NULL OR NOT public.has_permission('student_grants','view') OR NOT public.has_permission('student_finance','view') OR NOT public.has_permission('student_grants','manage_programs') THEN
   RAISE EXCEPTION 'Grant programme management permission is required.' USING ERRCODE='42501';
  END IF;
  IF p_code IS NULL OR length(btrim(p_code)) NOT BETWEEN 1 AND 40
@@ -191,7 +191,7 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $function$
 DECLARE v_status text;
 BEGIN
- IF auth.uid() IS NULL OR NOT public.has_permission('student_grants','view') OR NOT public.has_permission('student_grants','manage_programs') THEN
+ IF auth.uid() IS NULL OR NOT public.has_permission('student_grants','view') OR NOT public.has_permission('student_finance','view') OR NOT public.has_permission('student_grants','manage_programs') THEN
   RAISE EXCEPTION 'Grant programme management permission is required.' USING ERRCODE='42501';
  END IF;
  IF p_status NOT IN('active','closed') THEN RAISE EXCEPTION 'Invalid programme status.' USING ERRCODE='22023'; END IF;
