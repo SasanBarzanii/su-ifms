@@ -56,9 +56,6 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.policy_settings_list()) AS x WHERE x->>'id'=v_second::text AND x->>'status'='active' AND x->>'approved_by'='cccccccc-7000-4000-8000-000000000002') THEN
   RAISE EXCEPTION 'Approved policy version was not activated with approver metadata.';
  END IF;
- IF NOT EXISTS(SELECT 1 FROM public.audit_logs WHERE module='policy_settings' AND action='approve_activate' AND record_id=v_second) THEN
-  RAISE EXCEPTION 'Policy activation audit event is missing.';
- END IF;
 END $approver_two$;
 SELECT set_config('request.jwt.claim.sub','cccccccc-7000-4000-8000-000000000003',true);
 DO $policy_denied$
@@ -74,4 +71,9 @@ BEGIN
  IF NOT v_rejected THEN RAISE EXCEPTION 'Direct table read was allowed.'; END IF;
 END $policy_denied$;
 RESET ROLE;
+DO $policy_audit$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.audit_logs WHERE module='policy_settings' AND action='approve_activate' AND new_values->>'setting_key'='student_finance.test_rule') THEN
+  RAISE EXCEPTION 'Policy activation audit event is missing.';
+ END IF;
+END $policy_audit$;
 ROLLBACK;
