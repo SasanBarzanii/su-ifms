@@ -116,3 +116,8 @@ No role assignments were changed. New Student Finance action permissions must be
 - `main` was not modified or merged.
 - The connected development database received only the new Student Finance schema migration; no student records were inserted.
 - The future production database was not touched.
+
+
+## Academic-level coverage extension
+
+The Student Finance enrollment form explicitly offers four supported academic levels: Bachelor's, Master's, PhD / Doctorate, and Higher Diploma. The database continues to retain the level as a recorded value rather than restricting the University to a fixed programme catalogue, so additional or renamed programmes can be represented without inventing an authoritative catalogue. The fee schedule workflow supports separate prices by study level, faculty, department, study mode, academic year, and effective date. Postgraduate fee amounts and employment-based exemptions are not seeded or presumed; they must be entered under an approved University policy and separately approved in the fee schedule workflow.
