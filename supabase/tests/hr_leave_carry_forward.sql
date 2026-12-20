@@ -27,7 +27,7 @@ BEGIN
  END IF;
  SELECT pg_get_functiondef('private.create_hr_leave_carry_forward_batch(text,text,date,date,text)'::regprocedure) INTO def;
  IF position('total_balance' in def)=0 OR position('carry_forward_mode' in def)=0
- OR position('opening_balance' in def)=0 OR position('pg_advisory_xact_lock' in def)=0 THEN
+ OR position('opening_balance' in def)=0 OR position('pg_advisory_xact_lock' in def)=0 OR position('allow_negative_balance' in def)=0 THEN
   RAISE EXCEPTION 'Carry-forward must use explicit total-balance policy and serialized snapshots';
  END IF;
  SELECT pg_get_constraintdef(oid) INTO constraint_def FROM pg_constraint
