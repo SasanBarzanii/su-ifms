@@ -15,6 +15,17 @@ type Asset = {
   monthly_depreciation: string; accumulated_depreciation: string; net_book_value: string;
 };
 
+function normalizeAssetPolicy(value:unknown):AssetPolicy {
+  const source=value&&typeof value==="object"?value as Partial<AssetPolicy>:{};
+  return {
+    categories:Array.isArray(source.categories)?source.categories:[],
+    currencies:Array.isArray(source.currencies)?source.currencies:[],
+    useful_life_months:Array.isArray(source.useful_life_months)?source.useful_life_months.filter((n):n is number=>Number.isInteger(n)&&n>=1&&n<=1200):[],
+    residual_value_max_percent:source.residual_value_max_percent??null,
+    require_supporting_document:source.require_supporting_document??null,
+  };
+}
+
 const today = () => new Date().toISOString().slice(0, 10);
 const emptyForm = () => ({
   asset_tag: "", asset_name: "", category: "", description: "", serial_number: "",
@@ -71,7 +82,7 @@ export default function FixedAssetsPanel({
         const response=await fetch("/api/assets/policy-options?date="+encodeURIComponent(date),{cache:"no-store"});
         const data=await response.json();
         if(!response.ok)throw new Error(data.error||"Unable to load approved asset policy.");
-        setPolicyOptions(data.policyOptions??{categories:[],currencies:[],useful_life_months:[]});
+        setPolicyOptions(normalizeAssetPolicy(data.policyOptions));
       }catch(cause){
         setPolicyOptions({categories:[],currencies:[],useful_life_months:[]});
         setError(cause instanceof Error?cause.message:"Unable to load approved asset policy.");
@@ -110,7 +121,7 @@ export default function FixedAssetsPanel({
       const response=await fetch("/api/assets/policy-options?date="+encodeURIComponent(asset.acquisition_date),{cache:"no-store"});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||"Unable to load asset policy options.");
-      setEditPolicyOptions(data.policyOptions??{categories:[],currencies:[],useful_life_months:[]});
+      setEditPolicyOptions(normalizeAssetPolicy(data.policyOptions));
     }catch(cause){setError(cause instanceof Error?cause.message:"Unable to load asset policy options.");}
   }
 
