@@ -9,6 +9,8 @@ import {
 type Supplier = import("@/src/lib/procurement-register").SupplierRegisterRow;
 
 type PurchaseOrder = import("@/src/lib/procurement-register").PurchaseOrderRegisterRow;
+type PolicyOption = { value: string; label?: string; label_en?: string };
+type ProcurementPolicy = { procurement_methods?: PolicyOption[]; purchasing_categories?: PolicyOption[]; currencies?: PolicyOption[]; supplier_requirements?: { require_email?: boolean | null; require_phone?: boolean | null; require_address?: boolean | null; require_tax_id?: boolean | null } };
 
 type ProcurementRegisterProps = {
   suppliers: Supplier[];
@@ -18,6 +20,10 @@ type ProcurementRegisterProps = {
   canCreate: boolean;
   submitting: "supplier" | "purchase-order" | null;
   success: string;
+  policyOptions: ProcurementPolicy;
+  policyLoading: boolean;
+  policyDate: string;
+  onPolicyDateChange: (value: string) => void;
   onCreateSupplier: (event: FormEvent<HTMLFormElement>) => void;
   onCreatePurchaseOrder: (event: FormEvent<HTMLFormElement>) => void;
 };
@@ -30,6 +36,10 @@ export function ProcurementRegister({
   canCreate,
   submitting,
   success,
+  policyOptions,
+  policyLoading,
+  policyDate,
+  onPolicyDateChange,
   onCreateSupplier,
   onCreatePurchaseOrder,
 }: ProcurementRegisterProps) {
@@ -62,21 +72,25 @@ export function ProcurementRegister({
             <label className="block text-sm">Supplier code<input name="supplier_code" required maxLength={50} className="mt-1 w-full rounded-md border p-2" /></label>
             <label className="block text-sm">Supplier name<input name="supplier_name" required maxLength={200} className="mt-1 w-full rounded-md border p-2" /></label>
             <label className="block text-sm">Contact person<input name="contact_person" maxLength={150} className="mt-1 w-full rounded-md border p-2" /></label>
-            <label className="block text-sm">Email<input name="email" type="email" maxLength={255} className="mt-1 w-full rounded-md border p-2" /></label>
-            <label className="block text-sm">Phone<input name="phone" maxLength={50} className="mt-1 w-full rounded-md border p-2" /></label>
-            <label className="block text-sm">Address<textarea name="address" maxLength={2000} className="mt-1 w-full rounded-md border p-2" /></label>
-            <label className="block text-sm">Tax ID<input name="tax_id" maxLength={100} className="mt-1 w-full rounded-md border p-2" /></label>
+            <label className="block text-sm">Email<input name="email" type="email" required={policyOptions.supplier_requirements?.require_email === true} maxLength={255} className="mt-1 w-full rounded-md border p-2" /></label>
+            <label className="block text-sm">Phone<input name="phone" required={policyOptions.supplier_requirements?.require_phone === true} maxLength={50} className="mt-1 w-full rounded-md border p-2" /></label>
+            <label className="block text-sm">Address<textarea name="address" required={policyOptions.supplier_requirements?.require_address === true} maxLength={2000} className="mt-1 w-full rounded-md border p-2" /></label>
+            <label className="block text-sm">Tax ID<input name="tax_id" required={policyOptions.supplier_requirements?.require_tax_id === true} maxLength={100} className="mt-1 w-full rounded-md border p-2" /></label>
             <button type="submit" disabled={loading || submitting !== null} className="rounded-md bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{submitting === "supplier" ? "Creating supplier..." : "Create supplier"}</button>
           </form>
           <form onSubmit={onCreatePurchaseOrder} className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
             <h3 className="font-bold text-[#10294b]">Create draft purchase order</h3>
             <label className="block text-sm">PO number<input name="po_number" required maxLength={50} className="mt-1 w-full rounded-md border p-2" /></label>
             <label className="block text-sm">Supplier<select name="supplier_id" required defaultValue="" className="mt-1 w-full rounded-md border p-2"><option value="" disabled>Select a supplier</option>{suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.supplier_code} · {supplier.supplier_name}</option>)}</select></label>
-            <label className="block text-sm">Transaction currency<select name="currency_code" defaultValue="IQD" className="mt-1 w-full rounded-md border p-2"><option value="IQD">IQD · Iraqi Dinar</option><option value="USD">USD · US Dollar</option></select></label>
-            <label className="block text-sm">Order date<input name="order_date" type="date" required className="mt-1 w-full rounded-md border p-2" /></label>
+            <label className="block text-sm">Procurement method<select name="procurement_method" required defaultValue="" className="mt-1 w-full rounded-md border p-2"><option value="">Select a configured method</option>{(policyOptions.procurement_methods ?? []).map((option) => <option key={option.value} value={option.value}>{option.label ?? option.label_en ?? option.value}</option>)}</select></label>
+            <label className="block text-sm">Purchasing category<select name="purchasing_category" required defaultValue="" className="mt-1 w-full rounded-md border p-2"><option value="">Select a configured category</option>{(policyOptions.purchasing_categories ?? []).map((option) => <option key={option.value} value={option.value}>{option.label ?? option.label_en ?? option.value}</option>)}</select></label>
+            <label className="block text-sm">Transaction currency<select name="currency_code" required defaultValue="" className="mt-1 w-full rounded-md border p-2"><option value="">Select a configured currency</option>{(policyOptions.currencies ?? []).map((option) => <option key={option.value} value={option.value}>{option.label ?? option.label_en ?? option.value}</option>)}</select></label>
+            <label className="block text-sm">Order date<input name="order_date" type="date" required value={policyDate} onChange={(event) => onPolicyDateChange(event.target.value)} className="mt-1 w-full rounded-md border p-2" /></label>
             <label className="block text-sm">Description<textarea name="description" maxLength={2000} className="mt-1 w-full rounded-md border p-2" /></label>
-            <p className="text-xs text-slate-500">New purchase orders are created as draft.</p>
-            <button type="submit" disabled={loading || submitting !== null || suppliers.length === 0} className="rounded-md bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{submitting === "purchase-order" ? "Creating purchase order..." : "Create purchase order"}</button>
+            <p className="text-xs text-slate-500">New purchase orders are created as draft. Options come from approved policy effective on the order date.</p>
+            {policyLoading && <p className="text-xs text-slate-500">Loading approved policy options…</p>}
+            {!policyLoading && (!(policyOptions.procurement_methods?.length) || !(policyOptions.purchasing_categories?.length) || !(policyOptions.currencies?.length)) && <p role="alert" className="text-xs text-amber-700">Procurement methods, purchasing categories and currencies must be configured and approved for this date before a purchase order can be created.</p>}
+            <button type="submit" disabled={loading || submitting !== null || suppliers.length === 0 || policyLoading || !(policyOptions.procurement_methods?.length) || !(policyOptions.purchasing_categories?.length) || !(policyOptions.currencies?.length)} className="rounded-md bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{submitting === "purchase-order" ? "Creating purchase order..." : "Create purchase order"}</button>
           </form>
         </div>
       )}
@@ -114,7 +128,7 @@ export function ProcurementRegister({
           </div>
           <p className="mb-2 text-xs text-slate-500">Filtered rows among the latest records returned (up to 500): {visibleOrders.length}. Status counts in these rows: {Object.entries(visibleStatusCounts).map(([status, count]) => `${status} ${count}`).join(" · ") || "none"}.</p>
           {loading ? <p className="text-sm text-slate-500">Loading purchase orders…</p> : purchaseOrders.length === 0 ? <p className="text-sm text-slate-500">No purchase orders found.</p> : visibleOrders.length === 0 ? <p className="text-sm text-slate-500">No purchase orders match these filters.</p> : (
-            <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="p-2">PO number</th><th className="p-2">Supplier</th><th className="p-2">Currency</th><th className="p-2">Date</th><th className="p-2">Stored status</th></tr></thead><tbody>{visibleOrders.map((order) => <tr key={order.id} className="border-b last:border-0"><td className="p-2">{order.po_number}</td><td className="p-2">{supplierNames.get(order.supplier_id) ?? "Supplier unavailable"}</td><td className="p-2">{order.currency_code}</td><td className="p-2">{order.order_date}</td><td className="p-2">{order.status === "draft" ? "draft · not approved" : `stored value: ${order.status}`}</td></tr>)}</tbody></table></div>
+            <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="p-2">PO number</th><th className="p-2">Supplier</th><th className="p-2">Currency</th><th className="p-2">Method</th><th className="p-2">Category</th><th className="p-2">Date</th><th className="p-2">Stored status</th></tr></thead><tbody>{visibleOrders.map((order) => <tr key={order.id} className="border-b last:border-0"><td className="p-2">{order.po_number}</td><td className="p-2">{supplierNames.get(order.supplier_id) ?? "Supplier unavailable"}</td><td className="p-2">{order.currency_code}</td><td className="p-2">{order.procurement_method ?? "—"}</td><td className="p-2">{order.purchasing_category ?? "—"}</td><td className="p-2">{order.order_date}</td><td className="p-2">{order.status === "draft" ? "draft · not approved" : `stored value: ${order.status}`}</td></tr>)}</tbody></table></div>
           )}
           <p className="mt-2 text-xs text-slate-400">Filters only inspect the latest rows returned by the permission-protected register. Stored statuses are displayed as recorded; no transition is offered here.</p>
         </section>
@@ -130,6 +144,9 @@ export default function ProcurementPanel({ canCreate }: { canCreate: boolean }) 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [submitting, setSubmitting] = useState<"supplier" | "purchase-order" | null>(null);
+  const [policyDate, setPolicyDate] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; });
+  const [policyOptions, setPolicyOptions] = useState<ProcurementPolicy>({});
+  const [policyLoading, setPolicyLoading] = useState(true);
 
   async function loadRegister() {
     setLoading(true);
@@ -155,6 +172,27 @@ export default function ProcurementPanel({ canCreate }: { canCreate: boolean }) 
     const timeoutId = window.setTimeout(() => void loadRegister(), 0);
     return () => window.clearTimeout(timeoutId);
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadPolicy() {
+      setPolicyLoading(true);
+      setPolicyOptions({});
+      try {
+        const response = await fetch(`/api/procurement/policy-options?date=${encodeURIComponent(policyDate)}`, { cache: "no-store" });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Unable to load Procurement policy options.");
+        if (!cancelled) setPolicyOptions(data.policyOptions ?? {});
+      } catch {
+        if (!cancelled) setPolicyOptions({});
+      } finally {
+        if (!cancelled) setPolicyLoading(false);
+      }
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(policyDate)) void loadPolicy();
+    else { setPolicyOptions({}); setPolicyLoading(false); }
+    return () => { cancelled = true; };
+  }, [policyDate]);
 
   async function submit(event: FormEvent<HTMLFormElement>, endpoint: string, kind: "supplier" | "purchase-order") {
     event.preventDefault();
@@ -182,5 +220,5 @@ export default function ProcurementPanel({ canCreate }: { canCreate: boolean }) 
     }
   }
 
-  return <ProcurementRegister suppliers={suppliers} purchaseOrders={purchaseOrders} loading={loading} error={error} success={success} submitting={submitting} canCreate={canCreate} onCreateSupplier={(event) => void submit(event, "/api/procurement/suppliers", "supplier")} onCreatePurchaseOrder={(event) => void submit(event, "/api/procurement/purchase-orders", "purchase-order")} />;
+  return <ProcurementRegister suppliers={suppliers} purchaseOrders={purchaseOrders} loading={loading} error={error} success={success} submitting={submitting} canCreate={canCreate} policyOptions={policyOptions} policyLoading={policyLoading} policyDate={policyDate} onPolicyDateChange={setPolicyDate} onCreateSupplier={(event) => void submit(event, "/api/procurement/suppliers", "supplier")} onCreatePurchaseOrder={(event) => void submit(event, "/api/procurement/purchase-orders", "purchase-order")} />;
 }
