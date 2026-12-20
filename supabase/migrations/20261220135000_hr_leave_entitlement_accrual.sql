@@ -282,6 +282,10 @@ BEGIN
       OR jsonb_typeof(item->'allow_negative_balance') IS DISTINCT FROM 'boolean'
    ) THEN RAISE EXCEPTION 'Each leave entitlement rule must specify leave_type, measurement_unit and explicit balance capability flags.'; END IF;
    IF k='leave_entitlement_rules' AND (
+      NOT EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v->'leave_types')='array' THEN v->'leave_types' ELSE '[]'::jsonb END) x WHERE x->>'value'=item->>'leave_type')
+      OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v->'leave_measurement_units')='array' THEN v->'leave_measurement_units' ELSE '[]'::jsonb END) x WHERE x->>'value'=item->>'measurement_unit')
+   ) THEN RAISE EXCEPTION 'Leave entitlement rules must reference configured leave types and measurement units.'; END IF;
+   IF k='leave_entitlement_rules' AND (
      NULLIF(item->>'accrual_method','') IS NOT NULL
      OR NULLIF(item->>'accrual_frequency','') IS NOT NULL
      OR NULLIF(item->>'accrual_amount_per_period','') IS NOT NULL
