@@ -62,7 +62,8 @@ ALTER TABLE public.hr_leave_carry_forward_decisions FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON public.hr_leave_carry_forward_batches,public.hr_leave_carry_forward_batch_items,public.hr_leave_carry_forward_decisions FROM PUBLIC,anon,authenticated,service_role;
 GRANT SELECT ON public.hr_leave_carry_forward_batches,public.hr_leave_carry_forward_batch_items,public.hr_leave_carry_forward_decisions TO authenticated;
 CREATE POLICY hr_leave_carry_forward_batches_select ON public.hr_leave_carry_forward_batches FOR SELECT TO authenticated
- USING(public.has_permission('hr','view') AND (public.has_permission('hr','view_leave_balances') OR public.has_permission('hr','manage_leave_carry_forward') OR public.has_permission('hr','approve_leave_carry_forward')));
+ USING(public.has_permission('hr','view') AND (public.has_permission('hr','view_leave_balances') OR public.has_permission('hr','manage_leave_carry_forward') OR public.has_permission('hr','approve_leave_carry_forward')
+  OR public.has_permission('hr','view_separations') OR public.has_permission('hr','manage_separations') OR public.has_permission('hr','approve_separations')));
 CREATE POLICY hr_leave_carry_forward_items_select ON public.hr_leave_carry_forward_batch_items FOR SELECT TO authenticated
  USING(public.has_permission('hr','view') AND (public.has_permission('hr','view_leave_balances') OR public.has_permission('hr','manage_leave_carry_forward') OR public.has_permission('hr','approve_leave_carry_forward')));
 CREATE POLICY hr_leave_carry_forward_decisions_select ON public.hr_leave_carry_forward_decisions FOR SELECT TO authenticated
