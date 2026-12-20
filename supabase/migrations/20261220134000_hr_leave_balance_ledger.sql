@@ -79,8 +79,9 @@ AS $$
         COALESCE((r->>'allow_negative_balance')::boolean,false)
  FROM public.institutional_policy_settings s
  CROSS JOIN LATERAL jsonb_array_elements(
-   CASE WHEN jsonb_typeof(s.value_text::jsonb->'leave_entitlement_rules')='array'
-        THEN s.value_text::jsonb->'leave_entitlement_rules' ELSE '[]'::jsonb END
+   CASE WHEN s.setting_key='hr.options' AND s.value_type='json' AND s.value_text IS NOT NULL
+          AND jsonb_typeof((s.value_text::jsonb)->'leave_entitlement_rules')='array'
+        THEN (s.value_text::jsonb)->'leave_entitlement_rules' ELSE '[]'::jsonb END
  ) r
  WHERE s.setting_key='hr.options' AND s.status IN('active','superseded')
    AND s.value_type='json' AND s.effective_from<=p_on_date
