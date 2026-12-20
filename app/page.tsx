@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import LogoutButton from "@/components/logout-button";
-import { BrandWelcome } from "@/components/brand-experience";
+import { BrandMarks, BrandWelcome } from "@/components/brand-experience";
 import UserProfile from "@/components/user-profile";
 import AccountingPeriodsPanel from "@/components/accounting-periods-panel";
 import ProcurementPanel from "@/components/procurement-panel";
@@ -985,9 +985,7 @@ export default function Home() {
         >
           <div className="border-b border-white/10 px-6 py-6">
             <div className="flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#d6b45a] text-xl font-bold text-[#e4c66e]">
-                SU
-              </div>
+              <BrandMarks light compact/>
               <div>
                 <h1 className="text-lg font-bold">SORAN UNIVERSITY</h1>
                 <p className="text-xs tracking-widest text-blue-200">
@@ -1066,9 +1064,7 @@ export default function Home() {
               </button>
 
               <div>
-                <p className="text-xs text-slate-500">
-                  SORAN UNIVERSITY / SU-IFMS
-                </p>
+                <div className="mb-1 flex items-center gap-2"><BrandMarks compact/><p className="text-xs font-semibold tracking-wide text-slate-500">SORAN UNIVERSITY / SU-IFMS</p></div>
                 <p className="text-sm font-semibold text-[#10294b]">
                   Financial Management Portal
                 </p>
