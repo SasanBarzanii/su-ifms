@@ -152,7 +152,7 @@ HAVING sum(units_delta)>0;
 CREATE OR REPLACE FUNCTION private.track_hr_leave_balance_lot()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
-DECLARE rule record; v_lot uuid; v_remaining numeric; v_take numeric; v_available numeric; v_target uuid; v_balance_before numeric;
+DECLARE rule record; v_lot uuid; v_remaining numeric; v_take numeric; v_available numeric; v_target uuid; v_balance_before numeric; v_method text;
 BEGIN
  IF NEW.units_delta>0 THEN
   SELECT COALESCE(sum(e.units_delta),0) INTO v_balance_before
@@ -164,6 +164,10 @@ BEGIN
   SELECT x.policy_id,x.rule INTO rule
   FROM private.hr_leave_accrual_rule(NEW.effective_date,NEW.leave_type,NEW.measurement_unit) x;
   IF rule.policy_id IS NULL THEN RAISE EXCEPTION 'An approved entitlement rule is required to allocate this positive leave credit.'; END IF;
+  IF rule.rule->>'expiry_method'='days_after_credit'
+   AND COALESCE(rule.rule->>'allocation_method','') NOT IN('earliest_expiry','oldest_credit','newest_credit') THEN
+   RAISE EXCEPTION 'An approved leave allocation method is required when expiry is enabled.';
+  END IF;
   INSERT INTO public.hr_leave_balance_lots(source_entry_id,employee_id,leave_type,measurement_unit,granted_units,grant_date,expires_on,policy_setting_id)
   VALUES(NEW.id,NEW.employee_id,NEW.leave_type,NEW.measurement_unit,v_remaining,NEW.effective_date,
    CASE WHEN rule.rule->>'expiry_method'='days_after_credit'
@@ -184,13 +188,31 @@ BEGIN
   VALUES(v_target,NEW.id,v_remaining,'expiry');
   RETURN NEW;
  END IF;
+ SELECT x.policy_id,x.rule INTO rule
+ FROM private.hr_leave_accrual_rule(NEW.effective_date,NEW.leave_type,NEW.measurement_unit) x;
+ v_method:=rule.rule->>'allocation_method';
+ IF COALESCE(v_method,'') NOT IN('earliest_expiry','oldest_credit','newest_credit') THEN
+  IF EXISTS(
+   SELECT 1 FROM public.hr_leave_balance_lots l
+   WHERE l.employee_id=NEW.employee_id AND l.leave_type=NEW.leave_type AND l.measurement_unit=NEW.measurement_unit
+    AND NOT l.legacy_opening AND l.expires_on IS NOT NULL
+    AND l.granted_units>COALESCE((SELECT sum(m.units) FROM public.hr_leave_lot_movements m WHERE m.lot_id=l.id),0)
+  ) THEN
+   RAISE EXCEPTION 'An approved allocation_method must be configured before posting debits against expiring grant lots.';
+  END IF;
+  RETURN NEW;
+ END IF;
  FOR v_lot IN
   SELECT l.id
   FROM public.hr_leave_balance_lots l
   WHERE l.employee_id=NEW.employee_id AND l.leave_type=NEW.leave_type AND l.measurement_unit=NEW.measurement_unit
    AND (l.legacy_opening OR l.grant_date<=NEW.effective_date)
    AND (SELECT l.granted_units-COALESCE(sum(m.units),0) FROM public.hr_leave_lot_movements m WHERE m.lot_id=l.id)>0
-  ORDER BY l.expires_on NULLS LAST,l.grant_date,l.id
+  ORDER BY CASE WHEN l.legacy_opening THEN 1 ELSE 0 END,
+   CASE WHEN v_method='earliest_expiry' THEN l.expires_on END ASC NULLS LAST,
+   CASE WHEN v_method='oldest_credit' THEN l.grant_date END ASC,
+   CASE WHEN v_method='newest_credit' THEN l.grant_date END DESC,
+   l.id
   FOR UPDATE
  LOOP
   SELECT l.granted_units-COALESCE(sum(m.units),0) INTO v_available
@@ -199,13 +221,12 @@ BEGIN
   v_take:=LEAST(v_remaining,v_available);
   IF v_take>0 THEN
    INSERT INTO public.hr_leave_lot_movements(lot_id,balance_entry_id,units,movement_type)
-   VALUES(v_lot,NEW.id,v_take,CASE WHEN NEW.entry_type='leave_expiry' THEN 'expiry' ELSE 'debit' END);
+   VALUES(v_lot,NEW.id,v_take,'debit');
    v_remaining:=v_remaining-v_take;
   END IF;
   EXIT WHEN v_remaining<=0;
  END LOOP;
  IF v_remaining>0 THEN
-  SELECT x.rule INTO rule FROM private.hr_leave_accrual_rule(NEW.effective_date,NEW.leave_type,NEW.measurement_unit) x;
   IF COALESCE((rule.rule->>'allow_negative_balance')::boolean,false) THEN RETURN NEW; END IF;
   RAISE EXCEPTION 'This posting exceeds the grant lots available for allocation. Reconcile legacy balance history before posting.';
  END IF;
