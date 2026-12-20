@@ -27,7 +27,7 @@ BEGIN
   RAISE EXCEPTION 'Leave administration permissions are missing';
  END IF;
  SELECT pg_get_functiondef('private.validate_hr_policy_setting()'::regprocedure) INTO policy_def;
- IF position('leave_types' in policy_def)=0 OR position('leave_measurement_units' in policy_def)=0 THEN
+ IF position('leave_types' in policy_def)=0 OR position('leave_measurement_units' in policy_def)=0 OR position('leave_entitlement_rules' in policy_def)=0 THEN
   RAISE EXCEPTION 'Leave configuration options are not validated';
  END IF;
  IF position('view_leave_requests' in pg_get_functiondef('public.hr_policy_options(date)'::regprocedure))=0 THEN
