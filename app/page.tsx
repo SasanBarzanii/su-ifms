@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import LogoutButton from "@/components/logout-button";
+import { BrandMarks, BrandWelcome } from "@/components/brand-experience";
 import UserProfile from "@/components/user-profile";
 import AccountingPeriodsPanel from "@/components/accounting-periods-panel";
 import ProcurementPanel from "@/components/procurement-panel";
@@ -965,7 +966,9 @@ export default function Home() {
     : visibleModules[0]?.name ?? "Executive Dashboard";
 
   return (
-    <main className="min-h-screen bg-slate-100 text-slate-800">
+    <>
+      <BrandWelcome />
+      <main className="min-h-screen bg-[#f4f6fa] text-slate-800">
       <div className="flex min-h-screen">
         {menuOpen && (
           <button
@@ -982,9 +985,7 @@ export default function Home() {
         >
           <div className="border-b border-white/10 px-6 py-6">
             <div className="flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#d6b45a] text-xl font-bold text-[#e4c66e]">
-                SU
-              </div>
+              <BrandMarks light compact/>
               <div>
                 <h1 className="text-lg font-bold">SORAN UNIVERSITY</h1>
                 <p className="text-xs tracking-widest text-blue-200">
@@ -992,7 +993,7 @@ export default function Home() {
                 </p>
               </div>
             </div>
-            <p className="mt-5 text-xs italic text-blue-200">
+            <p className="mt-5 text-xs italic text-[#e4c66e]">
               From Human Building towards Nation Building
             </p>
           </div>
@@ -1063,9 +1064,7 @@ export default function Home() {
               </button>
 
               <div>
-                <p className="text-xs text-slate-500">
-                  SORAN UNIVERSITY / SU-IFMS
-                </p>
+                <div className="mb-1 flex items-center gap-2"><BrandMarks compact/><p className="text-xs font-semibold tracking-wide text-slate-500">SORAN UNIVERSITY / SU-IFMS</p></div>
                 <p className="text-sm font-semibold text-[#10294b]">
                   Financial Management Portal
                 </p>
@@ -1303,10 +1302,13 @@ export default function Home() {
               Soran University · SU-IFMS · Development Preview
               <br />
               From Human Building towards Nation Building
+              <br />
+              <Link href="/about" className="font-semibold text-[#8a6b24] hover:text-[#10294b]">About SU-IFMS</Link> · Created by Sasan Ismat Barzani
             </footer>
           </div>
         </section>
       </div>
     </main>
+    </>
   );
 }
