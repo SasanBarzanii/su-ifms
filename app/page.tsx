@@ -979,7 +979,7 @@ export default function Home() {
         )}
 
         <aside
-          className={`fixed inset-y-0 left-0 z-30 flex w-72 flex-col bg-[#10294b] text-white transition-transform lg:static lg:translate-x-0 ${
+          className={`fixed inset-y-0 left-0 z-30 flex w-72 flex-col bg-gradient-to-b from-[#0b1e36] via-[#10294b] to-[#173b63] text-white transition-transform lg:static lg:translate-x-0 ${
             menuOpen ? "translate-x-0" : "-translate-x-full"
           }`}
         >
@@ -998,6 +998,11 @@ export default function Home() {
             <p className="mt-5 text-xs italic text-[#e4c66e]">
               From Human Building towards Nation Building
             </p>
+            <div aria-hidden="true" className="mt-4 flex h-1 w-24 overflow-hidden rounded-full">
+              <span className="w-1/3 bg-[#ed1c24]" />
+              <span className="w-1/3 bg-white" />
+              <span className="w-1/3 bg-[#009b48]" />
+            </div>
           </div>
 
           <nav className="flex-1 space-y-5 overflow-y-auto px-4 py-6">
@@ -1055,7 +1060,7 @@ export default function Home() {
         </aside>
 
         <section className="min-w-0 flex-1">
-          <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 md:px-8">
+          <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-5 py-4 shadow-[0_1px_0_rgba(16,41,75,0.03)] backdrop-blur-sm md:px-8">
             <div className="flex items-center gap-3">
               <button
                 onClick={() => setMenuOpen(true)}
