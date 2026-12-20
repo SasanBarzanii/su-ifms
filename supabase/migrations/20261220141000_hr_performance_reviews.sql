@@ -11,6 +11,7 @@ CREATE TABLE public.hr_performance_reviews(
  review_type text NOT NULL CHECK(length(btrim(review_type)) BETWEEN 1 AND 100),
  period_start date NOT NULL,
  period_end date NOT NULL CHECK(period_end>=period_start),
+ policy_setting_id uuid NOT NULL REFERENCES public.institutional_policy_settings(id) ON DELETE RESTRICT,
  rating text NOT NULL CHECK(length(btrim(rating)) BETWEEN 1 AND 100),
  review_summary text CHECK(review_summary IS NULL OR length(review_summary)<=4000),
  strengths text CHECK(strengths IS NULL OR length(strengths)<=4000),
@@ -74,21 +75,22 @@ CREATE TRIGGER institutional_policy_validate_hr_performance_options
 CREATE OR REPLACE FUNCTION private.validate_hr_performance_review()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $hr$
-DECLARE emp public.hr_employees%ROWTYPE;
+DECLARE emp public.hr_employees%ROWTYPE; v_policy jsonb;
 BEGIN
  SELECT * INTO emp FROM public.hr_employees WHERE id=NEW.employee_id AND archived_at IS NULL FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'Performance reviews require an active employee.'; END IF;
- IF NEW.period_start<emp.appointment_date OR (emp.separation_date IS NOT NULL AND emp.separation_date<NEW.period_start) THEN
-  RAISE EXCEPTION 'The employee must be employed for at least part of the review period.';
+ IF emp.appointment_date>NEW.period_start OR (emp.separation_date IS NOT NULL AND emp.separation_date<NEW.period_end) THEN
+  RAISE EXCEPTION 'The employee must be employed for the entire performance review period.';
  END IF;
- IF NOT EXISTS(
-  SELECT 1 FROM public.institutional_policy_settings s
-  WHERE s.setting_key='hr.options' AND s.status IN('active','superseded') AND s.value_type='json'
-   AND s.effective_from<=NEW.period_start AND (s.effective_to IS NULL OR s.effective_to>=NEW.period_end)
- ) THEN RAISE EXCEPTION 'One approved HR policy version must cover the entire performance review period.'; END IF;
- IF NOT private.hr_option_allowed('performance_review_types',NEW.review_type,NEW.period_start)
-  OR NOT private.hr_option_allowed('performance_rating_scales',NEW.rating,NEW.period_start) THEN
-  RAISE EXCEPTION 'Review type and rating must match approved HR policy effective on the review period start date.';
+ SELECT s.id,s.value_text::jsonb INTO NEW.policy_setting_id,v_policy
+ FROM public.institutional_policy_settings s
+ WHERE s.setting_key='hr.options' AND s.status IN('active','superseded') AND s.value_type='json'
+  AND s.effective_from<=NEW.period_start AND (s.effective_to IS NULL OR s.effective_to>=NEW.period_end)
+ ORDER BY s.effective_from DESC,s.version DESC LIMIT 1;
+ IF NEW.policy_setting_id IS NULL OR v_policy IS NULL THEN RAISE EXCEPTION 'One approved HR policy version must cover the entire performance review period.'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v_policy->'performance_review_types')='array' THEN v_policy->'performance_review_types' ELSE '[]'::jsonb END) x WHERE x->>'value'=NEW.review_type)
+  OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v_policy->'performance_rating_scales')='array' THEN v_policy->'performance_rating_scales' ELSE '[]'::jsonb END) x WHERE x->>'value'=NEW.rating) THEN
+  RAISE EXCEPTION 'Review type and rating must match the approved HR policy version covering the entire review period.';
  END IF;
  IF EXISTS(
   SELECT 1 FROM public.hr_performance_reviews r
