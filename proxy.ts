@@ -40,14 +40,14 @@ export async function proxy(request: NextRequest) {
   const { data, error } = await supabase.auth.getClaims();
   const claims = error ? null : data?.claims;
 
-  const isPublicPage = pathname === "/login" || pathname === "/about";
+  const isLoginPage = pathname === "/login";
 
   // A non-null response is not sufficient evidence of an authenticated user;
   // require the subject claim returned by verified JWT claims.
   const hasAuthenticatedSubject =
     typeof claims?.sub === "string" && claims.sub.trim().length > 0;
 
-  if (!hasAuthenticatedSubject && !isPublicPage) {
+  if (!hasAuthenticatedSubject && !isLoginPage) {
     if (pathname.startsWith("/api/")) {
       return NextResponse.json(
         { error: "Authentication required." },
