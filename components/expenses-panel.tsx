@@ -12,7 +12,7 @@ const today=()=>new Date().toISOString().slice(0,10);
 export default function ExpensesPanel(p:Props){
  const [rows,setRows]=useState<Expense[]>([]),[suppliers,setSuppliers]=useState<Supplier[]>([]),[audit,setAudit]=useState<Record<string,AuditItem[]>>({}),[auditOpen,setAuditOpen]=useState("");
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState("");
- const [policy,setPolicy]=useState<ExpensePolicy>({categories:[],currencies:[],payment_methods:[]}),[policyLoading,setPolicyLoading]=useState(false);
+ const [policy,setPolicy]=useState<ExpensePolicy>({categories:[],currencies:[],payment_methods:[]}),[policyLoadedFor,setPolicyLoadedFor]=useState("");
  const [kind,setKind]=useState("direct"),[reject,setReject]=useState<{id:string;reason:string}|null>(null);
  const [payment,setPayment]=useState<{id:string;currency:string;amount:string;date:string;method:string;reference:string}|null>(null);
  const [form,setForm]=useState({reference_number:"",category:"",description:"",expense_date:today(),due_date:"",amount:"",currency_code:"",supplier_id:"",supplier_invoice_number:"",supporting_reference:""});
@@ -28,7 +28,8 @@ export default function ExpensesPanel(p:Props){
  },[p.canViewSuppliers]);
  useEffect(()=>{const timeoutId=window.setTimeout(()=>{void load();},0);return ()=>window.clearTimeout(timeoutId);},[load]);
  const policyDate=payment?.date??form.expense_date;
- useEffect(()=>{let active=true;setPolicyLoading(true);fetch("/api/expenses/policy-options?date="+encodeURIComponent(policyDate),{cache:"no-store"}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error||"Unable to load approved expense policy.");if(active)setPolicy(d.policyOptions||{categories:[],currencies:[],payment_methods:[]});}).catch(e=>{if(active){setPolicy({categories:[],currencies:[],payment_methods:[]});setError(e instanceof Error?e.message:"Unable to load approved expense policy.");}}).finally(()=>{if(active)setPolicyLoading(false);});return()=>{active=false;};},[policyDate]);
+ const policyLoading=policyLoadedFor!==policyDate;
+ useEffect(()=>{let active=true;fetch("/api/expenses/policy-options?date="+encodeURIComponent(policyDate),{cache:"no-store"}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error||"Unable to load approved expense policy.");if(active){setPolicy(d.policyOptions||{categories:[],currencies:[],payment_methods:[]});setPolicyLoadedFor(policyDate);}}).catch(e=>{if(active){setPolicy({categories:[],currencies:[],payment_methods:[]});setError(e instanceof Error?e.message:"Unable to load approved expense policy.");setPolicyLoadedFor(policyDate);}});return()=>{active=false;};},[policyDate]);
  async function create(event:React.FormEvent<HTMLFormElement>){
   event.preventDefault();setBusy("create");setError("");setNotice("");
   const body={...form,expense_type:kind,due_date:form.due_date||null,supplier_id:kind==="reimbursement"?null:form.supplier_id||null,supplier_invoice_number:kind==="supplier_invoice"?form.supplier_invoice_number:null};
