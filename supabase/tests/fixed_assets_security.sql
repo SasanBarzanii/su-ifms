@@ -126,6 +126,15 @@ BEGIN
   AND record_id IN (SELECT id FROM public.fixed_assets WHERE asset_tag='LOCAL-ASSET-001')
   AND action IN('CREATE','UPDATE','DISPOSE');
  IF v_count<>3 THEN RAISE EXCEPTION 'Expected create, update and disposal audit events; found %',v_count; END IF;
+ IF EXISTS(SELECT 1 FROM public.audit_logs WHERE module='assets' AND record_id IN (SELECT id FROM public.fixed_assets WHERE asset_tag='LOCAL-ASSET-001')
+  AND coalesce(new_values::text,'') ILIKE '%ASSET-DOC-001%') THEN
+  RAISE EXCEPTION 'Supporting document reference leaked into audit metadata';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.audit_logs WHERE module='assets' AND table_name='fixed_assets'
+  AND record_id IN (SELECT id FROM public.fixed_assets WHERE asset_tag='LOCAL-ASSET-001')
+  AND new_values->>'has_supporting_document'='true') THEN
+  RAISE EXCEPTION 'Supporting document presence flag missing from audit metadata';
+ END IF;
 END;
 $assert_fixed_asset_audit$;
 
