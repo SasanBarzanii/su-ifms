@@ -69,9 +69,15 @@ CREATE POLICY hr_leave_carry_forward_decisions_select ON public.hr_leave_carry_f
  USING(public.has_permission('hr','view') AND (public.has_permission('hr','view_leave_balances') OR public.has_permission('hr','manage_leave_carry_forward') OR public.has_permission('hr','approve_leave_carry_forward')));
 
 CREATE OR REPLACE FUNCTION private.validate_hr_leave_carry_forward_policy()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path=''
 AS $$
-DECLARE v jsonb; r jsonb; mode text;
+DECLARE
+ v jsonb;
+ r jsonb;
+ mode text;
 BEGIN
  IF NEW.setting_key<>'hr.options' OR NEW.status<>'active' THEN RETURN NEW; END IF;
  IF NEW.value_type<>'json' OR NEW.value_text IS NULL THEN RETURN NEW; END IF;
@@ -94,21 +100,48 @@ BEGIN
    OR EXISTS(SELECT 1 FROM jsonb_array_elements(r->'eligible_employment_statuses') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0) THEN
    RAISE EXCEPTION 'Carry-forward eligibility values must be nonblank strings.';
   END IF;
-  IF EXISTS(SELECT 1 FROM jsonb_array_elements_text(r->'eligible_employment_types') x WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_types') e WHERE e->>'value'=x))
-   OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(r->'eligible_employment_statuses') x WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_statuses') e WHERE e->>'value'=x)) THEN
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements_text(r->'eligible_employment_types') x
+            WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_types') e WHERE e->>'value'=x))
+   OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(r->'eligible_employment_statuses') x
+            WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_statuses') e WHERE e->>'value'=x)) THEN
    RAISE EXCEPTION 'Carry-forward eligibility must match configured employment types and statuses.';
   END IF;
   IF mode='capped' THEN
-   IF COALESCE(r->>'carry_forward_limit','') !~ '^[0-9]+([.][0-9]{1,2})?$' THEN RAISE EXCEPTION 'capped carry-forward requires a nonnegative carry_forward_limit.'; END IF;
-   IF (r->>'carry_forward_limit')::numeric<0 OR r ? 'carry_forward_percentage' AND r->'carry_forward_percentage'<>'null'::jsonb THEN RAISE EXCEPTION 'capped carry-forward requires a nonnegative limit and no percentage.'; END IF;
+   IF COALESCE(r->>'carry_forward_limit','') !~ '^[0-9]+([.][0-9]{1,2})?$' THEN
+    RAISE EXCEPTION 'capped carry-forward requires a nonnegative carry_forward_limit.';
+   END IF;
+   IF (r->>'carry_forward_limit')::numeric<0
+    OR (r ? 'carry_forward_percentage' AND r->'carry_forward_percentage'<>'null'::jsonb) THEN
+    RAISE EXCEPTION 'capped carry-forward requires a nonnegative limit and no percentage.';
+   END IF;
   ELSIF mode='percentage' THEN
-   IF COALESCE(r->>'carry_forward_percentage','') !~ '^[0-9]+([.][0-9]{1,2})?$' THEN RAISE EXCEPTION 'percentage carry-forward requires carry_forward_percentage from 0 to 100.'; END IF;
-   IF (r->>'carry_forward_percentage')::numeric<0 OR (r->>'carry_forward_percentage')::numeric>100 OR r ? 'carry_forward_limit' AND r->'carry_forward_limit'<>'null'::jsonb THEN RAISE EXCEPTION 'percentage carry-forward requires a percentage from 0 to 100 and no fixed limit.'; END IF;
+   IF COALESCE(r->>'carry_forward_percentage','') !~ '^[0-9]+([.][0-9]{1,2})?$' THEN
+    RAISE EXCEPTION 'percentage carry-forward requires carry_forward_percentage from 0 to 100.';
+   END IF;
+   IF (r->>'carry_forward_percentage')::numeric<0 OR (r->>'carry_forward_percentage')::numeric>100
+    OR (r ? 'carry_forward_limit' AND r->'carry_forward_limit'<>'null'::jsonb) THEN
+    RAISE EXCEPTION 'percentage carry-forward requires a percentage from 0 to 100 and no fixed limit.';
+   END IF;
   ELSE
-   IF r ? 'carry_forward_limit' AND r->'carry_forward_limit'<>'null'::jsonb OR r ? 'carry_forward_percentage' AND r->'carry_forward_percentage'<>'null'::jsonb THEN RAISE EXCEPTION 'none/all carry-forward modes do not use a limit or percentage.'; END IF;
+   IF (r ? 'carry_forward_limit' AND r->'carry_forward_limit'<>'null'::jsonb)
+    OR (r ? 'carry_forward_percentage' AND r->'carry_forward_percentage'<>'null'::jsonb) THEN
+    RAISE EXCEPTION 'none/all carry-forward modes do not use a limit or percentage.';
+   END IF;
   END IF;
-  IF r ? 'minimum_service_calendar_days' AND r->'minimum_service_calendar_days'<>'null'::jsonb
-   AND COALESCE(r->>'minimum_service_calendar_days','') !~ '^[0-9]+
+  IF r ? 'minimum_service_calendar_days' AND r->'minimum_service_calendar_days'<>'null'::jsonb THEN
+   IF COALESCE(r->>'minimum_service_calendar_days','') !~ '^[0-9]+$' THEN
+    RAISE EXCEPTION 'minimum_service_calendar_days must be a nonnegative whole number or null.';
+   END IF;
+  END IF;
+  IF r ? 'maximum_balance' AND r->'maximum_balance'<>'null'::jsonb THEN
+   IF COALESCE(r->>'maximum_balance','') !~ '^[0-9]+([.][0-9]{1,2})?$' THEN
+    RAISE EXCEPTION 'maximum_balance must be a nonnegative amount or null.';
+   END IF;
+   IF (r->>'maximum_balance')::numeric<0 THEN
+    RAISE EXCEPTION 'maximum_balance must be a nonnegative amount or null.';
+   END IF;
+  END IF;
+ END LOOP;
  RETURN NEW;
 END $$;
 ALTER FUNCTION private.validate_hr_leave_carry_forward_policy() OWNER TO postgres;
