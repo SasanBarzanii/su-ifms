@@ -346,6 +346,9 @@ BEGIN
   OR public.has_permission('hr','view_leave_balances') OR public.has_permission('hr','manage_leave_balances') OR public.has_permission('hr','approve_leave_balance_adjustments')
   OR public.has_permission('hr','manage_leave_accruals') OR public.has_permission('hr','approve_leave_accruals')
   OR public.has_permission('hr','manage_leave_carry_forward') OR public.has_permission('hr','approve_leave_carry_forward')
+  OR public.has_permission('hr','view_separations') OR public.has_permission('hr','manage_separations') OR public.has_permission('hr','approve_separations')
+  OR public.has_permission('hr','view_professional_records') OR public.has_permission('hr','manage_professional_records')
+  OR public.has_permission('hr','view_performance_reviews') OR public.has_permission('hr','manage_performance_reviews') OR public.has_permission('hr','approve_performance_reviews')
   OR public.has_permission('hr','manage_leave_expiry') OR public.has_permission('hr','approve_leave_expiry')
  ) THEN RAISE EXCEPTION 'Human Resources policy access is not authorized.' USING ERRCODE='42501'; END IF;
  RETURN private.hr_policy_options(p_on_date);
