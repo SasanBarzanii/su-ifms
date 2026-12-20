@@ -158,6 +158,24 @@ WHERE effective_date<=current_date
 GROUP BY employee_id,leave_type,measurement_unit
 HAVING sum(units_delta)>0;
 
+-- Pre-existing future-dated credits are also preserved as non-expiring legacy lots.
+-- Their original allocation sequence predates lot tracking, so no expiry is inferred.
+INSERT INTO public.hr_leave_balance_lots(employee_id,leave_type,measurement_unit,granted_units,grant_date,policy_setting_id,legacy_opening)
+SELECT e.employee_id,e.leave_type,e.measurement_unit,
+ GREATEST(0,e.units_delta+LEAST(COALESCE((
+  SELECT sum(p.units_delta) FROM public.hr_leave_balance_entries p
+  WHERE p.employee_id=e.employee_id AND p.leave_type=e.leave_type AND p.measurement_unit=e.measurement_unit
+   AND (p.effective_date<e.effective_date OR (p.effective_date=e.effective_date AND (p.created_at,p.id)<(e.created_at,e.id)))
+ ),0),0)),
+ e.effective_date,e.policy_setting_id,true
+FROM public.hr_leave_balance_entries e
+WHERE e.effective_date>current_date AND e.units_delta>0
+ AND GREATEST(0,e.units_delta+LEAST(COALESCE((
+  SELECT sum(p.units_delta) FROM public.hr_leave_balance_entries p
+  WHERE p.employee_id=e.employee_id AND p.leave_type=e.leave_type AND p.measurement_unit=e.measurement_unit
+   AND (p.effective_date<e.effective_date OR (p.effective_date=e.effective_date AND (p.created_at,p.id)<(e.created_at,e.id)))
+ ),0),0))>0;
+
 CREATE OR REPLACE FUNCTION private.track_hr_leave_balance_lot()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
@@ -236,7 +254,7 @@ BEGIN
   SELECT l.id
   FROM public.hr_leave_balance_lots l
   WHERE l.employee_id=NEW.employee_id AND l.leave_type=NEW.leave_type AND l.measurement_unit=NEW.measurement_unit
-   AND (l.legacy_opening OR l.grant_date<=NEW.effective_date)
+   AND l.grant_date<=NEW.effective_date
    AND (SELECT l.granted_units-COALESCE(sum(m.units),0) FROM public.hr_leave_lot_movements m WHERE m.lot_id=l.id)>0
   ORDER BY
    CASE WHEN l.legacy_opening THEN 1 ELSE 0 END,
