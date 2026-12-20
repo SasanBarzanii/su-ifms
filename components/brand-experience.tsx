@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { BRAND } from "@/src/lib/brand";
+import Image from "next/image";
 
 export function KurdistanFlag({ className = "" }: { className?: string }) {
   return <svg className={className} viewBox="0 0 180 90" role="img" aria-label="Kurdistan flag" xmlns="http://www.w3.org/2000/svg">
@@ -15,8 +16,8 @@ export function BrandMarks({ light = false, compact = false }: { light?: boolean
   const foreground=light?"text-[#e7cb7d]":"text-[#10294b]";
   const size=compact?"h-10 w-10":"h-[4.25rem] w-[4.25rem]";
   return <div className="flex shrink-0 items-center gap-2" aria-label="Soran University and Saen identity marks">
-    <div className={`flex ${size} items-center justify-center rounded-2xl border ${surface} shadow-inner`}><span className={`font-serif text-xl font-bold ${foreground}`}>SU</span></div>
-    <div className={`flex ${size} items-center justify-center rounded-full border ${surface} shadow-inner`}><span className={`text-[9px] font-bold tracking-[0.12em] ${foreground}`}>SAEN</span></div>
+    <div className={`flex ${size} items-center justify-center overflow-hidden rounded-2xl border ${surface} bg-white p-1 shadow-inner`}><Image src="/brand/soran-university.jpg" alt="Soran University official logo" width={96} height={110} priority className="h-full w-full object-contain"/></div>
+    <div className={`flex ${size} items-center justify-center overflow-hidden rounded-full border ${surface} bg-white p-1 shadow-inner`}><Image src="/brand/saen.jpg" alt="Saen official emblem" width={96} height={96} priority className="h-full w-full object-contain"/></div>
   </div>;
 }
 
