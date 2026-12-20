@@ -84,10 +84,19 @@ BEGIN
    OR r->>'carry_forward_scope' IS DISTINCT FROM 'total_balance'
    OR r->>'eligibility_basis' IS DISTINCT FROM 'batch_date'
    OR jsonb_typeof(r->'eligible_employment_types') IS DISTINCT FROM 'array'
-   OR jsonb_typeof(r->'eligible_employment_statuses') IS DISTINCT FROM 'array'
-   OR jsonb_array_length(r->'eligible_employment_types')=0
-   OR jsonb_array_length(r->'eligible_employment_statuses')=0 THEN
+   OR jsonb_typeof(r->'eligible_employment_statuses') IS DISTINCT FROM 'array' THEN
    RAISE EXCEPTION 'Carry-forward requires a supported mode, total_balance scope, batch_date eligibility and configured employment eligibility arrays.';
+  END IF;
+  IF jsonb_array_length(r->'eligible_employment_types')=0 OR jsonb_array_length(r->'eligible_employment_statuses')=0 THEN
+   RAISE EXCEPTION 'Carry-forward eligibility arrays cannot be empty.';
+  END IF;
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(r->'eligible_employment_types') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0)
+   OR EXISTS(SELECT 1 FROM jsonb_array_elements(r->'eligible_employment_statuses') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0) THEN
+   RAISE EXCEPTION 'Carry-forward eligibility values must be nonblank strings.';
+  END IF;
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements_text(r->'eligible_employment_types') x WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_types') e WHERE e->>'value'=x))
+   OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(r->'eligible_employment_statuses') x WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_statuses') e WHERE e->>'value'=x)) THEN
+   RAISE EXCEPTION 'Carry-forward eligibility must match configured employment types and statuses.';
   END IF;
   IF mode='capped' THEN
    IF COALESCE(r->>'carry_forward_limit','') !~ '^[0-9]+([.][0-9]{1,2})?$' THEN RAISE EXCEPTION 'capped carry-forward requires a nonnegative carry_forward_limit.'; END IF;
@@ -210,6 +219,7 @@ BEGIN
  SELECT * INTO v_batch FROM public.hr_leave_carry_forward_batches WHERE id=NEW.batch_id FOR UPDATE;
  IF v_batch.created_by=NEW.decided_by THEN RAISE EXCEPTION 'The batch creator cannot approve the same carry-forward batch.' USING ERRCODE='42501'; END IF;
  IF NEW.decision='rejected' THEN RETURN NEW; END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(v_batch.leave_type||':'||v_batch.measurement_unit||':'||v_batch.period_start::text||':'||v_batch.period_end::text,0));
  IF EXISTS(
   SELECT 1 FROM public.hr_leave_carry_forward_batches b
   JOIN public.hr_leave_carry_forward_decisions d ON d.batch_id=b.id AND d.decision='approved'
