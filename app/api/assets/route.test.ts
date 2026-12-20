@@ -13,7 +13,7 @@ const valid = {
   description: "Office computer", serial_number: "SN-1",
   acquisition_date: "2026-01-01", depreciation_start_date: "2026-02-01",
   acquisition_cost: "1500.00", residual_value: "100.00", useful_life_months: 60,
-  currency_code: "IQD", location: "Main building", custodian_name: "IT Store",
+  currency_code: "EUR", location: "Main building", custodian_name: "IT Store", supporting_document_reference:"DOC-100",
 };
 const req = (method: string, body?: unknown, url = "http://localhost/api/assets") => new Request(url, {
   method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
