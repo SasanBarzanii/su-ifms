@@ -1,7 +1,7 @@
 # HR Leave Expiry — implementation report
 
 ## Current delivery
-Implementation is in PR #32 on `dev/hr-leave-expiry-allocation`. It has not been merged or deployed. CI is running against the latest commits.
+Implementation is in PR #34 on `dev/hr-leave-expiry-allocation-v2`. It has not been merged or deployed. CI is running against the latest commits.
 
 ## Implemented
 - Added grant lots linked to positive leave-balance ledger entries.
