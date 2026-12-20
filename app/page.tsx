@@ -1205,6 +1205,7 @@ export default function Home() {
                   canEdit={permissions?.includes("budget.edit") ?? false}
                 />
                 <FixedAssetsPanel
+                  language={language}
                   canView={permissions?.includes("assets.view") ?? false}
                   canCreate={permissions?.includes("assets.create") ?? false}
                   canEdit={permissions?.includes("assets.edit") ?? false}
