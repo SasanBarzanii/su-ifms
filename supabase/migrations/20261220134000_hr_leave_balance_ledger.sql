@@ -23,6 +23,7 @@ CREATE TABLE public.hr_leave_balance_entries(
  CHECK((entry_type='leave_usage' AND leave_request_id IS NOT NULL AND units_delta<0 AND adjustment_id IS NULL)
     OR (entry_type<>'leave_usage' AND leave_request_id IS NULL AND adjustment_id IS NOT NULL))
 );
+ALTER TABLE public.hr_leave_balance_entries ADD CONSTRAINT hr_leave_balance_adjustment_fk FOREIGN KEY(adjustment_id) REFERENCES public.hr_leave_balance_adjustments(id) DEFERRABLE INITIALLY DEFERRED;
 CREATE INDEX hr_leave_balance_employee_idx ON public.hr_leave_balance_entries(employee_id,leave_type,measurement_unit,effective_date,id);
 
 CREATE TABLE public.hr_leave_balance_adjustments(
