@@ -320,8 +320,14 @@ BEGIN
    END IF;
   END LOOP;
  END LOOP;
+ IF EXISTS(
+  SELECT 1 FROM jsonb_array_elements(
+   CASE WHEN jsonb_typeof(v->'leave_entitlement_rules')='array' THEN v->'leave_entitlement_rules' ELSE '[]'::jsonb END
+  ) r
+  GROUP BY r->>'leave_type',r->>'measurement_unit' HAVING count(*)>1
+ ) THEN RAISE EXCEPTION 'Only one entitlement rule may be configured for each leave type and measurement unit in a policy version.'; END IF;
  RETURN NEW;
-END $$;
+END $;
 ALTER FUNCTION private.validate_hr_policy_setting() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.validate_hr_policy_setting() FROM PUBLIC,anon,authenticated,service_role;
 
