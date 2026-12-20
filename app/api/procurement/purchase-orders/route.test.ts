@@ -14,7 +14,7 @@ function request(body: unknown) {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
 }
-const validOrder = { po_number: "PO-1", supplier_id: supplierId, order_date: "2026-12-07", currency_code: "IQD" };
+const validOrder = { po_number: "PO-1", supplier_id: supplierId, order_date: "2026-12-07", currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods" };
 
 describe("Procurement purchase orders API", () => {
   it("requires procurement.view for listing", async () => {

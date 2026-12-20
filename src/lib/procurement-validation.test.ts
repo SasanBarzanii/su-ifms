@@ -39,30 +39,30 @@ describe("validatePurchaseOrderInsert", () => {
   it("accepts supported fields, trims text, and normalizes supplier UUID", () => {
     expect(validatePurchaseOrderInsert({
       po_number: " PO-1 ", supplier_id: SUPPLIER_ID.toUpperCase(),
-      order_date: "2026-12-07", description: " Supplies ",
+      order_date: "2026-12-07", description: " Supplies ", currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods",
     })).toEqual({ data: {
-      po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", description: "Supplies",
-      currency_code: "IQD",
+      po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods", description: "Supplies",
+      currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods",
     } });
   });
 
-  it("accepts USD and rejects currencies outside the initial catalog", () => {
+  it("accepts a valid currency code for server-side institutional policy enforcement", () => {
     expect(validatePurchaseOrderInsert({
-      po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", currency_code: "USD",
-    }).data?.currency_code).toBe("USD");
+      po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", currency_code: "EUR", procurement_method: "open_tender", purchasing_category: "goods",
+    }).data?.currency_code).toBe("EUR");
     expect(validatePurchaseOrderInsert({
-      po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", currency_code: "EUR",
+      po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", currency_code: "EURO", procurement_method: "open_tender", purchasing_category: "goods",
     }).data).toBeUndefined();
   });
 
   it.each([
-    ["status", { po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", status: "approved" }],
-    ["created_by", { po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", created_by: SUPPLIER_ID }],
-    ["invalid supplier", { po_number: "PO-1", supplier_id: "nope", order_date: "2026-12-07" }],
-    ["invalid date", { po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-02-30" }],
+    ["status", { po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods", status: "approved" }],
+    ["created_by", { po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods", created_by: SUPPLIER_ID }],
+    ["invalid supplier", { po_number: "PO-1", supplier_id: "nope", order_date: "2026-12-07", currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods" }],
+    ["invalid date", { po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-02-30", currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods" }],
     ["missing number", { supplier_id: SUPPLIER_ID, order_date: "2026-12-07" }],
     ["overlong number", { po_number: "x".repeat(51), supplier_id: SUPPLIER_ID, order_date: "2026-12-07" }],
-    ["overlong description", { po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", description: "x".repeat(2001) }],
+    ["overlong description", { po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods", description: "x".repeat(2001) }],
   ])("rejects %s", (_label, body) => {
     expect(validatePurchaseOrderInsert(body).data).toBeUndefined();
   });
