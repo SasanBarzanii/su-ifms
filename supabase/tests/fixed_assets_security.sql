@@ -10,7 +10,7 @@ INSERT INTO public.institutional_policy_settings(
  created_by,approved_by,approved_at,approval_reference
 ) VALUES(
  'assets.options','Assets','Synthetic approved asset policy',
- '{"categories":[{"value":"IT equipment","label":"IT equipment"}],"currencies":[{"value":"EUR","label":"Euro"}],"useful_life_months":[60],"residual_value_max_percent":10,"require_supporting_document":true,"capitalization_thresholds":[],"depreciation_start_conventions":[]}',
+ '{"categories":[{"value":"IT equipment","label":"IT equipment"}],"currencies":[{"value":"EUR","label":"Euro"}],"useful_life_months":[10],"residual_value_max_percent":10,"require_supporting_document":true,"capitalization_thresholds":[],"depreciation_start_conventions":[]}',
  'json',DATE '2026-01-01',1,'active',
  'bbbbbbbb-4000-4000-8000-000000000001','bbbbbbbb-4000-4000-8000-000000000002',now(),'ASSET-POLICY-TEST'
 );
@@ -51,7 +51,7 @@ BEGIN
  v_count:=0;
  BEGIN
   INSERT INTO public.fixed_assets(asset_tag,asset_name,category,acquisition_date,depreciation_start_date,acquisition_cost,residual_value,useful_life_months,currency_code)
-  VALUES('LOCAL-ASSET-NO-DOC','Synthetic no document','IT equipment','2026-01-01','2026-02-01',1000,100,60,'EUR');
+  VALUES('LOCAL-ASSET-NO-DOC','Synthetic no document','IT equipment','2026-01-01','2026-02-01',1000,100,10,'EUR');
  EXCEPTION WHEN raise_exception THEN v_count:=1; END;
  IF v_count<>1 THEN RAISE EXCEPTION 'Asset without required supporting document was accepted'; END IF;
  v_count:=0;
@@ -69,7 +69,7 @@ BEGIN
  v_count:=0;
  BEGIN
   INSERT INTO public.fixed_assets(asset_tag,asset_name,category,acquisition_date,depreciation_start_date,acquisition_cost,residual_value,useful_life_months,currency_code,supporting_document_reference)
-  VALUES('LOCAL-ASSET-BAD-CURRENCY','Synthetic bad currency','IT equipment','2026-01-01','2026-02-01',1000,100,60,'IQD','DOC');
+  VALUES('LOCAL-ASSET-BAD-CURRENCY','Synthetic bad currency','IT equipment','2026-01-01','2026-02-01',1000,100,10,'IQD','DOC');
  EXCEPTION WHEN raise_exception THEN v_count:=1; END;
  IF v_count<>1 THEN RAISE EXCEPTION 'Unapproved asset currency was accepted'; END IF;
  v_count:=0;
@@ -81,7 +81,7 @@ BEGIN
  INSERT INTO public.fixed_assets(asset_tag,asset_name,category,acquisition_date,depreciation_start_date,
   acquisition_cost,residual_value,useful_life_months,currency_code,location,custodian_name,supporting_document_reference)
  VALUES('LOCAL-ASSET-001','Synthetic computer','IT equipment','2026-01-01','2026-02-01',
-  1000.00,100.00,60,'EUR','Test location','Test custodian','ASSET-DOC-001')
+  1000.00,100.00,10,'EUR','Test location','Test custodian','ASSET-DOC-001')
  RETURNING id INTO v_id;
 
  SELECT monthly_depreciation,accumulated_depreciation,net_book_value,status
