@@ -142,8 +142,7 @@ BEGIN
   v_max_balance:=(v_rule->>'maximum_balance')::numeric;
  ELSE v_max_balance:=NULL; END IF;
  IF v_frequency='monthly' AND (p_period_start<>date_trunc('month',p_period_start)::date OR p_period_end<>(date_trunc('month',p_period_start)+interval '1 month - 1 day')::date)
- OR v_frequency='quarterly' AND (p_period_start<>date_trunc('quarter',p_period_start)::date OR p_period_end<>(date_trunc('quarter',p_period_start)+interval '3 months - 1 day')::date)
-) THEN
+ OR v_frequency='quarterly' AND (p_period_start<>date_trunc('quarter',p_period_start)::date OR p_period_end<>(date_trunc('quarter',p_period_start)+interval '3 months - 1 day')::date) THEN
   RAISE EXCEPTION 'The supplied dates do not match the frequency configured in the approved rule.';
  END IF;
  v_period_days:=p_period_end-p_period_start+1;
