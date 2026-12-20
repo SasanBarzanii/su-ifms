@@ -1,7 +1,7 @@
 import {NextResponse} from "next/server";
 import {createClient} from "@/src/lib/supabase-server";
 import {requirePermission} from "@/src/lib/authorization";
-const dateOk=(v:unknown)=>typeof v==="string"&&/^\\d{4}-\\d{2}-\\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
+const dateOk=(v:unknown)=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
 const txt=(v:unknown,n:number,required=false)=>typeof v==="string"&&v.length<=n&&(!required||v.trim().length>0);
 const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 export async function GET(){try{const [view,professional]=await Promise.all([requirePermission("hr","view"),requirePermission("hr","view_professional_records")]);if(!view||!professional)return NextResponse.json({error:"You do not have permission to view employee professional records."},{status:403});const s=await createClient();const fields="id,employee_id,record_type,record_category,title,institution_or_provider,field_of_study,completed_on,valid_until,hours,result_or_grade,notes,created_at";const {data,error}=await s.from("hr_professional_records").select(fields).order("completed_on",{ascending:false}).limit(5000);if(error)throw error;return NextResponse.json({success:true,records:data??[]},{headers:{"Cache-Control":"no-store"}});}catch{console.error("HR professional records query failed.");return NextResponse.json({error:"Unable to retrieve professional records."},{status:500});}}
