@@ -34,7 +34,8 @@ BEGIN
  SELECT pg_get_constraintdef(oid) INTO constraint_def FROM pg_constraint
  WHERE conrelid='public.hr_leave_balance_entries'::regclass AND conname='hr_leave_balance_entries_entry_type_check';
  IF position('entitlement_accrual' in constraint_def)=0 THEN RAISE EXCEPTION 'Leave ledger must support entitlement accrual entries'; END IF;
- IF NOT has_function_privilege('authenticated','private.create_hr_leave_accrual_batch(text,text,date,date,text)','EXECUTE') THEN RAISE EXCEPTION 'Authenticated users must call the guarded accrual batch RPC'; END IF;\n IF NOT EXISTS(SELECT 1 FROM public.permissions WHERE module='hr' AND action='manage_leave_accruals')
+ IF NOT has_function_privilege('authenticated','private.create_hr_leave_accrual_batch(text,text,date,date,text)','EXECUTE') THEN RAISE EXCEPTION 'Authenticated users must call the guarded accrual batch RPC'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.permissions WHERE module='hr' AND action='manage_leave_accruals')
  OR NOT EXISTS(SELECT 1 FROM public.permissions WHERE module='hr' AND action='approve_leave_accruals') THEN
   RAISE EXCEPTION 'Leave accrual permissions are missing';
  END IF;
