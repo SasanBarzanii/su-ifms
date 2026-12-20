@@ -13,7 +13,9 @@ export type PurchaseOrderInsert = {
   supplier_id: string;
   order_date: string;
   description: string | null;
-  currency_code: string;\n  procurement_method: string;\n  purchasing_category: string;
+  currency_code: string;
+  procurement_method: string;
+  purchasing_category: string;
 };
 
 type Validation<T> = { data?: T; error?: string };
@@ -92,9 +94,14 @@ export function validatePurchaseOrderInsert(body: unknown): Validation<PurchaseO
   if (typeof body.supplier_id !== "string" || !UUID_REGEX.test(body.supplier_id)) {
     return { error: "A valid supplier is required." };
   }
-  const currencyCode = body.currency_code ?? "IQD";
-  if (currencyCode !== "IQD" && currencyCode !== "USD") {
-    return { error: "Select a supported transaction currency." };
+  const currencyCode = body.currency_code;
+  if (typeof currencyCode !== "string" || !/^[A-Z]{3}$/.test(currencyCode)) {
+    return { error: "Select a currency configured for the order date." };
+  }
+  for (const field of ["procurement_method", "purchasing_category"] as const) {
+    if (typeof body[field] !== "string" || !body[field].trim() || body[field].length > 120) {
+      return { error: `Select a configured ${field.replace("_", " ")}.` };
+    }
   }
   if (typeof body.order_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.order_date)) {
     return { error: "A valid order date is required." };
@@ -111,7 +118,9 @@ export function validatePurchaseOrderInsert(body: unknown): Validation<PurchaseO
       supplier_id: body.supplier_id.toLowerCase(),
       order_date: body.order_date,
       description: description.data ?? null,
-      currency_code: currencyCode,\n      procurement_method: (body.procurement_method as string).trim(),\n      purchasing_category: (body.purchasing_category as string).trim(),
+      currency_code: currencyCode,
+      procurement_method: (body.procurement_method as string).trim(),
+      purchasing_category: (body.purchasing_category as string).trim(),
     },
   };
 }
