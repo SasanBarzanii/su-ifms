@@ -44,6 +44,12 @@ BEGIN
  END IF;
  v_count:=0;
  BEGIN
+  INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,created_by,approved_by,approved_at,approval_reference)
+  VALUES('assets.options','Assets','Invalid test policy','{"categories":[],"currencies":[],"useful_life_months":[],"require_supporting_document":"yes"}','json',DATE '2026-01-01',2,'active','bbbbbbbb-4000-4000-8000-000000000001','bbbbbbbb-4000-4000-8000-000000000002',now(),'INVALID-POLICY');
+ EXCEPTION WHEN raise_exception THEN v_count:=1; END;
+ IF v_count<>1 THEN RAISE EXCEPTION 'Invalid supporting-document policy was activated'; END IF;
+ v_count:=0;
+ BEGIN
   INSERT INTO public.fixed_assets(asset_tag,asset_name,category,acquisition_date,depreciation_start_date,acquisition_cost,residual_value,useful_life_months,currency_code)
   VALUES('LOCAL-ASSET-NO-DOC','Synthetic no document','IT equipment','2026-01-01','2026-02-01',1000,100,60,'EUR');
  EXCEPTION WHEN raise_exception THEN v_count:=1; END;
@@ -86,6 +92,10 @@ BEGIN
   RAISE EXCEPTION 'Unexpected depreciation estimate: %, %, %, %',v_monthly,v_accumulated,v_book,v_status;
  END IF;
 
+ v_count:=0;
+ BEGIN UPDATE public.fixed_assets SET category='Unapproved category' WHERE id=v_id;
+ EXCEPTION WHEN raise_exception THEN v_count:=1; END;
+ IF v_count<>1 THEN RAISE EXCEPTION 'Asset category edit bypassed the effective policy'; END IF;
  UPDATE public.fixed_assets SET location='Updated test location' WHERE id=v_id;
  IF NOT public.has_permission('assets','edit') THEN RAISE EXCEPTION 'Asset edit permission missing'; END IF;
 
