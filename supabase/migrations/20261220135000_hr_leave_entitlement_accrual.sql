@@ -120,14 +120,15 @@ BEGIN
   OR COALESCE(v_rule->>'accrual_amount_per_period','') !~ '^[0-9]+([.][0-9]{1,2})?$'
   OR (v_rule->>'accrual_amount_per_period')::numeric<=0
   OR jsonb_typeof(v_rule->'eligible_employment_types') IS DISTINCT FROM 'array'
-  OR CASE WHEN jsonb_typeof(v_rule->'eligible_employment_types')='array' THEN jsonb_array_length(v_rule->'eligible_employment_types')=0 ELSE true END
   OR jsonb_typeof(v_rule->'eligible_employment_statuses') IS DISTINCT FROM 'array'
-  OR CASE WHEN jsonb_typeof(v_rule->'eligible_employment_statuses')='array' THEN jsonb_array_length(v_rule->'eligible_employment_statuses')=0 ELSE true END
   OR jsonb_typeof(v_rule->'prorate_partial_periods') IS DISTINCT FROM 'boolean'
   OR v_rule->>'eligibility_basis' IS DISTINCT FROM 'batch_date'
   OR ((v_rule->>'prorate_partial_periods')::boolean AND v_rule->>'proration_basis' IS DISTINCT FROM 'calendar_days')
   OR (NOT (v_rule->>'prorate_partial_periods')::boolean AND v_rule->>'proration_basis' IS DISTINCT FROM 'not_applicable') THEN
   RAISE EXCEPTION 'The approved rule must define fixed_per_period accrual, frequency, positive amount, eligible employment types/statuses and partial-period treatment.';
+ END IF;
+ IF jsonb_array_length(v_rule->'eligible_employment_types')=0 OR jsonb_array_length(v_rule->'eligible_employment_statuses')=0 THEN
+  RAISE EXCEPTION 'Accrual eligibility lists cannot be empty.';
  END IF;
  IF EXISTS(SELECT 1 FROM jsonb_array_elements(v_rule->'eligible_employment_types') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0)
  OR EXISTS(SELECT 1 FROM jsonb_array_elements(v_rule->'eligible_employment_statuses') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0) THEN
@@ -290,8 +291,6 @@ BEGIN
      OR NULLIF(item->>'accrual_amount_per_period','') IS NOT NULL
      OR jsonb_typeof(item->'prorate_partial_periods')='boolean'
      OR item->>'eligibility_basis' IS NOT NULL
-     OR CASE WHEN jsonb_typeof(item->'eligible_employment_types')='array' THEN jsonb_array_length(item->'eligible_employment_types')>0 ELSE false END
-     OR CASE WHEN jsonb_typeof(item->'eligible_employment_statuses')='array' THEN jsonb_array_length(item->'eligible_employment_statuses')>0 ELSE false END
     ) THEN
     IF item->>'accrual_method' IS DISTINCT FROM 'fixed_per_period'
      OR item->>'accrual_frequency' IS NULL OR item->>'accrual_frequency' NOT IN('monthly','quarterly','custom')
