@@ -331,12 +331,3 @@ END $$;
 ALTER FUNCTION public.hr_policy_options(date) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.hr_policy_options(date) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.hr_policy_options(date) TO authenticated;
- THEN
-   RAISE EXCEPTION 'minimum_service_calendar_days must be a nonnegative whole number or null.';
-  END IF;
-  IF r ? 'maximum_balance' AND r->'maximum_balance'<>'null'::jsonb THEN
-   IF COALESCE(r->>'maximum_balance','') !~ '^[0-9]+([.][0-9]{1,2})?
- RETURN NEW;
-END $$;
-ALTER FUNCTION private.validate_hr_leave_carry_forward_policy() OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.validate_hr_leave_carry_forward_policy() FROM PUBLIC,anon,authenticated,service_role;
