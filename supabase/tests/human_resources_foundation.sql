@@ -12,6 +12,7 @@ BEGIN
  END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.hr_employees'::regclass AND tgname='hr_employee_policy_validate' AND tgenabled='O' AND pg_get_triggerdef(oid) ILIKE '%job_title%') THEN RAISE EXCEPTION 'HR employee policy trigger must validate job-title changes'; END IF;
  IF NOT has_table_privilege('authenticated','public.hr_employees','UPDATE') THEN RAISE EXCEPTION 'HR employee edits must be available to the protected API'; END IF;
+ IF has_column_privilege('authenticated','public.hr_employees','source_reference','SELECT') OR has_column_privilege('authenticated','public.hr_employees','notes','SELECT') OR has_column_privilege('authenticated','public.hr_employment_contracts','supporting_document_reference','SELECT') THEN RAISE EXCEPTION 'Restricted HR reference columns must not be directly readable through the Data API'; END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.hr_employment_contracts'::regclass AND tgname='hr_contracts_append_only' AND tgenabled='O') THEN
   RAISE EXCEPTION 'Append-only contract trigger is missing';
  END IF;
