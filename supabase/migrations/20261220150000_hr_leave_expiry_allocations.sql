@@ -6,7 +6,7 @@ INSERT INTO public.permissions(module,action,description) VALUES
 ON CONFLICT(module,action) DO NOTHING;
 
 ALTER TABLE public.hr_leave_balance_entries
- ADD COLUMN expiry_item_id uuid;
+ ADD COLUMN expiry_item_id uuid UNIQUE;
 
 ALTER TABLE public.hr_leave_balance_entries DROP CONSTRAINT hr_leave_balance_entries_entry_type_check;
 ALTER TABLE public.hr_leave_balance_entries ADD CONSTRAINT hr_leave_balance_entries_entry_type_check
