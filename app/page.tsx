@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import LogoutButton from "@/components/logout-button";
+import { BrandWelcome } from "@/components/brand-experience";
 import UserProfile from "@/components/user-profile";
 import AccountingPeriodsPanel from "@/components/accounting-periods-panel";
 import ProcurementPanel from "@/components/procurement-panel";
@@ -965,7 +966,9 @@ export default function Home() {
     : visibleModules[0]?.name ?? "Executive Dashboard";
 
   return (
-    <main className="min-h-screen bg-slate-100 text-slate-800">
+    <>
+      <BrandWelcome />
+      <main className="min-h-screen bg-[#f4f6fa] text-slate-800">
       <div className="flex min-h-screen">
         {menuOpen && (
           <button
@@ -992,7 +995,7 @@ export default function Home() {
                 </p>
               </div>
             </div>
-            <p className="mt-5 text-xs italic text-blue-200">
+            <p className="mt-5 text-xs italic text-[#e4c66e]">
               From Human Building towards Nation Building
             </p>
           </div>
@@ -1303,6 +1306,8 @@ export default function Home() {
               Soran University · SU-IFMS · Development Preview
               <br />
               From Human Building towards Nation Building
+              <br />
+              <Link href="/about" className="font-semibold text-[#8a6b24] hover:text-[#10294b]">About SU-IFMS</Link> · Created by Sasan Ismat Barzani
             </footer>
           </div>
         </section>
