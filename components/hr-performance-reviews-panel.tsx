@@ -3,7 +3,7 @@ import {useCallback,useEffect,useState} from "react";
 import type {FormEvent,ReactNode} from "react";
 type Option={value:string;label?:string;label_en?:string;label_ku?:string;label_ar?:string};
 type Employee={id:string;employee_number:string;full_name:string;full_name_ku:string|null;full_name_ar:string|null;archived_at:string|null};
-type Review={id:string;employee_id:string;review_type:string;period_start:string;period_end:string;rating:string;review_summary:string|null;strengths:string|null;development_areas:string|null;goals:string|null;notes:string|null;created_by:string;created_at:string;status:string;decision:{decision:string;decision_note:string|null;decided_by:string;decided_at:string}|null;employee:Employee|null};
+type Review={id:string;employee_id:string;review_type:string;period_start:string;period_end:string;policy_setting_id:string;rating:string;review_summary:string|null;strengths:string|null;development_areas:string|null;goals:string|null;notes:string|null;created_by:string;created_at:string;status:string;decision:{decision:string;decision_note:string|null;decided_by:string;decided_at:string}|null;employee:Employee|null};
 type Policy={performance_review_types:Option[];performance_rating_scales:Option[]};
 const blankPolicy=():Policy=>({performance_review_types:[],performance_rating_scales:[]});
 const today=()=>new Date().toISOString().slice(0,10);
