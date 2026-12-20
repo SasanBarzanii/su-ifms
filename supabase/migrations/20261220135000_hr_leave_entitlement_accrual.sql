@@ -60,11 +60,11 @@ ALTER TABLE public.hr_leave_accrual_decisions FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON public.hr_leave_accrual_batches,public.hr_leave_accrual_batch_items,public.hr_leave_accrual_decisions FROM PUBLIC,anon,authenticated,service_role;
 GRANT SELECT ON public.hr_leave_accrual_batches,public.hr_leave_accrual_batch_items,public.hr_leave_accrual_decisions TO authenticated;
 CREATE POLICY hr_leave_accrual_batches_select ON public.hr_leave_accrual_batches FOR SELECT TO authenticated
- USING(public.has_permission('hr','view') AND public.has_permission('hr','view_leave_balances'));
+ USING(public.has_permission('hr','view') AND (public.has_permission('hr','view_leave_balances') OR public.has_permission('hr','manage_leave_accruals') OR public.has_permission('hr','approve_leave_accruals')));
 CREATE POLICY hr_leave_accrual_items_select ON public.hr_leave_accrual_batch_items FOR SELECT TO authenticated
- USING(public.has_permission('hr','view') AND public.has_permission('hr','view_leave_balances'));
+ USING(public.has_permission('hr','view') AND (public.has_permission('hr','view_leave_balances') OR public.has_permission('hr','manage_leave_accruals') OR public.has_permission('hr','approve_leave_accruals')));
 CREATE POLICY hr_leave_accrual_decisions_select ON public.hr_leave_accrual_decisions FOR SELECT TO authenticated
- USING(public.has_permission('hr','view') AND public.has_permission('hr','view_leave_balances'));
+ USING(public.has_permission('hr','view') AND (public.has_permission('hr','view_leave_balances') OR public.has_permission('hr','manage_leave_accruals') OR public.has_permission('hr','approve_leave_accruals')));
 
 CREATE OR REPLACE FUNCTION private.hr_leave_accrual_rule(p_on_date date,p_leave_type text,p_unit text)
 RETURNS TABLE(policy_id uuid,rule jsonb)
