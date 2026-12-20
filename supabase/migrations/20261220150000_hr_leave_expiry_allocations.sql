@@ -355,5 +355,5 @@ BEGIN
  RETURN private.hr_policy_options(p_on_date);
 END $$;
 ALTER FUNCTION public.hr_policy_options(date) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.hr_policy_options(date) FROM PUBLIC,anon,service_role;
+REVOKE ALL ON FUNCTION public.hr_policy_options(date) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.hr_policy_options(date) TO authenticated;
