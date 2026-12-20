@@ -15,7 +15,7 @@ Each applicable entry in `hr.options.leave_entitlement_rules` must retain its le
 
 The batch-date eligibility basis is explicit because the current employee record stores current employment type/status rather than a complete historical status timeline. The approved eligibility lists must match configured employment option values. The calculation snapshots employment type, employment status, appointment date and separation date for each included employee. A batch is only created when one approved HR policy version covers the entire requested period.
 
-Monthly, quarterly and annual periods must match their calendar boundaries. Custom periods require explicit start and end dates. Partial-period amounts are prorated by eligible calendar days only when the approved rule explicitly enables proration and selects `proration_basis: "calendar_days"`. The service threshold is explicitly measured in calendar days. Otherwise an employee must be eligible for the full period.
+Monthly and quarterly periods must match calendar-month and calendar-quarter boundaries. Fiscal periods, annual periods and any institution-specific cycle use custom frequency with explicit start and end dates; the system does not assume a January-to-December fiscal year. Partial-period amounts are prorated by eligible calendar days only when the approved rule explicitly enables proration and selects `proration_basis: "calendar_days"`. The service threshold is explicitly measured in calendar days. Otherwise an employee must be eligible for the full period.
 
 ## Workflow and controls
 - An authorized HR user manually creates a batch for a configured leave type, unit and period.
