@@ -38,6 +38,10 @@ BEGIN
  IF position('v_review.created_by=NEW.decided_by' in def)=0 OR position('approve_performance_reviews' in def)=0 THEN
   RAISE EXCEPTION 'Performance review maker-checker approval is required';
  END IF;
+SELECT pg_get_functiondef('public.hr_policy_options(date)'::regprocedure) INTO def;
+ IF position('view_performance_reviews' in def)=0 OR position('approve_performance_reviews' in def)=0 THEN
+  RAISE EXCEPTION 'Performance review users must be authorized to read HR policy options';
+ END IF;
 END;
 $hr_performance$;
 ROLLBACK;
