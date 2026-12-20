@@ -1188,6 +1188,7 @@ export default function Home() {
               />
             ) : displayedActive === "Expenses & Suppliers" ? (
               <ExpensesPanel
+                language={language}
                 canCreate={permissions?.includes("expenses.create") ?? false}
                 canSubmit={permissions?.includes("expenses.submit") ?? false}
                 canApprove={permissions?.includes("expenses.approve") ?? false}
