@@ -250,7 +250,8 @@ END $$;
 ALTER FUNCTION public.hr_leave_accrual_decision_create(uuid,text,text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.hr_leave_accrual_batch_create(text,text,date,date,text) FROM PUBLIC,anon,service_role;
 REVOKE ALL ON FUNCTION public.hr_leave_accrual_decision_create(uuid,text,text) FROM PUBLIC,anon,service_role;
-GRANT EXECUTE ON FUNCTION private.create_hr_leave_accrual_batch(text,text,date,date,text) TO authenticated;\nGRANT EXECUTE ON FUNCTION public.hr_leave_accrual_batch_create(text,text,date,date,text) TO authenticated;
+GRANT EXECUTE ON FUNCTION private.create_hr_leave_accrual_batch(text,text,date,date,text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.hr_leave_accrual_batch_create(text,text,date,date,text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.hr_leave_accrual_decision_create(uuid,text,text) TO authenticated;
 
 
