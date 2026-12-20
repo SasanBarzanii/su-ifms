@@ -309,7 +309,7 @@ BEGIN
      FROM public.purchase_orders WHERE id IN (SELECT id FROM po_before))
     UNION ALL
     (SELECT id, po_number, supplier_id, order_date, currency_code, status, description,
-            created_by, created_at, updated_at
+            created_by, created_at, updated_at, procurement_method, purchasing_category
      FROM public.purchase_orders WHERE id IN (SELECT id FROM po_before)
      EXCEPT SELECT * FROM po_before)
   ) THEN
