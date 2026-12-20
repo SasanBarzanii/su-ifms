@@ -92,7 +92,7 @@ BEGIN
    OR r->>'eligibility_basis' IS DISTINCT FROM 'batch_date'
    OR jsonb_typeof(r->'eligible_employment_types') IS DISTINCT FROM 'array'
    OR jsonb_typeof(r->'eligible_employment_statuses') IS DISTINCT FROM 'array' THEN
-   RAISE EXCEPTION 'Carry-forward requires a supported v_mode, total_balance scope, batch_date eligibility and configured employment eligibility arrays.';
+   RAISE EXCEPTION 'Carry-forward requires a supported carry-forward mode, total_balance scope, batch_date eligibility and configured employment eligibility arrays.';
   END IF;
   IF jsonb_array_length(r->'eligible_employment_types')=0 OR jsonb_array_length(r->'eligible_employment_statuses')=0 THEN
    RAISE EXCEPTION 'Carry-forward eligibility arrays cannot be empty.';
