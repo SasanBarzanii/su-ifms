@@ -29,7 +29,7 @@ BEGIN
   RAISE EXCEPTION 'Authenticated users must use the guarded leave expiry batch RPC';
  END IF;
  SELECT pg_get_functiondef('private.create_hr_leave_expiry_batch(text,text,date,date,date,text)'::regprocedure) INTO def;
- IF position('expiry_mode' in def)=0 OR position('total_balance' in def)=0 OR position('policy_setting_id' in def)=0
+ IF position('expiry_mode' in def)=0 OR position('total_balance' in def)=0 OR position('policy_setting_id' in def)=0 OR position('carry_forward_mode' in def)=0
   OR position('FOR UPDATE' in def)=0 OR position('expiry_date' in def)=0 THEN
   RAISE EXCEPTION 'Expiry batch creation must use explicit policy, period and employee snapshots';
  END IF;
