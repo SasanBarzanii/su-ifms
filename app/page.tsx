@@ -1215,7 +1215,7 @@ export default function Home() {
                 />
               </div>
              ) : displayedActive === "Human Resources" ? (
-              <HumanResourcesPanel permissions={permissions ?? []} language={language} />
+              <HumanResourcesPanel permissions={permissions ?? []} language={language as "EN" | "KU" | "AR"} />
             ) : displayedActive === "Audit & Compliance" ? (
               <AuditCompliancePanel language={language} />
             ) : displayedActive === "Settings & Users" ? (
