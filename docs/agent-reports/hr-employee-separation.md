@@ -15,7 +15,7 @@ Both are optional arrays until an authorized user configures and approves them. 
 - Request captures configured separation type/reason, optional notice date, proposed separation date, resulting employment status, and notes.
 - The request creator cannot approve or reject their own request.
 - A separate approver may approve or reject once.
-- Approval writes the approved separation date and configured employment status to the employee register in the same transaction as the decision.
+- Approval writes the approved separation date and configured employment status to the employee register in the same transaction as the decision. The database blocks direct separation-date edits; normal employee create/edit APIs cannot set or clear that date.
 - Rejected requests remain in history; a new request can be created after rejection.
 - Pending or approved duplicate requests are blocked under an employee row lock.
 - All request and decision records are append-only, forced-RLS protected and audited.
