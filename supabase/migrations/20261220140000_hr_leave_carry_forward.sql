@@ -77,21 +77,21 @@ AS $$
 DECLARE
  v jsonb;
  r jsonb;
- mode text;
+ v_mode text;
 BEGIN
  IF NEW.setting_key<>'hr.options' OR NEW.status<>'active' THEN RETURN NEW; END IF;
  IF NEW.value_type<>'json' OR NEW.value_text IS NULL THEN RETURN NEW; END IF;
  v:=NEW.value_text::jsonb;
  IF jsonb_typeof(v->'leave_entitlement_rules') IS DISTINCT FROM 'array' THEN RETURN NEW; END IF;
  FOR r IN SELECT value FROM jsonb_array_elements(v->'leave_entitlement_rules') LOOP
-  mode:=r->>'carry_forward_mode';
-  IF mode IS NULL THEN CONTINUE; END IF;
-  IF mode NOT IN('none','all','capped','percentage')
+  v_mode:=r->>'carry_forward_mode';
+  IF v_mode IS NULL THEN CONTINUE; END IF;
+  IF v_mode NOT IN('none','all','capped','percentage')
    OR r->>'carry_forward_scope' IS DISTINCT FROM 'total_balance'
    OR r->>'eligibility_basis' IS DISTINCT FROM 'batch_date'
    OR jsonb_typeof(r->'eligible_employment_types') IS DISTINCT FROM 'array'
    OR jsonb_typeof(r->'eligible_employment_statuses') IS DISTINCT FROM 'array' THEN
-   RAISE EXCEPTION 'Carry-forward requires a supported mode, total_balance scope, batch_date eligibility and configured employment eligibility arrays.';
+   RAISE EXCEPTION 'Carry-forward requires a supported v_mode, total_balance scope, batch_date eligibility and configured employment eligibility arrays.';
   END IF;
   IF jsonb_array_length(r->'eligible_employment_types')=0 OR jsonb_array_length(r->'eligible_employment_statuses')=0 THEN
    RAISE EXCEPTION 'Carry-forward eligibility arrays cannot be empty.';
@@ -106,7 +106,7 @@ BEGIN
             WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_statuses') e WHERE e->>'value'=x)) THEN
    RAISE EXCEPTION 'Carry-forward eligibility must match configured employment types and statuses.';
   END IF;
-  IF mode='capped' THEN
+  IF v_mode='capped' THEN
    IF COALESCE(r->>'carry_forward_limit','') !~ '^[0-9]+([.][0-9]{1,2})?$' THEN
     RAISE EXCEPTION 'capped carry-forward requires a nonnegative carry_forward_limit.';
    END IF;
@@ -114,7 +114,7 @@ BEGIN
     OR (r ? 'carry_forward_percentage' AND r->'carry_forward_percentage'<>'null'::jsonb) THEN
     RAISE EXCEPTION 'capped carry-forward requires a nonnegative limit and no percentage.';
    END IF;
-  ELSIF mode='percentage' THEN
+  ELSIF v_mode='percentage' THEN
    IF COALESCE(r->>'carry_forward_percentage','') !~ '^[0-9]+([.][0-9]{1,2})?$' THEN
     RAISE EXCEPTION 'percentage carry-forward requires carry_forward_percentage from 0 to 100.';
    END IF;
