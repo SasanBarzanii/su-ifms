@@ -69,6 +69,21 @@ CREATE TRIGGER institutional_policy_validate_hr_separation_options
  FOR EACH ROW WHEN(NEW.setting_key='hr.options' AND NEW.status='active')
  EXECUTE FUNCTION private.validate_hr_separation_policy_options();
 
+CREATE OR REPLACE FUNCTION private.validate_hr_employee_policy()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $
+BEGIN
+ IF NOT private.hr_option_allowed('employment_types',NEW.employment_type,NEW.appointment_date)
+  OR NOT private.hr_option_allowed('employment_statuses',NEW.employment_status,COALESCE(NEW.separation_date,NEW.appointment_date)) THEN
+  RAISE EXCEPTION 'Employment type must match policy at appointment and employment status must match policy at its effective employment date.';
+ END IF;
+ IF TG_OP='UPDATE' AND NEW.archived_at IS DISTINCT FROM OLD.archived_at AND NEW.archived_at IS NOT NULL
+  AND NOT public.has_permission('hr','archive') THEN RAISE EXCEPTION 'HR archive permission is required.' USING ERRCODE='42501'; END IF;
+ RETURN NEW;
+END $;
+ALTER FUNCTION private.validate_hr_employee_policy() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_hr_employee_policy() FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION private.validate_hr_employee_separation()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
@@ -137,7 +152,7 @@ BEGIN
  IF NEW.decision<>'approved' THEN RETURN NEW; END IF;
  SELECT * INTO req FROM public.hr_employee_separations WHERE id=NEW.separation_id;
  UPDATE public.hr_employees
- SET separation_date=req.proposed_separation_date,updated_by=NEW.decided_by,updated_at=now()
+ SET separation_date=req.proposed_separation_date,employment_status=req.resulting_employment_status,updated_by=NEW.decided_by,updated_at=now()
  WHERE id=req.employee_id AND archived_at IS NULL AND separation_date IS NULL;
  IF NOT FOUND THEN RAISE EXCEPTION 'Employee separation could not be applied because the employee record changed.'; END IF;
  RETURN NEW;
@@ -174,6 +189,7 @@ BEGIN
   OR public.has_permission('hr','manage_leave_balances') OR public.has_permission('hr','approve_leave_balance_adjustments')
   OR public.has_permission('hr','manage_leave_accruals') OR public.has_permission('hr','approve_leave_accruals')
   OR public.has_permission('hr','view_professional_records') OR public.has_permission('hr','manage_professional_records')
+  OR public.has_permission('hr','view_separations') OR public.has_permission('hr','manage_separations') OR public.has_permission('hr','approve_separations')
  ) THEN RAISE EXCEPTION 'Human Resources policy access is not authorized.' USING ERRCODE='42501'; END IF;
  RETURN private.hr_policy_options(p_on_date);
 END $$;
