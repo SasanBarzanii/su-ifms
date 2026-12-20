@@ -163,6 +163,7 @@ BEGIN
   IF v_remaining<=0 THEN RETURN NEW; END IF;
   SELECT x.policy_id,x.rule INTO rule
   FROM private.hr_leave_accrual_rule(NEW.effective_date,NEW.leave_type,NEW.measurement_unit) x;
+  IF rule.policy_id IS NULL THEN RAISE EXCEPTION 'An approved entitlement rule is required to allocate this positive leave credit.'; END IF;
   INSERT INTO public.hr_leave_balance_lots(source_entry_id,employee_id,leave_type,measurement_unit,granted_units,grant_date,expires_on,policy_setting_id)
   VALUES(NEW.id,NEW.employee_id,NEW.leave_type,NEW.measurement_unit,v_remaining,NEW.effective_date,
    CASE WHEN rule.rule->>'expiry_method'='days_after_credit'
