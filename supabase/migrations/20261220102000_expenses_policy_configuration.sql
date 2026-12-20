@@ -78,3 +78,39 @@ CREATE TRIGGER expense_records_institutional_policy
 CREATE TRIGGER expense_payments_institutional_policy
  BEFORE INSERT ON public.expense_payments FOR EACH ROW
  EXECUTE FUNCTION private.enforce_expense_institutional_policy();
+
+
+-- Synchronize only approved policy currencies into the shared FK catalogue.
+-- Existing currency rows are retained for historical references.
+CREATE OR REPLACE FUNCTION private.sync_expense_policy_currencies()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $function$
+DECLARE v_item jsonb; v_code text; v_name text; v_options jsonb;
+BEGIN
+ IF NEW.setting_key<>'expenses.options' OR NEW.status<>'active'
+  OR NEW.value_type<>'json' OR NEW.value_text IS NULL THEN RETURN NEW; END IF;
+ v_options:=NEW.value_text::jsonb;
+ IF jsonb_typeof(v_options->'currencies') IS DISTINCT FROM 'array' THEN RETURN NEW; END IF;
+ FOR v_item IN SELECT value FROM jsonb_array_elements(v_options->'currencies')
+ LOOP
+  IF jsonb_typeof(v_item)<>'object' THEN RAISE EXCEPTION 'Each Expenses currency must be an object.'; END IF;
+  v_code:=v_item->>'value';
+  v_name:=COALESCE(NULLIF(btrim(v_item->>'label'),''),NULLIF(btrim(v_item->>'label_en'),''),v_code);
+  IF v_code IS NULL OR v_code !~ '^[A-Z]{3}$' OR v_name IS NULL OR length(v_name)>120 THEN
+   RAISE EXCEPTION 'Each Expenses currency requires a three-letter uppercase code and valid label.';
+  END IF;
+  INSERT INTO public.currencies(currency_code,currency_name) VALUES(v_code,v_name)
+  ON CONFLICT(currency_code) DO UPDATE SET currency_name=EXCLUDED.currency_name;
+ END LOOP;
+ RETURN NEW;
+END;
+$function$;
+ALTER FUNCTION private.sync_expense_policy_currencies() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.sync_expense_policy_currencies() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER institutional_policy_sync_expense_currencies
+AFTER INSERT OR UPDATE OF status ON public.institutional_policy_settings
+FOR EACH ROW WHEN (NEW.setting_key='expenses.options' AND NEW.status='active')
+EXECUTE FUNCTION private.sync_expense_policy_currencies();
+
+-- Payment method identifiers are defined by the approved effective-dated
+-- policy; do not constrain them to a built-in list.
