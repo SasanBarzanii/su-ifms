@@ -279,7 +279,15 @@ BEGIN
       OR jsonb_typeof(item->'allow_leave_deduction') IS DISTINCT FROM 'boolean'
       OR jsonb_typeof(item->'allow_negative_balance') IS DISTINCT FROM 'boolean'
    ) THEN RAISE EXCEPTION 'Each leave entitlement rule must specify leave_type, measurement_unit and explicit balance capability flags.'; END IF;
-   IF k='leave_entitlement_rules' AND (item ? 'accrual_method' OR item ? 'accrual_frequency' OR item ? 'accrual_amount_per_period') THEN
+   IF k='leave_entitlement_rules' AND (
+     NULLIF(item->>'accrual_method','') IS NOT NULL
+     OR NULLIF(item->>'accrual_frequency','') IS NOT NULL
+     OR NULLIF(item->>'accrual_amount_per_period','') IS NOT NULL
+     OR jsonb_typeof(item->'prorate_partial_periods')='boolean'
+     OR item->>'eligibility_basis' IS NOT NULL
+     OR CASE WHEN jsonb_typeof(item->'eligible_employment_types')='array' THEN jsonb_array_length(item->'eligible_employment_types')>0 ELSE false END
+     OR CASE WHEN jsonb_typeof(item->'eligible_employment_statuses')='array' THEN jsonb_array_length(item->'eligible_employment_statuses')>0 ELSE false END
+    ) THEN
     IF item->>'accrual_method' IS DISTINCT FROM 'fixed_per_period'
      OR item->>'accrual_frequency' IS NULL OR item->>'accrual_frequency' NOT IN('monthly','quarterly','annually','custom')
      OR COALESCE(item->>'accrual_amount_per_period','') !~ '^[0-9]+([.][0-9]{1,2})?$'
