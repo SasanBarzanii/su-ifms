@@ -27,13 +27,13 @@ BEGIN
   RAISE EXCEPTION 'Grant allocation, expiry posting and policy validation triggers must be enabled';
  END IF;
  SELECT pg_get_functiondef('private.validate_hr_leave_expiry_policy()'::regprocedure) INTO def;
- IF position('allocation_method' in def)=0 OR position('days_after_credit' in def)=0 THEN
+ IF position('allocation_method' in def)=0 OR position('days_after_credit' in def)=0 OR position('earliest_expiry' in def)=0 OR position('oldest_credit' in def)=0 OR position('newest_credit' in def)=0 THEN
   RAISE EXCEPTION 'Expiry policy must require an explicit allocation method';
  END IF;
  SELECT pg_get_functiondef('private.track_hr_leave_balance_lot()'::regprocedure) INTO def;
  IF position('expiry_item_id' in def)=0 OR position('legacy_opening' in def)=0 OR position('expires_on' in def)=0
  OR position('v_method' in def)=0 OR position('earliest_expiry' in def)=0 OR position('oldest_credit' in def)=0 OR position('newest_credit' in def)=0 THEN
-  RAISE EXCEPTION 'Grant allocation must preserve the approved expiry lot and deterministic earliest-expiry ordering';
+  RAISE EXCEPTION 'Grant allocation must preserve expiry lots and use an explicit configurable allocation method';
  END IF;
  SELECT pg_get_functiondef('private.create_hr_leave_expiry_batch(text,text,date,text)'::regprocedure) INTO def;
  IF position('expires_on<=p_as_of_date' in def)=0 OR position('legacy_opening' in def)=0
