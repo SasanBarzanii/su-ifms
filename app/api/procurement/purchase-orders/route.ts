@@ -48,7 +48,10 @@ export async function POST(request: Request) {
       .select("id, po_number, supplier_id, order_date, currency_code, procurement_method, purchasing_category, status, description, created_at, updated_at")
       .single();
     if (error) {
-      if (error.code === "42501") {\n        return NextResponse.json({ error: "The selected procurement method, category or currency is not allowed by the approved policy effective on the order date." }, { status: 400 });\n      }\n      if (error.code === "23505") {
+      if (error.code === "42501") {
+        return NextResponse.json({ error: "The selected procurement method, category or currency is not allowed by the approved policy effective on the order date." }, { status: 400 });
+      }
+      if (error.code === "23505") {
         return NextResponse.json({ error: "A purchase order with this number already exists." }, { status: 409 });
       }
       if (error.code === "23503") {

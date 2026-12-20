@@ -137,7 +137,7 @@ BEGIN
   ] LOOP
     FOREACH v_column IN ARRAY ARRAY[
       'id', 'po_number', 'supplier_id', 'order_date', 'status', 'description',
-      'created_by', 'created_at', 'updated_at', 'currency_code'
+      'created_by', 'created_at', 'updated_at', 'currency_code', 'procurement_method', 'purchasing_category'
     ] LOOP
       IF has_column_privilege(
         'service_role', 'public.purchase_orders', v_column, v_privilege
