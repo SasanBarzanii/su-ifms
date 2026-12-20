@@ -171,7 +171,7 @@ $function$;
 ALTER FUNCTION private.validate_asset_policy_setting() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.validate_asset_policy_setting() FROM PUBLIC,anon,authenticated,service_role;
 CREATE TRIGGER institutional_policy_validate_asset_options
- BEFORE UPDATE OF status ON public.institutional_policy_settings
+ BEFORE INSERT OR UPDATE OF status ON public.institutional_policy_settings
  FOR EACH ROW WHEN(NEW.setting_key='assets.options' AND NEW.status='active')
  EXECUTE FUNCTION private.validate_asset_policy_setting();
 
