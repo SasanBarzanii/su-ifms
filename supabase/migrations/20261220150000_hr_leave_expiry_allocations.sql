@@ -211,7 +211,6 @@ BEGIN
   ) THEN
    RAISE EXCEPTION 'An approved allocation_method must be configured before posting debits against expiring grant lots.';
   END IF;
-  RETURN NEW;
  END IF;
  FOR v_lot IN
   SELECT l.id
@@ -221,7 +220,7 @@ BEGIN
    AND (SELECT l.granted_units-COALESCE(sum(m.units),0) FROM public.hr_leave_lot_movements m WHERE m.lot_id=l.id)>0
   ORDER BY CASE WHEN l.legacy_opening THEN 1 ELSE 0 END,
    CASE WHEN v_method='earliest_expiry' THEN l.expires_on END ASC NULLS LAST,
-   CASE WHEN v_method='oldest_credit' THEN l.grant_date END ASC,
+   CASE WHEN v_method='oldest_credit' OR v_method IS NULL THEN l.grant_date END ASC,
    CASE WHEN v_method='newest_credit' THEN l.grant_date END DESC,
    l.id
   FOR UPDATE
