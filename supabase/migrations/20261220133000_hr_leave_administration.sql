@@ -83,6 +83,9 @@ BEGIN
  IF EXISTS(SELECT 1 FROM public.hr_leave_decisions d WHERE d.leave_request_id=NEW.leave_request_id) THEN
   RAISE EXCEPTION 'This leave request already has a final decision.';
  END IF;
+ IF NEW.decision IN ('approved','rejected') AND req.created_by=auth.uid() THEN
+  RAISE EXCEPTION 'The request creator cannot approve or reject their own leave request.' USING ERRCODE='42501';
+ END IF;
  IF NEW.decision IN ('approved','rejected') AND NOT public.has_permission('hr','approve_leave_requests') THEN
   RAISE EXCEPTION 'Leave approval permission is required.' USING ERRCODE='42501';
  END IF;
@@ -121,7 +124,7 @@ BEGIN
  v:=NEW.value_text::jsonb;
  IF jsonb_typeof(v)<>'object' THEN RAISE EXCEPTION 'Active HR policy must be a JSON object.'; END IF;
  FOREACH k IN ARRAY ARRAY['employment_types','employment_statuses','job_titles','contract_types','contract_statuses','organisational_unit_types','assignment_types','assignment_reasons','qualification_types','training_types','leave_types','leave_measurement_units'] LOOP
-  IF k IN ('organisational_unit_types','assignment_types','assignment_reasons','qualification_types','training_types','leave_types','leave_measurement_units') AND NOT (v ? k) THEN CONTINUE; END IF;
+  IF k IN ('organisational_unit_types','assignment_types','assignment_reasons','qualification_types','training_types','leave_types','leave_measurement_units','leave_entitlement_rules') AND NOT (v ? k) THEN CONTINUE; END IF;
   IF jsonb_typeof(v->k) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'HR policy requires an array for %.',k; END IF;
   FOR item IN SELECT value FROM jsonb_array_elements(v->k) LOOP
    IF jsonb_typeof(item)<>'object' OR NULLIF(btrim(item->>'value'),'') IS NULL OR length(item->>'value')>100 THEN
