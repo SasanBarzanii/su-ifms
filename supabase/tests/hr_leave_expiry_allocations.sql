@@ -38,7 +38,7 @@ BEGIN
  END IF;
  SELECT pg_get_functiondef('private.post_hr_leave_expiry_decision()'::regprocedure) INTO def;
  IF position('cannot approve their own' in def)=0 OR position('availability changed' in def)=0
- OR position('eligible grant lots changed' in def)=0 OR position('leave_expiry' in def)=0 THEN
+ OR position('Eligible grant lots changed' in def)=0 OR position('leave_expiry' in def)=0 THEN
   RAISE EXCEPTION 'Expiry approval must enforce maker-checker, stale snapshot protection and ledger posting';
  END IF;
  SELECT pg_get_constraintdef(oid) INTO constraint_def FROM pg_constraint
