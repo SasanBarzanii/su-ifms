@@ -220,5 +220,11 @@ export default function ProcurementPanel({ canCreate }: { canCreate: boolean }) 
     }
   }
 
-  function changePolicyDate(value: string) {\n    setPolicyOptions({});\n    setPolicyDate(value);\n    if (!value) setPolicyLoading(false);\n  }\n\n  return <ProcurementRegister suppliers={suppliers} purchaseOrders={purchaseOrders} loading={loading} error={error} success={success} submitting={submitting} canCreate={canCreate} policyOptions={policyOptions} policyLoading={policyLoading} policyDate={policyDate} onPolicyDateChange={changePolicyDate} onCreateSupplier={(event) => void submit(event, "/api/procurement/suppliers", "supplier")} onCreatePurchaseOrder={(event) => void submit(event, "/api/procurement/purchase-orders", "purchase-order")} />;
+  function changePolicyDate(value: string) {
+    setPolicyOptions({});
+    setPolicyDate(value);
+    if (!value) setPolicyLoading(false);
+  }
+
+  return <ProcurementRegister suppliers={suppliers} purchaseOrders={purchaseOrders} loading={loading} error={error} success={success} submitting={submitting} canCreate={canCreate} policyOptions={policyOptions} policyLoading={policyLoading} policyDate={policyDate} onPolicyDateChange={changePolicyDate} onCreateSupplier={(event) => void submit(event, "/api/procurement/suppliers", "supplier")} onCreatePurchaseOrder={(event) => void submit(event, "/api/procurement/purchase-orders", "purchase-order")} />;
 }
