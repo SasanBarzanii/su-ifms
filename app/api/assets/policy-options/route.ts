@@ -6,7 +6,7 @@ const validDate=(value:string|null)=>Boolean(value&&/^\d{4}-\d{2}-\d{2}$/.test(v
 
 export async function GET(request:Request){
  try{
-  if(!(await requirePermission("assets","create")))return NextResponse.json({error:"You do not have permission to view fixed asset policy options."},{status:403});
+  if(!(await requirePermission("assets","view")) && !(await requirePermission("assets","create")) && !(await requirePermission("assets","edit")) )return NextResponse.json({error:"You do not have permission to view fixed asset policy options."},{status:403});
   const date=new URL(request.url).searchParams.get("date");
   if(!validDate(date))return NextResponse.json({error:"Enter a valid acquisition date."},{status:400});
   const supabase=await createClient();
