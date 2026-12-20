@@ -12,8 +12,8 @@ Both arrays remain empty until authorized users configure and approve them. Valu
 
 ## Workflow
 - Authorized reviewers submit a review for an employee with explicit period start/end dates.
-- Review type and rating must match the approved HR policy effective at the period start.
-- One approved policy version must cover the entire review period.
+- Review type and rating must match one exact approved HR policy version that covers the entire review period; that policy version ID is snapshotted on the review.
+- The employee must be employed for the entire review period; partial-period reviews are not assumed.
 - Review captures an overall configured rating, summary, strengths, development areas, goals and notes.
 - A different authorized user approves or rejects the review.
 - The creator cannot approve their own review.
