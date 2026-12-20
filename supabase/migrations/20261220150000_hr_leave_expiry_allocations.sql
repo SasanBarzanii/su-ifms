@@ -111,13 +111,17 @@ CREATE POLICY hr_leave_expiry_decisions_select ON public.hr_leave_expiry_decisio
 CREATE OR REPLACE FUNCTION private.validate_hr_leave_expiry_policy()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
-DECLARE v jsonb; r jsonb; expiry_method text;
+DECLARE v jsonb; r jsonb; expiry_method text; allocation_method text; v_days numeric;
 BEGIN
  IF NEW.setting_key<>'hr.options' OR NEW.status<>'active' OR NEW.value_type<>'json' OR NEW.value_text IS NULL THEN RETURN NEW; END IF;
  v:=NEW.value_text::jsonb;
  IF jsonb_typeof(v->'leave_entitlement_rules') IS DISTINCT FROM 'array' THEN RETURN NEW; END IF;
  FOR r IN SELECT value FROM jsonb_array_elements(v->'leave_entitlement_rules') LOOP
   expiry_method:=r->>'expiry_method';
+  allocation_method:=r->>'allocation_method';
+  IF allocation_method IS NOT NULL AND allocation_method NOT IN('earliest_expiry','oldest_credit','newest_credit') THEN
+   RAISE EXCEPTION 'allocation_method must be earliest_expiry, oldest_credit or newest_credit.';
+  END IF;
   IF expiry_method IS NULL THEN
    IF r ? 'expiry_days' AND r->'expiry_days'<>'null'::jsonb THEN RAISE EXCEPTION 'Expiry days require an explicit expiry method.'; END IF;
    CONTINUE;
@@ -129,6 +133,11 @@ BEGIN
    IF r ? 'expiry_days' AND r->'expiry_days'<>'null'::jsonb THEN RAISE EXCEPTION 'Never-expiring leave rules cannot specify expiry_days.'; END IF;
   ELSE
    IF COALESCE(r->>'expiry_days','') !~ '^[0-9]+$' THEN RAISE EXCEPTION 'days_after_credit requires a nonnegative whole expiry_days value.'; END IF;
+   v_days:=(r->>'expiry_days')::numeric;
+   IF v_days>2147483647 THEN RAISE EXCEPTION 'expiry_days exceeds the supported calendar-day range.'; END IF;
+   IF COALESCE(allocation_method,'') NOT IN('earliest_expiry','oldest_credit','newest_credit') THEN
+    RAISE EXCEPTION 'days_after_credit requires an explicit allocation_method.';
+   END IF;
   END IF;
  END LOOP;
  RETURN NEW;
