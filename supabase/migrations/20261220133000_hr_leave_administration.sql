@@ -52,7 +52,8 @@ CREATE OR REPLACE FUNCTION private.validate_hr_leave_request()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
 BEGIN
- IF NOT EXISTS(SELECT 1 FROM public.hr_employees e WHERE e.id=NEW.employee_id AND e.archived_at IS NULL) THEN
+ PERFORM 1 FROM public.hr_employees e WHERE e.id=NEW.employee_id AND e.archived_at IS NULL FOR UPDATE;
+ IF NOT FOUND THEN
   RAISE EXCEPTION 'Leave requests require an active employee.';
  END IF;
  IF NOT private.hr_option_allowed('leave_types',NEW.leave_type,NEW.start_date)
@@ -61,6 +62,9 @@ BEGIN
  END IF;
  IF NEW.end_date<NEW.start_date OR NEW.requested_units<=0 THEN
   RAISE EXCEPTION 'Leave dates and requested units are invalid.';
+ END IF;
+ IF EXISTS(SELECT 1 FROM public.hr_leave_requests r WHERE r.employee_id=NEW.employee_id AND daterange(r.start_date,r.end_date,'[]') && daterange(NEW.start_date,NEW.end_date,'[]') AND NOT EXISTS(SELECT 1 FROM public.hr_leave_decisions d WHERE d.leave_request_id=r.id AND d.decision IN ('rejected','cancelled'))) THEN
+  RAISE EXCEPTION 'This employee already has a pending or approved request overlapping these dates.';
  END IF;
  RETURN NEW;
 END $$;
@@ -129,3 +133,17 @@ BEGIN
 END $$;
 ALTER FUNCTION private.validate_hr_policy_setting() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.validate_hr_policy_setting() FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.hr_policy_options(p_on_date date)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+BEGIN
+ IF auth.uid() IS NULL OR p_on_date IS NULL OR NOT(
+  public.has_permission('hr','view') OR public.has_permission('hr','create') OR public.has_permission('hr','edit') OR public.has_permission('hr','manage_employment')
+  OR public.has_permission('hr','view_leave_requests') OR public.has_permission('hr','manage_leave_requests') OR public.has_permission('hr','approve_leave_requests') OR public.has_permission('hr','cancel_leave_requests')
+ ) THEN RAISE EXCEPTION 'Human Resources policy access is not authorized.' USING ERRCODE='42501'; END IF;
+ RETURN private.hr_policy_options(p_on_date);
+END $$;
+ALTER FUNCTION public.hr_policy_options(date) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.hr_policy_options(date) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.hr_policy_options(date) TO authenticated;
