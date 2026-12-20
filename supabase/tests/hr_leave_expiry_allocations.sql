@@ -32,13 +32,13 @@ BEGIN
   RAISE EXCEPTION 'Grant allocation must preserve the approved expiry lot and deterministic earliest-expiry ordering';
  END IF;
  SELECT pg_get_functiondef('private.create_hr_leave_expiry_batch(text,text,date,text)'::regprocedure) INTO def;
- IF position('days_after_credit' in def)=0 OR position('legacy_opening' in def)=0
+ IF position('expires_on<=p_as_of_date' in def)=0 OR position('legacy_opening' in def)=0
  OR position('available_units' in def)=0 THEN
-  RAISE EXCEPTION 'Expiry batches must use configured expiry and exclude legacy opening lots';
+  RAISE EXCEPTION 'Expiry batches must use recorded grant expiry dates and exclude legacy opening lots';
  END IF;
  SELECT pg_get_functiondef('private.post_hr_leave_expiry_decision()'::regprocedure) INTO def;
  IF position('cannot approve their own' in def)=0 OR position('availability changed' in def)=0
- OR position('leave_expiry' in def)=0 THEN
+ OR position('eligible grant lots changed' in def)=0 OR position('leave_expiry' in def)=0 THEN
   RAISE EXCEPTION 'Expiry approval must enforce maker-checker, stale snapshot protection and ledger posting';
  END IF;
  SELECT pg_get_constraintdef(oid) INTO constraint_def FROM pg_constraint
