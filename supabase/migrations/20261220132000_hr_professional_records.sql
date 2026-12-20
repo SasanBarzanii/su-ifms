@@ -16,7 +16,6 @@ CREATE TABLE public.hr_professional_records(
  valid_until date CHECK(valid_until IS NULL OR valid_until>=completed_on),
  hours numeric(8,2) CHECK(hours IS NULL OR hours>0),
  result_or_grade text CHECK(result_or_grade IS NULL OR length(result_or_grade)<=100),
- document_reference text CHECK(document_reference IS NULL OR length(btrim(document_reference)) BETWEEN 1 AND 500),
  notes text CHECK(notes IS NULL OR length(notes)<=3000),
  created_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
  created_at timestamptz NOT NULL DEFAULT now()
