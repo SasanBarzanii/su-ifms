@@ -46,7 +46,7 @@ CREATE OR REPLACE FUNCTION public.asset_policy_options(p_on_date date)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $function$
 BEGIN
- IF auth.uid() IS NULL OR p_on_date IS NULL OR NOT public.has_permission('assets','create') THEN
+ IF auth.uid() IS NULL OR p_on_date IS NULL OR NOT (public.has_permission('assets','create') OR public.has_permission('assets','edit') OR public.has_permission('assets','view')) THEN
   RAISE EXCEPTION 'Fixed asset policy access is not authorized.' USING ERRCODE='42501';
  END IF;
  RETURN private.asset_policy_options(p_on_date);
@@ -61,7 +61,7 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $function$
 DECLARE v_options jsonb; v_residual_limit numeric;
 BEGIN
- v_options:=private.asset_policy_options(NEW.acquisition_date);
+ IF TG_OP='UPDATE' AND NEW.category IS NOT DISTINCT FROM OLD.category THEN RETURN NEW; END IF;\n v_options:=private.asset_policy_options(NEW.acquisition_date);
  IF NOT private.asset_policy_option_allowed('categories',NEW.category,NEW.acquisition_date)
   OR NOT private.asset_policy_option_allowed('currencies',NEW.currency_code,NEW.acquisition_date)
   OR NOT private.asset_policy_option_allowed('useful_life_months',NEW.useful_life_months::text,NEW.acquisition_date) THEN
@@ -75,7 +75,7 @@ BEGIN
    RAISE EXCEPTION 'ASSET_RESIDUAL_VALUE_EXCEEDS_APPROVED_POLICY' USING ERRCODE='P0001';
   END IF;
  END IF;
- IF COALESCE((v_options->>'require_supporting_document')::boolean,false)
+ IF v_options->'require_supporting_document'='true'::jsonb
   AND NULLIF(btrim(NEW.supporting_document_reference),'') IS NULL THEN
   RAISE EXCEPTION 'ASSET_SUPPORTING_DOCUMENT_REQUIRED' USING ERRCODE='P0001';
  END IF;
