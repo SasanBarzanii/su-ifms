@@ -31,7 +31,7 @@ BEGIN
   RAISE EXCEPTION 'Performance review policy options are not validated';
  END IF;
  SELECT pg_get_functiondef('private.validate_hr_performance_review()'::regprocedure) INTO def;
- IF position('hr_option_allowed' in def)=0 OR position('period_end' in def)=0 OR position('FOR UPDATE' in def)=0 THEN
+ IF position('performance_review_types' in def)=0 OR position('policy_setting_id' in def)=0 OR position('period_end' in def)=0 OR position('FOR UPDATE' in def)=0 THEN
   RAISE EXCEPTION 'Performance review policy, period and employee validation are required';
  END IF;
  SELECT pg_get_functiondef('private.validate_hr_performance_review_decision()'::regprocedure) INTO def;
