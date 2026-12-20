@@ -179,12 +179,15 @@ BEGIN
   RAISE EXCEPTION 'The approved policy version must cover the balance period and expiry date.';
  END IF;
  v_types:=v_rule->'eligible_employment_types'; v_statuses:=v_rule->'eligible_employment_statuses';
- IF jsonb_typeof(v_types) IS DISTINCT FROM 'array' OR jsonb_array_length(v_types)=0
-  OR jsonb_typeof(v_statuses) IS DISTINCT FROM 'array' OR jsonb_array_length(v_statuses)=0 THEN
+ IF jsonb_typeof(v_types) IS DISTINCT FROM 'array' OR jsonb_typeof(v_statuses) IS DISTINCT FROM 'array' THEN
+  RAISE EXCEPTION 'The approved entitlement rule must define employment eligibility arrays.';
+ END IF;
+ IF jsonb_array_length(v_types)=0 OR jsonb_array_length(v_statuses)=0 THEN
   RAISE EXCEPTION 'The approved entitlement rule must define nonempty employment eligibility lists.';
  END IF;
  IF v_rule ? 'minimum_service_calendar_days' AND v_rule->'minimum_service_calendar_days'<>'null'::jsonb THEN
   IF COALESCE(v_rule->>'minimum_service_calendar_days','') !~ '^[0-9]+$' THEN RAISE EXCEPTION 'minimum_service_calendar_days must be a nonnegative whole number.'; END IF;
+  IF (v_rule->>'minimum_service_calendar_days')::numeric>2147483647 THEN RAISE EXCEPTION 'minimum_service_calendar_days exceeds the supported range.'; END IF;
   v_min_service:=(v_rule->>'minimum_service_calendar_days')::integer;
  ELSE v_min_service:=0; END IF;
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(btrim(p_leave_type)||':'||btrim(p_measurement_unit)||':'||v_expiry::text,0));
