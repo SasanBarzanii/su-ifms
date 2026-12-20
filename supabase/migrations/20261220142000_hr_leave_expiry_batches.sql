@@ -87,9 +87,12 @@ BEGIN
   END IF;
   IF jsonb_typeof(r->'eligible_employment_types') IS DISTINCT FROM 'array'
    OR jsonb_typeof(r->'eligible_employment_statuses') IS DISTINCT FROM 'array'
-   OR jsonb_array_length(r->'eligible_employment_types')=0
-   OR jsonb_array_length(r->'eligible_employment_statuses')=0 THEN
-   RAISE EXCEPTION 'Expiry rules require nonempty employment eligibility arrays.';
+   OR jsonb_typeof(v->'employment_types') IS DISTINCT FROM 'array'
+   OR jsonb_typeof(v->'employment_statuses') IS DISTINCT FROM 'array' THEN
+   RAISE EXCEPTION 'Expiry rules require employment eligibility arrays and configured HR employment options.';
+  END IF;
+  IF jsonb_array_length(r->'eligible_employment_types')=0 OR jsonb_array_length(r->'eligible_employment_statuses')=0 THEN
+   RAISE EXCEPTION 'Expiry eligibility arrays cannot be empty.';
   END IF;
   IF EXISTS(SELECT 1 FROM jsonb_array_elements(r->'eligible_employment_types') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0)
    OR EXISTS(SELECT 1 FROM jsonb_array_elements(r->'eligible_employment_statuses') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0) THEN
