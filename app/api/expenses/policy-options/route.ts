@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requirePermission } from "@/src/lib/authorization";
 import { createClient } from "@/src/lib/supabase-server";
 
-const validDate=(value:string|null)=>Boolean(value&&/^\\d{4}-\\d{2}-\\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+"T00:00:00Z"))&&new Date(value+"T00:00:00Z").toISOString().slice(0,10)===value);
+const validDate=(value:string|null)=>Boolean(value&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+"T00:00:00Z"))&&new Date(value+"T00:00:00Z").toISOString().slice(0,10)===value);
 export async function GET(request:Request){
  try{
   if(!(await requirePermission("expenses","view")))return NextResponse.json({error:"You do not have permission to view Expenses policy options."},{status:403});
