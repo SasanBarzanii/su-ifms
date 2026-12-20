@@ -54,10 +54,21 @@ INSERT INTO public.institutional_policy_settings (
   created_by,approved_by,approved_at,approval_reference
 ) VALUES (
   'procurement.options','Procurement','Synthetic procurement policy',
-  '{"procurement_methods":[{"value":"open_tender","label":"Open tender"}],"purchasing_categories":[{"value":"goods","label":"Goods"}],"currencies":[{"value":"IQD","label":"Iraqi Dinar"},{"value":"USD","label":"US Dollar"}],"supplier_requirements":{"require_email":false,"require_phone":false,"require_address":false,"require_tax_id":false}}',
+  '{"procurement_methods":[{"value":"open_tender","label":"Open tender"}],"purchasing_categories":[{"value":"goods","label":"Goods"}],"currencies":[{"value":"IQD","label":"Iraqi Dinar"},{"value":"USD","label":"US Dollar"},{"value":"EUR","label":"Euro"}],"supplier_requirements":{"require_email":false,"require_phone":false,"require_address":false,"require_tax_id":false}}',
   'json',DATE '2026-01-01',1,'active',
   'aaaaaaaa-1000-4000-8000-000000000001','aaaaaaaa-1000-4000-8000-000000000002',now(),'SYNTHETIC-PO-POLICY'
 );
+
+DO $assert_configured_currency_catalog_sync$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.currencies WHERE currency_code='EUR' AND currency_name='Euro') THEN
+    RAISE EXCEPTION 'approved Procurement currency was not synchronized to the shared currency catalog';
+  END IF;
+  IF NOT private.procurement_policy_option_allowed('currencies','EUR',DATE '2026-01-01') THEN
+    RAISE EXCEPTION 'effective-dated Procurement currency policy did not allow EUR';
+  END IF;
+END;
+$assert_configured_currency_catalog_sync$;
 
 INSERT INTO public.suppliers (supplier_code, supplier_name, created_by)
 VALUES ('LOCAL-PO-HARDENING', 'Synthetic local supplier',
