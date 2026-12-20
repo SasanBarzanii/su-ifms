@@ -17,8 +17,8 @@ describe("factual procurement register filters", () => {
 
   it("filters POs by persisted values and inclusive ISO date bounds", () => {
     const rows = [
-      { id: "1", po_number: "PO-1", supplier_id: "s1", order_date: "2026-12-01", currency_code: "USD", status: "draft", description: "Office supplies" },
-      { id: "2", po_number: "PO-2", supplier_id: "s2", order_date: "2026-12-31", currency_code: "IQD", status: "submitted", description: null },
+      { id: "1", po_number: "PO-1", supplier_id: "s1", order_date: "2026-12-01", currency_code: "USD", procurement_method: "open_tender", purchasing_category: "goods", status: "draft", description: "Office supplies" },
+      { id: "2", po_number: "PO-2", supplier_id: "s2", order_date: "2026-12-31", currency_code: "IQD", procurement_method: null, purchasing_category: null, status: "submitted", description: null },
     ];
     const labels = new Map([["s1", "S1 · Northwind"], ["s2", "S2 · Contoso"]]);
     expect(filterPurchaseOrderRegisterRows(rows, labels, {
