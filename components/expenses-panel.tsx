@@ -5,9 +5,9 @@ type Supplier={id:string;supplier_code:string;supplier_name:string;is_active:boo
 type Payment={id:string;amount:string;currency_code:string;payment_date:string;payment_method:string;payment_reference:string};
 type Expense={id:string;reference_number:string;expense_type:string;category:string;description:string;expense_date:string;due_date:string|null;amount:string;currency_code:string;supplier_invoice_number:string|null;status:string;rejection_reason:string|null;created_by:string;suppliers:{supplier_name:string;supplier_code:string}|null;expense_payments:Payment[]};
 type AuditItem={action:string;description:string;created_at:string};
-type PolicyOption={value:string;label:string};
+type PolicyOption={value:string;label?:string;label_en?:string;label_ku?:string;label_ar?:string};
 type ExpensePolicy={categories:PolicyOption[];currencies:PolicyOption[];payment_methods:PolicyOption[];require_supporting_document?:boolean};
-type Props={canCreate:boolean;canSubmit:boolean;canApprove:boolean;canReject:boolean;canCancel:boolean;canPay:boolean;canViewSuppliers:boolean;canViewAudit:boolean};
+type Props={canCreate:boolean;canSubmit:boolean;canApprove:boolean;canReject:boolean;canCancel:boolean;canPay:boolean;canViewSuppliers:boolean;canViewAudit:boolean;language?:string};
 const today=()=>new Date().toISOString().slice(0,10);
 export default function ExpensesPanel(p:Props){
  const [rows,setRows]=useState<Expense[]>([]),[suppliers,setSuppliers]=useState<Supplier[]>([]),[audit,setAudit]=useState<Record<string,AuditItem[]>>({}),[auditOpen,setAuditOpen]=useState("");
@@ -50,6 +50,7 @@ export default function ExpensesPanel(p:Props){
   try{const r=await fetch("/api/expenses/"+payment.id+"/payments",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({amount:payment.amount,currency_code:payment.currency,payment_date:payment.date,payment_method:payment.method,payment_reference:payment.reference})}),d=await r.json();if(!r.ok)throw new Error(d.error||"Unable to record payment.");setNotice("Payment record saved. This does not initiate a bank transfer.");setPayment(null);await load();}
   catch(e){setError(e instanceof Error?e.message:"Unable to record payment.");}finally{setBusy("");}
  }
+ const optionLabel=(x:PolicyOption)=>x[("label_"+(p.language??"EN").toLowerCase()) as "label_en"|"label_ku"|"label_ar"]??x.label??x.label_en??x.value;
  const status=(s:string)=>s==="approved"?"bg-emerald-100 text-emerald-800":s==="submitted"?"bg-blue-100 text-blue-800":s==="rejected"||s==="cancelled"?"bg-red-100 text-red-800":"bg-amber-100 text-amber-800";
  return <div className="space-y-6">
   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -62,7 +63,7 @@ export default function ExpensesPanel(p:Props){
    <form onSubmit={create} className="mt-4 grid gap-3 md:grid-cols-2">
     <label className="text-sm">Record type<select value={kind} onChange={e=>setKind(e.target.value)} className="mt-1 w-full rounded-md border p-2"><option value="direct">Direct university expense</option><option value="supplier_invoice" disabled={!p.canViewSuppliers}>Supplier invoice / payable{!p.canViewSuppliers?" · procurement access required":""}</option><option value="reimbursement">Employee reimbursement</option></select></label>
     <label className="text-sm">Reference number<input required maxLength={50} value={form.reference_number} onChange={e=>setForm({...form,reference_number:e.target.value})} className="mt-1 w-full rounded-md border p-2"/></label>
-    <label className="text-sm">Expense category<select required value={form.category} onChange={e=>setForm({...form,category:e.target.value})} disabled={policyLoading||policy.categories.length===0} className="mt-1 w-full rounded-md border p-2"><option value="">Select an approved category</option>{policy.categories.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>
+    <label className="text-sm">Expense category<select required value={form.category} onChange={e=>setForm({...form,category:e.target.value})} disabled={policyLoading||policy.categories.length===0} className="mt-1 w-full rounded-md border p-2"><option value="">Select an approved category</option>{policy.categories.map(x=><option key={x.value} value={x.value}>{optionLabel(x)}</option>)}</select></label>
     <label className="text-sm">Amount<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,2})?" value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})} className="mt-1 w-full rounded-md border p-2"/></label>
     <label className="text-sm">Currency<select required value={form.currency_code} onChange={e=>setForm({...form,currency_code:e.target.value})} disabled={policyLoading||policy.currencies.length===0} className="mt-1 w-full rounded-md border p-2"><option value="">Select an approved currency</option>{policy.currencies.map(x=><option key={x.value} value={x.value}>{x.value} — {x.label}</option>)}</select></label>
     <label className="text-sm">Expense date<input required type="date" value={form.expense_date} onChange={e=>setForm({...form,expense_date:e.target.value})} className="mt-1 w-full rounded-md border p-2"/></label>
