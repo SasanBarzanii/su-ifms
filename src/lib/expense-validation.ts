@@ -42,7 +42,7 @@ export function validateExpenseTransition(body:unknown):Result<{action:"submit"|
  if(body.action==="reject"&&!reason)return{error:"A rejection reason is required."};
  return{data:{action:body.action,reason}};
 }
-export function validateExpensePayment(body:unknown):Result<{amount:string;currency_code:"IQD"|"USD";payment_date:string;payment_method:string;payment_reference:string;notes:string|null}>{
+export function validateExpensePayment(body:unknown):Result<{amount:string;currency_code:string;payment_date:string;payment_method:string;payment_reference:string;notes:string|null}>{
  if(!isRecord(body))return{error:"Invalid payment request."};
  const allowed=new Set(["amount","currency_code","payment_date","payment_method","payment_reference","notes"]);
  if(Object.keys(body).some(k=>!allowed.has(k)))return{error:"Unsupported payment field."};
