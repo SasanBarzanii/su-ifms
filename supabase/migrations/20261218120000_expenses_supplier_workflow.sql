@@ -54,7 +54,7 @@ CREATE TABLE public.expense_payments (
  amount numeric(20,2) NOT NULL CHECK(amount>0 AND amount<>'NaN'::numeric),
  currency_code varchar(3) NOT NULL REFERENCES public.currencies(currency_code) ON DELETE RESTRICT,
  payment_date date NOT NULL,
- payment_method text NOT NULL,
+ payment_method text NOT NULL CHECK(payment_method IN ('cash','bank_transfer','cheque','other')),
  payment_reference varchar(100) NOT NULL CHECK(length(btrim(payment_reference)) BETWEEN 1 AND 100),
  notes varchar(500) NULL,
  recorded_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
@@ -183,7 +183,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'Expense record not found.' USING ERRCODE='P0002'; END IF;
  IF v.status<>'approved' THEN RAISE EXCEPTION 'Only approved expenses can receive payments.' USING ERRCODE='22023'; END IF;
  IF p_amount IS NULL OR p_amount<=0 OR p_amount<>round(p_amount,2) OR p_amount>=1000000000000000000 OR p_currency_code IS DISTINCT FROM v.currency_code OR p_payment_date IS NULL
- OR p_payment_reference IS NULL OR length(btrim(p_payment_reference)) NOT BETWEEN 1 AND 100
+ OR p_payment_method NOT IN('cash','bank_transfer','cheque','other') OR p_payment_reference IS NULL OR length(btrim(p_payment_reference)) NOT BETWEEN 1 AND 100
  OR (p_notes IS NOT NULL AND length(p_notes)>500) THEN RAISE EXCEPTION 'Invalid payment details.' USING ERRCODE='22023'; END IF;
  SELECT COALESCE(sum(amount),0) INTO v_paid FROM public.expense_payments WHERE expense_record_id=p_expense_record_id;
  IF v_paid+p_amount>v.amount THEN RAISE EXCEPTION 'Payment exceeds outstanding balance.' USING ERRCODE='22023'; END IF;
