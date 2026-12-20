@@ -243,7 +243,7 @@ AS $$
 DECLARE v_id uuid;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('hr','approve_leave_accruals') THEN RAISE EXCEPTION 'You do not have permission to decide accrual batches.' USING ERRCODE='42501'; END IF;
- IF p_batch_id IS NULL OR p_decision NOT IN('approved','rejected') OR (p_decision_note IS NOT NULL AND length(p_decision_note)>2000) THEN RAISE EXCEPTION 'Enter a valid accrual decision.'; END IF;
+ IF p_batch_id IS NULL OR p_decision IS NULL OR p_decision NOT IN('approved','rejected') OR (p_decision_note IS NOT NULL AND length(p_decision_note)>2000) THEN RAISE EXCEPTION 'Enter a valid accrual decision.'; END IF;
  INSERT INTO public.hr_leave_accrual_decisions(batch_id,decision,decision_note,decided_by)
  VALUES(p_batch_id,p_decision,NULLIF(btrim(p_decision_note),''),auth.uid()) RETURNING id INTO v_id;
  RETURN v_id;
