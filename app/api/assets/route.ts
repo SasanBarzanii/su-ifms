@@ -57,7 +57,7 @@ export async function POST(request: Request) {
     const {
       asset_tag, asset_name, category, description, serial_number, acquisition_date,
       depreciation_start_date, acquisition_cost, residual_value, useful_life_months,
-      currency_code, location, custodian_name,
+      currency_code, location, custodian_name, supporting_document_reference,
     } = body ?? {};
 
     if (!requiredText(asset_tag, 50) || !requiredText(asset_name, 200) ||
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
         !validMoney(residual_value) || compareMoney(residual_value, acquisition_cost) > 0 ||
         !Number.isInteger(useful_life_months) || useful_life_months < 1 || useful_life_months > 1200 ||
         typeof currency_code !== "string" || !/^[A-Z]{3}$/.test(currency_code) ||
-        !optionalText(location, 500) || !optionalText(custodian_name, 200)) {
+        !optionalText(location, 500) || !optionalText(custodian_name, 200) || !optionalText(supporting_document_reference,500)) {
       return NextResponse.json({ error: "Enter valid asset details, dates, currency, cost, residual value, and useful life." }, { status: 400 });
     }
 
@@ -78,7 +78,7 @@ export async function POST(request: Request) {
       description: description?.trim() || null, serial_number: serial_number?.trim() || null,
       acquisition_date, depreciation_start_date, acquisition_cost, residual_value,
       useful_life_months, currency_code, location: location?.trim() || null,
-      custodian_name: custodian_name?.trim() || null,
+      custodian_name: custodian_name?.trim() || null, supporting_document_reference:supporting_document_reference?.trim()||null,
     });
     if (error) {
       if (error.code === "23505") return NextResponse.json({ error: "An asset with this tag already exists." }, { status: 409 });
