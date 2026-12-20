@@ -9,13 +9,13 @@ Each applicable entry in `hr.options.leave_entitlement_rules` must retain its le
 - `accrual_frequency: "monthly" | "quarterly" | "annually" | "custom"`
 - `accrual_amount_per_period` as a positive amount
 - nonempty `eligible_employment_types` and `eligible_employment_statuses` arrays
-- `prorate_partial_periods` as an explicit boolean
+- `prorate_partial_periods` as an explicit boolean and `proration_basis` as `calendar_days` when true or `not_applicable` when false
 - `eligibility_basis: "batch_date"`; current employment type/status and appointment/separation dates are snapshotted on every batch item
-- optional `minimum_service_days` and `maximum_balance`; both remain unset unless established
+- optional `minimum_service_calendar_days` and `maximum_balance`; both remain unset unless established
 
 The batch-date eligibility basis is explicit because the current employee record stores current employment type/status rather than a complete historical status timeline. The approved eligibility lists must match configured employment option values. The calculation snapshots employment type, employment status, appointment date and separation date for each included employee. A batch is only created when one approved HR policy version covers the entire requested period.
 
-Monthly, quarterly and annual periods must match their calendar boundaries. Custom periods require explicit start and end dates. Partial-period amounts are prorated by eligible calendar days only when the approved rule explicitly enables proration. Otherwise an employee must be eligible for the full period.
+Monthly, quarterly and annual periods must match their calendar boundaries. Custom periods require explicit start and end dates. Partial-period amounts are prorated by eligible calendar days only when the approved rule explicitly enables proration and selects `proration_basis: "calendar_days"`. The service threshold is explicitly measured in calendar days. Otherwise an employee must be eligible for the full period.
 
 ## Workflow and controls
 - An authorized HR user manually creates a batch for a configured leave type, unit and period.
