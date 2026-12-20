@@ -275,7 +275,7 @@ BEGIN
    ) THEN RAISE EXCEPTION 'Each leave entitlement rule must specify leave_type, measurement_unit and explicit balance capability flags.'; END IF;
    IF k='leave_entitlement_rules' AND (item ? 'accrual_method' OR item ? 'accrual_frequency' OR item ? 'accrual_amount_per_period') THEN
     IF item->>'accrual_method' IS DISTINCT FROM 'fixed_per_period'
-     OR item->>'accrual_frequency' NOT IN('monthly','quarterly','annually','custom')
+     OR item->>'accrual_frequency' IS NULL OR item->>'accrual_frequency' NOT IN('monthly','quarterly','annually','custom')
      OR COALESCE(item->>'accrual_amount_per_period','') !~ '^[0-9]+([.][0-9]{1,2})?$'
      OR (item->>'accrual_amount_per_period')::numeric<=0
      OR jsonb_typeof(item->'eligible_employment_types') IS DISTINCT FROM 'array'
@@ -283,8 +283,10 @@ BEGIN
      OR jsonb_typeof(item->'prorate_partial_periods') IS DISTINCT FROM 'boolean' THEN
       RAISE EXCEPTION 'Accrual rules require fixed_per_period, a supported frequency, a positive amount, eligibility arrays and explicit partial-period treatment.';
     END IF;
-    IF jsonb_array_length(item->'eligible_employment_types')=0 OR jsonb_array_length(item->'eligible_employment_statuses')=0
-     OR EXISTS(SELECT 1 FROM jsonb_array_elements(item->'eligible_employment_types') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0)
+    IF jsonb_array_length(item->'eligible_employment_types')=0 OR jsonb_array_length(item->'eligible_employment_statuses')=0 THEN
+      RAISE EXCEPTION 'Accrual eligibility arrays cannot be empty.';
+    END IF;
+    IF EXISTS(SELECT 1 FROM jsonb_array_elements(item->'eligible_employment_types') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0)
      OR EXISTS(SELECT 1 FROM jsonb_array_elements(item->'eligible_employment_statuses') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0) THEN
       RAISE EXCEPTION 'Accrual eligibility arrays must contain nonblank employment type and status values.';
     END IF;
@@ -292,9 +294,33 @@ BEGIN
      AND COALESCE(item->>'minimum_service_days','') !~ '^[0-9]+$' THEN
       RAISE EXCEPTION 'minimum_service_days must be a nonnegative whole number or null.';
     END IF;
-    IF item ? 'maximum_balance' AND item->'maximum_balance'<>'null'::jsonb
-     AND (COALESCE(item->>'maximum_balance','') !~ '^[0-9]+([.][0-9]{1,2})?$' OR (item->>'maximum_balance')::numeric<0) THEN
-      RAISE EXCEPTION 'maximum_balance must be a nonnegative amount or null.';
+    IF item ? 'maximum_balance' AND item->'maximum_balance'<>'null'::jsonb THEN
+     IF COALESCE(item->>'maximum_balance','') !~ '^[0-9]+([.][0-9]{1,2})?
+   END IF;
+  END LOOP;
+ END LOOP;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION private.validate_hr_policy_setting() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_hr_policy_setting() FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.hr_policy_options(p_on_date date)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+BEGIN
+ IF auth.uid() IS NULL OR p_on_date IS NULL OR NOT(
+  public.has_permission('hr','view') OR public.has_permission('hr','create') OR public.has_permission('hr','edit') OR public.has_permission('hr','manage_employment')
+  OR public.has_permission('hr','view_leave_requests') OR public.has_permission('hr','manage_leave_requests') OR public.has_permission('hr','approve_leave_requests') OR public.has_permission('hr','cancel_leave_requests')
+  OR public.has_permission('hr','view_leave_balances') OR public.has_permission('hr','manage_leave_balances') OR public.has_permission('hr','approve_leave_balance_adjustments')
+  OR public.has_permission('hr','manage_leave_accruals') OR public.has_permission('hr','approve_leave_accruals')
+ ) THEN RAISE EXCEPTION 'Human Resources policy access is not authorized.' USING ERRCODE='42501'; END IF;
+ RETURN private.hr_policy_options(p_on_date);
+END $$;
+ALTER FUNCTION public.hr_policy_options(date) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.hr_policy_options(date) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.hr_policy_options(date) TO authenticated;
+ THEN RAISE EXCEPTION 'maximum_balance must be a nonnegative amount or null.'; END IF;
+     IF (item->>'maximum_balance')::numeric<0 THEN RAISE EXCEPTION 'maximum_balance must be a nonnegative amount or null.'; END IF;
     END IF;
    END IF;
   END LOOP;
