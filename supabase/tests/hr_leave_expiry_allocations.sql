@@ -46,6 +46,11 @@ BEGIN
  IF position('expiry_item_id' in constraint_def)=0 OR position('leave_expiry' in constraint_def)=0 THEN
   RAISE EXCEPTION 'Expiry ledger entries must have an explicit expiry batch item origin';
  END IF;
+ SELECT pg_get_functiondef('public.hr_policy_options(date)'::regprocedure) INTO def;
+ IF position('view_performance_reviews' in def)=0 OR position('view_separations' in def)=0
+ OR position('manage_leave_expiry' in def)=0 OR position('approve_leave_expiry' in def)=0 THEN
+  RAISE EXCEPTION 'Expiry policy access must preserve current HR separation and performance review access';
+ END IF;
  IF NOT EXISTS(SELECT 1 FROM public.permissions WHERE module='hr' AND action='manage_leave_expiry')
  OR NOT EXISTS(SELECT 1 FROM public.permissions WHERE module='hr' AND action='approve_leave_expiry') THEN
   RAISE EXCEPTION 'Leave expiry permissions are missing';
