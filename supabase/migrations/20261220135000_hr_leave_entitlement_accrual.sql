@@ -21,6 +21,10 @@ CREATE TABLE public.hr_leave_accrual_batch_items(
  batch_id uuid NOT NULL REFERENCES public.hr_leave_accrual_batches(id) ON DELETE RESTRICT,
  employee_id uuid NOT NULL REFERENCES public.hr_employees(id) ON DELETE RESTRICT,
  units numeric(12,2) NOT NULL CHECK(units>0),
+ employment_type_snapshot text NOT NULL,
+ employment_status_snapshot text NOT NULL,
+ appointment_date_snapshot date NOT NULL,
+ separation_date_snapshot date,
  eligible_days integer NOT NULL CHECK(eligible_days>0),
  period_days integer NOT NULL CHECK(period_days>0 AND eligible_days<=period_days),
  created_at timestamptz NOT NULL DEFAULT now(),
@@ -168,8 +172,8 @@ BEGIN
    v_units:=LEAST(v_units,GREATEST(0,v_max_balance-v_balance));
   END IF;
   IF v_units>0 THEN
-   INSERT INTO public.hr_leave_accrual_batch_items(batch_id,employee_id,units,eligible_days,period_days)
-   VALUES(v_batch,v_employee.id,v_units,v_eligible_days,v_period_days);
+   INSERT INTO public.hr_leave_accrual_batch_items(batch_id,employee_id,units,employment_type_snapshot,employment_status_snapshot,appointment_date_snapshot,separation_date_snapshot,eligible_days,period_days)
+   VALUES(v_batch,v_employee.id,v_units,v_employee.employment_type,v_employee.employment_status,v_employee.appointment_date,v_employee.separation_date,v_eligible_days,v_period_days);
   END IF;
  END LOOP;
  SELECT count(*) INTO v_count FROM public.hr_leave_accrual_batch_items WHERE batch_id=v_batch;
