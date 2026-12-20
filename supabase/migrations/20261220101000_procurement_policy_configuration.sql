@@ -90,14 +90,17 @@ ALTER FUNCTION public.procurement_policy_options(date) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.procurement_policy_options(date) FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.procurement_policy_options(date) TO authenticated;
 
--- Approved currency options also extend the shared currency reference table.
--- Old currency rows are retained so historical foreign keys remain valid; the
--- effective-dated Procurement policy controls which currencies may be selected.
+-- Approved currencies are added to the shared reference catalogue. Old currency
+-- rows are retained so historical foreign keys remain valid.
 CREATE OR REPLACE FUNCTION private.sync_procurement_policy_currencies()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $function$
-DECLARE v_item jsonb; v_code text; v_name text; v_options jsonb;
+DECLARE
+  v_item jsonb;
+  v_code text;
+  v_name text;
+  v_options jsonb;
 BEGIN
   IF NEW.setting_key <> 'procurement.options' OR NEW.status <> 'active'
      OR NEW.value_type <> 'json' OR NEW.value_text IS NULL THEN
@@ -114,75 +117,7 @@ BEGIN
     END IF;
     v_code := v_item->>'value';
     v_name := COALESCE(NULLIF(btrim(v_item->>'label'),''),NULLIF(btrim(v_item->>'label_en'),''),v_code);
-    IF v_code IS NULL OR v_code !~ '^[A-Z]{3}-- the form. Existing rows remain untouched; the new columns are nullable for
--- legacy rows, while all new PO inserts must satisfy these checks.
-REVOKE INSERT (procurement_method,purchasing_category)
-  ON TABLE public.purchase_orders FROM PUBLIC, anon, authenticated;
-GRANT INSERT (procurement_method,purchasing_category)
-  ON TABLE public.purchase_orders TO authenticated;
-
-DROP POLICY IF EXISTS purchase_orders_insert ON public.purchase_orders;
-CREATE POLICY purchase_orders_insert
-ON public.purchase_orders
-FOR INSERT TO authenticated
-WITH CHECK (
-  public.has_permission('procurement','create')
-  AND created_by = auth.uid()
-  AND status = 'draft'
-  AND private.procurement_policy_option_allowed('procurement_methods',procurement_method,order_date)
-  AND private.procurement_policy_option_allowed('purchasing_categories',purchasing_category,order_date)
-  AND private.procurement_policy_option_allowed('currencies',currency_code,order_date)
-);
-
-DROP POLICY IF EXISTS purchase_orders_insert_draft_only ON public.purchase_orders;
-CREATE POLICY purchase_orders_insert_draft_only
-ON public.purchase_orders
-AS RESTRICTIVE
-FOR INSERT TO authenticated
-WITH CHECK (
-  status = 'draft'
-  AND private.procurement_policy_option_allowed('procurement_methods',procurement_method,order_date)
-  AND private.procurement_policy_option_allowed('purchasing_categories',purchasing_category,order_date)
-  AND private.procurement_policy_option_allowed('currencies',currency_code,order_date)
-);
-
-DROP POLICY IF EXISTS suppliers_insert ON public.suppliers;
-CREATE POLICY suppliers_insert
-ON public.suppliers
-FOR INSERT TO authenticated
-WITH CHECK (
-  public.has_permission('procurement','create')
-  AND created_by = auth.uid()
-  AND private.procurement_supplier_requirements_met(email,phone,address,tax_id,CURRENT_DATE)
-);
-
--- Keep audit metadata useful without recording free-form descriptions or supplier PII.
-CREATE OR REPLACE FUNCTION public.record_procurement_creation_audit()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
-AS $function$
-DECLARE v_values jsonb; v_description text;
-BEGIN
-  IF TG_TABLE_NAME = 'suppliers' THEN
-    v_values := pg_catalog.jsonb_build_object('supplier_code',NEW.supplier_code);
-    v_description := 'Supplier created';
-  ELSIF TG_TABLE_NAME = 'purchase_orders' THEN
-    v_values := pg_catalog.jsonb_build_object(
-      'po_number',NEW.po_number,'supplier_id',NEW.supplier_id,'order_date',NEW.order_date,
-      'currency_code',NEW.currency_code,'procurement_method',NEW.procurement_method,
-      'purchasing_category',NEW.purchasing_category,'status',NEW.status
-    );
-    v_description := 'Purchase order created';
-  ELSE
-    RAISE EXCEPTION 'Unsupported procurement audit table: %',TG_TABLE_NAME;
-  END IF;
-  INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description,new_values)
-  VALUES((SELECT auth.uid()),'INSERT','procurement',TG_TABLE_NAME,NEW.id,v_description,v_values);
-  RETURN NEW;
-END;
-$function$;
-ALTER FUNCTION public.record_procurement_creation_audit() OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.record_procurement_creation_audit() FROM PUBLIC,anon,authenticated,service_role;
- OR v_name IS NULL OR length(v_name)>120 THEN
+    IF v_code IS NULL OR v_code !~ '^[A-Z][A-Z][A-Z]$' OR v_name IS NULL OR length(v_name)>120 THEN
       RAISE EXCEPTION 'Each Procurement currency requires a three-letter uppercase code and a valid label.';
     END IF;
     INSERT INTO public.currencies(currency_code,currency_name)
@@ -200,9 +135,8 @@ FOR EACH ROW
 WHEN (NEW.setting_key='procurement.options' AND NEW.status='active')
 EXECUTE FUNCTION private.sync_procurement_policy_currencies();
 
--- The configured options are enforced at the database boundary as well as in
--- the form. Existing rows remain untouched; the new columns are nullable for
--- legacy rows, while all new PO inserts must satisfy these checks.
+-- Existing rows remain untouched. New draft POs must use options from the
+-- approved policy effective on their order date.
 REVOKE INSERT (procurement_method,purchasing_category)
   ON TABLE public.purchase_orders FROM PUBLIC, anon, authenticated;
 GRANT INSERT (procurement_method,purchasing_category)
@@ -247,7 +181,9 @@ WITH CHECK (
 CREATE OR REPLACE FUNCTION public.record_procurement_creation_audit()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $function$
-DECLARE v_values jsonb; v_description text;
+DECLARE
+  v_values jsonb;
+  v_description text;
 BEGIN
   IF TG_TABLE_NAME = 'suppliers' THEN
     v_values := pg_catalog.jsonb_build_object('supplier_code',NEW.supplier_code);
