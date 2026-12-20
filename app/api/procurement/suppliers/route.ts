@@ -47,7 +47,7 @@ export async function POST(request: Request) {
       .select("id, supplier_code, supplier_name, is_active")
       .single();
     if (error) {
-      if (error.code === "23505") {
+      if (error.code === "42501") {\n        return NextResponse.json({ error: "Supplier details do not satisfy the currently effective approved supplier requirements." }, { status: 400 });\n      }\n      if (error.code === "23505") {
         return NextResponse.json({ error: "A supplier with this code already exists." }, { status: 409 });
       }
       console.error("Supplier creation failed.");

@@ -54,19 +54,19 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $function$
   SELECT p_on_date IS NOT NULL AND (
     CASE WHEN jsonb_typeof(private.procurement_policy_options(p_on_date)->'supplier_requirements') = 'object'
-      THEN (private.procurement_policy_options(p_on_date)->'supplier_requirements'->>'require_email' = 'true')
+      THEN COALESCE(private.procurement_policy_options(p_on_date)->'supplier_requirements'->>'require_email' = 'true',false)
       ELSE false END = false OR NULLIF(btrim(p_email),'') IS NOT NULL
   ) AND (
     CASE WHEN jsonb_typeof(private.procurement_policy_options(p_on_date)->'supplier_requirements') = 'object'
-      THEN (private.procurement_policy_options(p_on_date)->'supplier_requirements'->>'require_phone' = 'true')
+      THEN COALESCE(private.procurement_policy_options(p_on_date)->'supplier_requirements'->>'require_phone' = 'true',false)
       ELSE false END = false OR NULLIF(btrim(p_phone),'') IS NOT NULL
   ) AND (
     CASE WHEN jsonb_typeof(private.procurement_policy_options(p_on_date)->'supplier_requirements') = 'object'
-      THEN (private.procurement_policy_options(p_on_date)->'supplier_requirements'->>'require_address' = 'true')
+      THEN COALESCE(private.procurement_policy_options(p_on_date)->'supplier_requirements'->>'require_address' = 'true',false)
       ELSE false END = false OR NULLIF(btrim(p_address),'') IS NOT NULL
   ) AND (
     CASE WHEN jsonb_typeof(private.procurement_policy_options(p_on_date)->'supplier_requirements') = 'object'
-      THEN (private.procurement_policy_options(p_on_date)->'supplier_requirements'->>'require_tax_id' = 'true')
+      THEN COALESCE(private.procurement_policy_options(p_on_date)->'supplier_requirements'->>'require_tax_id' = 'true',false)
       ELSE false END = false OR NULLIF(btrim(p_tax_id),'') IS NOT NULL
   );
 $function$;

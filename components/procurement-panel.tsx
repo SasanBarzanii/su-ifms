@@ -72,10 +72,10 @@ export function ProcurementRegister({
             <label className="block text-sm">Supplier code<input name="supplier_code" required maxLength={50} className="mt-1 w-full rounded-md border p-2" /></label>
             <label className="block text-sm">Supplier name<input name="supplier_name" required maxLength={200} className="mt-1 w-full rounded-md border p-2" /></label>
             <label className="block text-sm">Contact person<input name="contact_person" maxLength={150} className="mt-1 w-full rounded-md border p-2" /></label>
-            <label className="block text-sm">Email<input name="email" type="email" required={policyOptions.supplier_requirements?.require_email === true} maxLength={255} className="mt-1 w-full rounded-md border p-2" /></label>
-            <label className="block text-sm">Phone<input name="phone" required={policyOptions.supplier_requirements?.require_phone === true} maxLength={50} className="mt-1 w-full rounded-md border p-2" /></label>
-            <label className="block text-sm">Address<textarea name="address" required={policyOptions.supplier_requirements?.require_address === true} maxLength={2000} className="mt-1 w-full rounded-md border p-2" /></label>
-            <label className="block text-sm">Tax ID<input name="tax_id" required={policyOptions.supplier_requirements?.require_tax_id === true} maxLength={100} className="mt-1 w-full rounded-md border p-2" /></label>
+            <label className="block text-sm">Email<input name="email" type="email" maxLength={255} className="mt-1 w-full rounded-md border p-2" /></label>
+            <label className="block text-sm">Phone<input name="phone" maxLength={50} className="mt-1 w-full rounded-md border p-2" /></label>
+            <label className="block text-sm">Address<textarea name="address" maxLength={2000} className="mt-1 w-full rounded-md border p-2" /></label>
+            <label className="block text-sm">Tax ID<input name="tax_id" maxLength={100} className="mt-1 w-full rounded-md border p-2" /></label>
             <button type="submit" disabled={loading || submitting !== null} className="rounded-md bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{submitting === "supplier" ? "Creating supplier..." : "Create supplier"}</button>
           </form>
           <form onSubmit={onCreatePurchaseOrder} className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
