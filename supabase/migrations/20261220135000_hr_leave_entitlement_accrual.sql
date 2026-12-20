@@ -259,81 +259,93 @@ GRANT EXECUTE ON FUNCTION public.hr_leave_accrual_decision_create(uuid,text,text
 
 
 CREATE OR REPLACE FUNCTION private.validate_hr_policy_setting()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path=''
 AS $$
-DECLARE v jsonb; k text; item jsonb;
+DECLARE
+ v jsonb;
+ k text;
+ item jsonb;
 BEGIN
  IF NEW.setting_key<>'hr.options' OR NEW.status<>'active' THEN RETURN NEW; END IF;
  IF NEW.value_type<>'json' OR NEW.value_text IS NULL THEN RAISE EXCEPTION 'Active HR policy must be a JSON object.'; END IF;
  v:=NEW.value_text::jsonb;
  IF jsonb_typeof(v)<>'object' THEN RAISE EXCEPTION 'Active HR policy must be a JSON object.'; END IF;
  FOREACH k IN ARRAY ARRAY['employment_types','employment_statuses','job_titles','contract_types','contract_statuses','organisational_unit_types','assignment_types','assignment_reasons','qualification_types','training_types','leave_types','leave_measurement_units','leave_entitlement_rules'] LOOP
-  IF k IN ('organisational_unit_types','assignment_types','assignment_reasons','qualification_types','training_types','leave_types','leave_measurement_units','leave_entitlement_rules') AND NOT(v ? k) THEN CONTINUE; END IF;
+  IF k IN ('organisational_unit_types','assignment_types','assignment_reasons','qualification_types','training_types','leave_types','leave_measurement_units','leave_entitlement_rules') AND NOT (v ? k) THEN CONTINUE; END IF;
   IF jsonb_typeof(v->k) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'HR policy requires an array for %.',k; END IF;
   FOR item IN SELECT value FROM jsonb_array_elements(v->k) LOOP
    IF jsonb_typeof(item)<>'object' OR NULLIF(btrim(item->>'value'),'') IS NULL OR length(item->>'value')>100 THEN
     RAISE EXCEPTION 'Each option in % requires a nonblank value of at most 100 characters.',k;
    END IF;
-   IF k='leave_entitlement_rules' AND (
-      NULLIF(btrim(item->>'leave_type'),'') IS NULL
-      OR NULLIF(btrim(item->>'measurement_unit'),'') IS NULL
-      OR jsonb_typeof(item->'allow_manual_adjustments') IS DISTINCT FROM 'boolean'
-      OR jsonb_typeof(item->'allow_leave_deduction') IS DISTINCT FROM 'boolean'
-      OR jsonb_typeof(item->'allow_negative_balance') IS DISTINCT FROM 'boolean'
-   ) THEN RAISE EXCEPTION 'Each leave entitlement rule must specify leave_type, measurement_unit and explicit balance capability flags.'; END IF;
-   IF k='leave_entitlement_rules' AND (
-      NOT EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v->'leave_types')='array' THEN v->'leave_types' ELSE '[]'::jsonb END) x WHERE x->>'value'=item->>'leave_type')
-      OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v->'leave_measurement_units')='array' THEN v->'leave_measurement_units' ELSE '[]'::jsonb END) x WHERE x->>'value'=item->>'measurement_unit')
-   ) THEN RAISE EXCEPTION 'Leave entitlement rules must reference configured leave types and measurement units.'; END IF;
-   IF k='leave_entitlement_rules' AND (
-     NULLIF(item->>'accrual_method','') IS NOT NULL
+   IF k='leave_entitlement_rules' THEN
+    IF NULLIF(btrim(item->>'leave_type'),'') IS NULL
+     OR NULLIF(btrim(item->>'measurement_unit'),'') IS NULL
+     OR jsonb_typeof(item->'allow_manual_adjustments') IS DISTINCT FROM 'boolean'
+     OR jsonb_typeof(item->'allow_leave_deduction') IS DISTINCT FROM 'boolean'
+     OR jsonb_typeof(item->'allow_negative_balance') IS DISTINCT FROM 'boolean' THEN
+     RAISE EXCEPTION 'Each leave entitlement rule must specify leave_type, measurement_unit and explicit balance capability flags.';
+    END IF;
+    IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v->'leave_types')='array' THEN v->'leave_types' ELSE '[]'::jsonb END) x WHERE x->>'value'=item->>'leave_type')
+     OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v->'leave_measurement_units')='array' THEN v->'leave_measurement_units' ELSE '[]'::jsonb END) x WHERE x->>'value'=item->>'measurement_unit') THEN
+     RAISE EXCEPTION 'Leave entitlement rules must reference configured leave types and measurement units.';
+    END IF;
+    IF NULLIF(item->>'accrual_method','') IS NOT NULL
      OR NULLIF(item->>'accrual_frequency','') IS NOT NULL
      OR NULLIF(item->>'accrual_amount_per_period','') IS NOT NULL
      OR jsonb_typeof(item->'prorate_partial_periods')='boolean'
-     OR item->>'eligibility_basis' IS NOT NULL
-    ) THEN
-    IF item->>'accrual_method' IS DISTINCT FROM 'fixed_per_period'
-     OR item->>'accrual_frequency' IS NULL OR item->>'accrual_frequency' NOT IN('monthly','quarterly','custom')
-     OR COALESCE(item->>'accrual_amount_per_period','') !~ '^[0-9]+([.][0-9]{1,2})?$'
-     OR (item->>'accrual_amount_per_period')::numeric<=0
-     OR jsonb_typeof(item->'eligible_employment_types') IS DISTINCT FROM 'array'
-     OR jsonb_typeof(item->'eligible_employment_statuses') IS DISTINCT FROM 'array'
-     OR jsonb_typeof(item->'prorate_partial_periods') IS DISTINCT FROM 'boolean'
-     OR item->>'eligibility_basis' IS DISTINCT FROM 'batch_date'
-     OR (COALESCE((item->>'prorate_partial_periods')::boolean,false) AND item->>'proration_basis' IS DISTINCT FROM 'calendar_days')
-     OR (NOT COALESCE((item->>'prorate_partial_periods')::boolean,false) AND item->>'proration_basis' IS DISTINCT FROM 'not_applicable') THEN
-      RAISE EXCEPTION 'Accrual rules require fixed_per_period, a supported frequency, a positive amount, eligibility arrays, explicit explicit calendar-day/not-applicable proration basis and eligibility_basis=batch_date.';
-    END IF;
-    IF jsonb_array_length(item->'eligible_employment_types')=0 OR jsonb_array_length(item->'eligible_employment_statuses')=0 THEN
+     OR item->>'eligibility_basis' IS NOT NULL THEN
+     IF item->>'accrual_method' IS DISTINCT FROM 'fixed_per_period'
+      OR item->>'accrual_frequency' IS NULL
+      OR item->>'accrual_frequency' NOT IN('monthly','quarterly','custom')
+      OR COALESCE(item->>'accrual_amount_per_period','') !~ '^[0-9]+([.][0-9]{1,2})?$'
+      OR jsonb_typeof(item->'eligible_employment_types') IS DISTINCT FROM 'array'
+      OR jsonb_typeof(item->'eligible_employment_statuses') IS DISTINCT FROM 'array'
+      OR jsonb_typeof(item->'prorate_partial_periods') IS DISTINCT FROM 'boolean'
+      OR item->>'eligibility_basis' IS DISTINCT FROM 'batch_date' THEN
+      RAISE EXCEPTION 'Accrual rules require fixed_per_period, supported frequency, positive amount, eligibility arrays, explicit partial-period treatment and batch_date eligibility.';
+     END IF;
+     IF (item->>'accrual_amount_per_period')::numeric<=0 THEN RAISE EXCEPTION 'Accrual amount must be positive.'; END IF;
+     IF (item->>'prorate_partial_periods')::boolean AND item->>'proration_basis' IS DISTINCT FROM 'calendar_days' THEN
+      RAISE EXCEPTION 'Prorated accruals must explicitly use calendar_days.';
+     END IF;
+     IF NOT (item->>'prorate_partial_periods')::boolean AND item->>'proration_basis' IS DISTINCT FROM 'not_applicable' THEN
+      RAISE EXCEPTION 'Non-prorated accruals must set proration_basis to not_applicable.';
+     END IF;
+     IF jsonb_array_length(item->'eligible_employment_types')=0 OR jsonb_array_length(item->'eligible_employment_statuses')=0 THEN
       RAISE EXCEPTION 'Accrual eligibility arrays cannot be empty.';
-    END IF;
-    IF EXISTS(SELECT 1 FROM jsonb_array_elements(item->'eligible_employment_types') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0)
-     OR EXISTS(SELECT 1 FROM jsonb_array_elements(item->'eligible_employment_statuses') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0) THEN
+     END IF;
+     IF EXISTS(SELECT 1 FROM jsonb_array_elements(item->'eligible_employment_types') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0)
+      OR EXISTS(SELECT 1 FROM jsonb_array_elements(item->'eligible_employment_statuses') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0) THEN
       RAISE EXCEPTION 'Accrual eligibility arrays must contain nonblank employment type and status values.';
-    END IF;
-    IF EXISTS(SELECT 1 FROM jsonb_array_elements_text(item->'eligible_employment_types') x
-              WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_types') e WHERE e->>'value'=x))
-     OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(item->'eligible_employment_statuses') x
-              WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_statuses') e WHERE e->>'value'=x)) THEN
+     END IF;
+     IF EXISTS(SELECT 1 FROM jsonb_array_elements_text(item->'eligible_employment_types') x WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_types') e WHERE e->>'value'=x))
+      OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(item->'eligible_employment_statuses') x WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_statuses') e WHERE e->>'value'=x)) THEN
       RAISE EXCEPTION 'Accrual eligibility values must match configured employment types and statuses.';
+     END IF;
+     IF item ? 'minimum_service_calendar_days' AND item->'minimum_service_calendar_days'<>'null'::jsonb THEN
+      IF COALESCE(item->>'minimum_service_calendar_days','') !~ '^[0-9]+$' THEN RAISE EXCEPTION 'minimum_service_calendar_days must be a nonnegative whole number or null.'; END IF;
+     END IF;
+     IF item ? 'maximum_balance' AND item->'maximum_balance'<>'null'::jsonb THEN
+      IF COALESCE(item->>'maximum_balance','') !~ '^[0-9]+([.][0-9]{1,2})?$' THEN RAISE EXCEPTION 'maximum_balance must be a nonnegative amount or null.'; END IF;
+      IF (item->>'maximum_balance')::numeric<0 THEN RAISE EXCEPTION 'maximum_balance must be a nonnegative amount or null.'; END IF;
+     END IF;
     END IF;
-    IF item ? 'minimum_service_calendar_days' AND item->'minimum_service_calendar_days'<>'null'::jsonb
-     AND COALESCE(item->>'minimum_service_calendar_days','') !~ '^[0-9]+$' THEN
-      RAISE EXCEPTION 'minimum_service_calendar_days must be a nonnegative whole number or null.';
-    END IF;
-    IF item ? 'maximum_balance' AND item->'maximum_balance'<>'null'::jsonb THEN
-     IF COALESCE(item->>'maximum_balance','') !~ '^[0-9]+([.][0-9]{1,2})?
    END IF;
   END LOOP;
  END LOOP;
  IF EXISTS(
-  SELECT 1 FROM jsonb_array_elements(
-   CASE WHEN jsonb_typeof(v->'leave_entitlement_rules')='array' THEN v->'leave_entitlement_rules' ELSE '[]'::jsonb END
-  ) r
-  GROUP BY r->>'leave_type',r->>'measurement_unit' HAVING count(*)>1
- ) THEN RAISE EXCEPTION 'Only one entitlement rule may be configured for each leave type and measurement unit in a policy version.'; END IF;
+  SELECT 1
+  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v->'leave_entitlement_rules')='array' THEN v->'leave_entitlement_rules' ELSE '[]'::jsonb END) r
+  GROUP BY r->>'leave_type',r->>'measurement_unit'
+  HAVING count(*)>1
+ ) THEN
+  RAISE EXCEPTION 'Only one entitlement rule may be configured for each leave type and measurement unit in a policy version.';
+ END IF;
  RETURN NEW;
-END $;
+END $$;
 ALTER FUNCTION private.validate_hr_policy_setting() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.validate_hr_policy_setting() FROM PUBLIC,anon,authenticated,service_role;
 
@@ -364,32 +376,6 @@ BEGIN
  ) THEN
   RAISE EXCEPTION 'Human Resources policy access is not authorized.' USING ERRCODE='42501';
  END IF;
- RETURN private.hr_policy_options(p_on_date);
-END $$;
-ALTER FUNCTION public.hr_policy_options(date) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.hr_policy_options(date) FROM PUBLIC,anon,service_role;
-GRANT EXECUTE ON FUNCTION public.hr_policy_options(date) TO authenticated;
- THEN RAISE EXCEPTION 'maximum_balance must be a nonnegative amount or null.'; END IF;
-     IF (item->>'maximum_balance')::numeric<0 THEN RAISE EXCEPTION 'maximum_balance must be a nonnegative amount or null.'; END IF;
-    END IF;
-   END IF;
-  END LOOP;
- END LOOP;
- RETURN NEW;
-END $$;
-ALTER FUNCTION private.validate_hr_policy_setting() OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.validate_hr_policy_setting() FROM PUBLIC,anon,authenticated,service_role;
-
-CREATE OR REPLACE FUNCTION public.hr_policy_options(p_on_date date)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
-AS $$
-BEGIN
- IF auth.uid() IS NULL OR p_on_date IS NULL OR NOT(
-  public.has_permission('hr','view') OR public.has_permission('hr','create') OR public.has_permission('hr','edit') OR public.has_permission('hr','manage_employment')
-  OR public.has_permission('hr','view_leave_requests') OR public.has_permission('hr','manage_leave_requests') OR public.has_permission('hr','approve_leave_requests') OR public.has_permission('hr','cancel_leave_requests')
-  OR public.has_permission('hr','view_leave_balances') OR public.has_permission('hr','manage_leave_balances') OR public.has_permission('hr','approve_leave_balance_adjustments')
-  OR public.has_permission('hr','manage_leave_accruals') OR public.has_permission('hr','approve_leave_accruals')
- ) THEN RAISE EXCEPTION 'Human Resources policy access is not authorized.' USING ERRCODE='42501'; END IF;
  RETURN private.hr_policy_options(p_on_date);
 END $$;
 ALTER FUNCTION public.hr_policy_options(date) OWNER TO postgres;
