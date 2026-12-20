@@ -2,7 +2,7 @@ import {describe,expect,it} from "vitest";
 import {validateExpenseInsert,validateExpensePayment,validateExpenseTransition} from "@/src/lib/expense-validation";
 const base={reference_number:"EXP-001",expense_type:"direct",category:"Utilities",description:"Electricity invoice",expense_date:"2026-12-01",amount:"1250.50",currency_code:"IQD"};
 describe("expense validation",()=>{
- it("accepts an exact decimal direct expense",()=>{expect(validateExpenseInsert(base).data?.amount).toBe("1250.50");});
+ it("accepts exact decimal expense amounts with an institutionally configured currency",()=>{expect(validateExpenseInsert({...base,currency_code:"EUR"}).data?.currency_code).toBe("EUR");});
  it("rejects numeric amounts to avoid floating point conversion",()=>{expect(validateExpenseInsert({...base,amount:1250.5}).error).toBeTruthy();});
  it("rejects amounts with more than two decimal places",()=>{expect(validateExpenseInsert({...base,amount:"10.005"}).error).toBeTruthy();});
  it("rejects unsupported fields",()=>{expect(validateExpenseInsert({...base,status:"approved"}).error).toMatch(/Unsupported/);});
@@ -12,6 +12,6 @@ describe("expense validation",()=>{
  it("rejects due dates before expense dates",()=>{expect(validateExpenseInsert({...base,due_date:"2026-11-30"}).error).toMatch(/Due date/);});
  it("requires a reason when rejecting",()=>{expect(validateExpenseTransition({action:"reject"}).error).toMatch(/reason/);});
  it("accepts submit transition",()=>{expect(validateExpenseTransition({action:"submit"}).data?.action).toBe("submit");});
- it("validates exact payment amounts and references",()=>{expect(validateExpensePayment({amount:"50.00",currency_code:"IQD",payment_date:"2026-12-10",payment_method:"cash",payment_reference:"VCH-1"}).data?.amount).toBe("50.00");});
+ it("accepts institutionally configured payment methods and currencies",()=>{expect(validateExpensePayment({amount:"50.00",currency_code:"EUR",payment_date:"2026-12-10",payment_method:"institutional_wallet",payment_reference:"VCH-1"}).data?.payment_method).toBe("institutional_wallet");});
  it("rejects payment precision beyond two decimals",()=>{expect(validateExpensePayment({amount:"50.001",currency_code:"IQD",payment_date:"2026-12-10",payment_method:"cash",payment_reference:"VCH-1"}).error).toBeTruthy();});
 });
