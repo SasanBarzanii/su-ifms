@@ -228,7 +228,7 @@ BEGIN
  IF v_policy IS NULL THEN RAISE EXCEPTION 'The policy version used by this expiry batch no longer covers the expiry date.'; END IF;
  SELECT r INTO v_rule FROM jsonb_array_elements(v_policy->'leave_entitlement_rules') r
  WHERE r->>'leave_type'=v_batch.leave_type AND r->>'measurement_unit'=v_batch.measurement_unit LIMIT 1;
- IF v_rule IS NULL OR v_rule->>'expiry_scope' IS DISTINCT FROM 'total_balance' OR v_rule->>'expiry_mode' NOT IN('calendar_days_after_period_end','manual_date') THEN
+ IF v_rule IS NULL OR v_rule->>'expiry_scope' IS DISTINCT FROM 'total_balance' OR COALESCE(v_rule->>'expiry_mode','') NOT IN('calendar_days_after_period_end','manual_date') THEN
   RAISE EXCEPTION 'The approved expiry rule is no longer valid for this batch.';
  END IF;
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(v_batch.leave_type||':'||v_batch.measurement_unit||':'||v_batch.expiry_date::text,0));
@@ -241,8 +241,8 @@ BEGIN
    OR v_employee.employment_status IS DISTINCT FROM v_item.employment_status_snapshot
    OR v_employee.appointment_date IS DISTINCT FROM v_item.appointment_date_snapshot
    OR v_employee.separation_date IS DISTINCT FROM v_item.separation_date_snapshot
-   OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements_text(v_rule->'eligible_employment_types') x WHERE x=v_employee.employment_type)
-   OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements_text(v_rule->'eligible_employment_statuses') x WHERE x=v_employee.employment_status) THEN
+   OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements_text(v_rule->'eligible_employment_types') AS x(value) WHERE x.value=v_employee.employment_type)
+   OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements_text(v_rule->'eligible_employment_statuses') AS x(value) WHERE x.value=v_employee.employment_status) THEN
    RAISE EXCEPTION 'An employee employment record changed after expiry batch creation. Reject this stale batch and create a fresh batch.';
   END IF;
   v_balance:=private.hr_leave_balance_total(v_item.employee_id,v_batch.leave_type,v_batch.measurement_unit,v_batch.expiry_date);
