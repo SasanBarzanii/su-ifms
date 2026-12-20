@@ -4,6 +4,14 @@ BEGIN;
 INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) VALUES
 ('bbbbbbbb-2000-4000-8000-000000000001','authenticated','authenticated','expense-maker@example.invalid','','{}','{}',now(),now()),
 ('bbbbbbbb-2000-4000-8000-000000000002','authenticated','authenticated','expense-approver@example.invalid','','{}','{}',now(),now());
+INSERT INTO public.institutional_policy_settings(
+ setting_key,category,label,value_text,value_type,effective_from,version,status,created_by,approved_by,approved_at,approval_reference
+) VALUES(
+ 'expenses.options','Expenses','Expense policy',
+ '{"categories":[{"value":"Utilities","label":"Utilities"}],"currencies":[{"value":"EUR","label":"Euro"}],"payment_methods":[{"value":"bank_transfer","label":"Bank transfer"},{"value":"cash","label":"Cash"},{"value":"institutional_wallet","label":"Institutional wallet"}]}',
+ 'json',DATE '2026-01-01',1,'active',
+ 'bbbbbbbb-2000-4000-8000-000000000001','bbbbbbbb-2000-4000-8000-000000000002',now(),'TEST-POLICY-APPROVAL'
+);
 INSERT INTO public.permissions(module,action,description) VALUES
 ('expenses','view','test'),('expenses','create','test'),('expenses','submit','test'),('expenses','approve','test'),('expenses','reject','test'),('expenses','cancel','test'),('expenses','pay','test')
 ON CONFLICT(module,action) DO NOTHING;
@@ -22,7 +30,17 @@ DO $test$
 DECLARE v_id uuid; v_payment uuid; v_rejected boolean; v_count integer;
 BEGIN
  IF NOT public.has_permission('expenses','create') OR NOT public.has_permission('expenses','submit') THEN RAISE EXCEPTION 'maker permissions missing'; END IF;
- v_id:=public.create_expense_record('EXPENSE-TEST-001','direct','Utilities','Synthetic expense record',DATE '2026-12-01',NULL, '100.00'::numeric,'IQD',NULL,NULL,NULL,'VOUCHER-TEST');
+ v_id:=public.create_expense_record('EXPENSE-TEST-001','direct','Utilities','Synthetic expense record',DATE '2026-12-01',NULL, '100.00'::numeric,'EUR',NULL,NULL,NULL,'VOUCHER-TEST');
+ v_rejected:=false;
+ BEGIN
+  PERFORM public.create_expense_record('EXPENSE-DISALLOWED','direct','Unconfigured','Synthetic expense',DATE '2026-12-01',NULL,'1.00'::numeric,'IQD',NULL,NULL,NULL,NULL);
+ EXCEPTION WHEN raise_exception THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'unconfigured expense category was accepted'; END IF;
+ v_rejected:=false;
+ BEGIN
+  PERFORM public.create_expense_record('EXPENSE-DISALLOWED-CURRENCY','direct','Utilities','Synthetic expense',DATE '2026-12-01',NULL,'1.00'::numeric,'IQD',NULL,NULL,NULL,NULL);
+ EXCEPTION WHEN raise_exception THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'unconfigured expense currency was accepted'; END IF;
  PERFORM public.transition_expense_record(v_id,'submit',NULL);
  v_rejected:=false;
  BEGIN PERFORM public.transition_expense_record(v_id,'approve',NULL);
@@ -30,11 +48,16 @@ BEGIN
  IF NOT v_rejected THEN RAISE EXCEPTION 'maker was able to approve own expense'; END IF;
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-2000-4000-8000-000000000002',true);
  PERFORM public.transition_expense_record(v_id,'approve',NULL);
- v_payment:=public.record_expense_payment(v_id,'40.00'::numeric,'IQD',DATE '2026-12-10','bank_transfer','PAYMENT-TEST-001',NULL);
+ v_payment:=public.record_expense_payment(v_id,'40.00'::numeric,'EUR',DATE '2026-12-10','institutional_wallet','PAYMENT-TEST-001',NULL);
+ v_rejected:=false;
+ BEGIN
+  PERFORM public.record_expense_payment(v_id,'1.00'::numeric,'EUR',DATE '2026-12-10','unconfigured_method','PAYMENT-DISALLOWED',NULL);
+ EXCEPTION WHEN raise_exception THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'unconfigured payment method was accepted'; END IF;
  SELECT count(*) INTO v_count FROM public.expense_payments WHERE expense_record_id=v_id;
  IF v_count<>1 THEN RAISE EXCEPTION 'expected one recorded payment'; END IF;
  v_rejected:=false;
- BEGIN PERFORM public.record_expense_payment(v_id,'60.01'::numeric,'IQD',DATE '2026-12-11','cash','PAYMENT-OVER-001',NULL);
+ BEGIN PERFORM public.record_expense_payment(v_id,'60.01'::numeric,'EUR',DATE '2026-12-11','cash','PAYMENT-OVER-001',NULL);
  EXCEPTION WHEN invalid_parameter_value THEN v_rejected:=true; END;
  IF NOT v_rejected THEN RAISE EXCEPTION 'overpayment was not rejected'; END IF;
  v_rejected:=false;
