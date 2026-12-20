@@ -36,6 +36,11 @@ BEGIN
   PERFORM public.create_expense_record('EXPENSE-DISALLOWED','direct','Unconfigured','Synthetic expense',DATE '2026-12-01',NULL,'1.00'::numeric,'IQD',NULL,NULL,NULL,NULL);
  EXCEPTION WHEN raise_exception THEN v_rejected:=true; END;
  IF NOT v_rejected THEN RAISE EXCEPTION 'unconfigured expense category was accepted'; END IF;
+ v_rejected:=false;
+ BEGIN
+  PERFORM public.create_expense_record('EXPENSE-DISALLOWED-CURRENCY','direct','Utilities','Synthetic expense',DATE '2026-12-01',NULL,'1.00'::numeric,'IQD',NULL,NULL,NULL,NULL);
+ EXCEPTION WHEN raise_exception THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'unconfigured expense currency was accepted'; END IF;
  PERFORM public.transition_expense_record(v_id,'submit',NULL);
  v_rejected:=false;
  BEGIN PERFORM public.transition_expense_record(v_id,'approve',NULL);
