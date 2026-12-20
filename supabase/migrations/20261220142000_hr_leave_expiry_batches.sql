@@ -72,7 +72,7 @@ CREATE POLICY hr_leave_expiry_decisions_select ON public.hr_leave_expiry_decisio
 CREATE OR REPLACE FUNCTION private.validate_hr_leave_expiry_policy()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $hr$
-DECLARE v jsonb; r jsonb; v_mode text;
+DECLARE v jsonb; r jsonb; v_mode text; v_days numeric;
 BEGIN
  IF NEW.setting_key<>'hr.options' OR NEW.status<>'active' THEN RETURN NEW; END IF;
  IF NEW.value_type<>'json' OR NEW.value_text IS NULL THEN RETURN NEW; END IF;
@@ -84,6 +84,9 @@ BEGIN
   IF v_mode NOT IN('none','calendar_days_after_period_end','manual_date')
    OR r->>'expiry_scope' IS DISTINCT FROM 'total_balance' THEN
    RAISE EXCEPTION 'Expiry requires a supported expiry_mode and explicit total_balance scope.';
+  END IF;
+  IF jsonb_typeof(r->'allow_negative_balance') IS DISTINCT FROM 'boolean' THEN
+   RAISE EXCEPTION 'Expiry rules require an explicit allow_negative_balance policy flag.';
   END IF;
   IF jsonb_typeof(r->'eligible_employment_types') IS DISTINCT FROM 'array'
    OR jsonb_typeof(r->'eligible_employment_statuses') IS DISTINCT FROM 'array'
@@ -98,21 +101,27 @@ BEGIN
    OR EXISTS(SELECT 1 FROM jsonb_array_elements(r->'eligible_employment_statuses') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0) THEN
    RAISE EXCEPTION 'Expiry eligibility values must be nonblank strings.';
   END IF;
-  IF EXISTS(SELECT 1 FROM jsonb_array_elements_text(r->'eligible_employment_types') x WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_types') e WHERE e->>'value'=x))
-   OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(r->'eligible_employment_statuses') x WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_statuses') e WHERE e->>'value'=x)) THEN
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements_text(r->'eligible_employment_types') AS x(value) WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_types') e WHERE e->>'value'=x.value))
+   OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(r->'eligible_employment_statuses') AS x(value) WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_statuses') e WHERE e->>'value'=x.value)) THEN
    RAISE EXCEPTION 'Expiry eligibility values must match configured employment types and statuses.';
   END IF;
   IF r->>'carry_forward_mode'='none' AND v_mode<>'none' THEN
    RAISE EXCEPTION 'A no-carry-forward rule already expires the total balance at period close; configure expiry_mode=none to avoid conflicting expiry rules.';
   END IF;
   IF v_mode='calendar_days_after_period_end' THEN
-   IF COALESCE(r->>'expiry_after_calendar_days','') !~ '^[1-9][0-9]*
+   IF COALESCE(r->>'expiry_after_calendar_days','') !~ '^[1-9][0-9]*$' THEN
     RAISE EXCEPTION 'calendar_days_after_period_end requires positive expiry_after_calendar_days.';
    END IF;
-   IF r ? 'expiry_date' AND r->'expiry_date'<>'null'::jsonb THEN RAISE EXCEPTION 'Fixed-day expiry must not also define expiry_date.'; END IF;
+   v_days:=(r->>'expiry_after_calendar_days')::numeric;
+   IF v_days>2147483647 THEN RAISE EXCEPTION 'expiry_after_calendar_days exceeds the supported calendar-day range.'; END IF;
+   IF r ? 'expiry_date' AND r->'expiry_date'<>'null'::jsonb THEN
+    RAISE EXCEPTION 'Fixed-day expiry must not also define expiry_date.';
+   END IF;
   ELSIF v_mode='manual_date' THEN
    IF (r ? 'expiry_after_calendar_days' AND r->'expiry_after_calendar_days'<>'null'::jsonb)
-    OR (r ? 'expiry_date' AND r->'expiry_date'<>'null'::jsonb) THEN RAISE EXCEPTION 'manual_date expiry must receive its date in the authorized batch, not in the policy rule.'; END IF;
+    OR (r ? 'expiry_date' AND r->'expiry_date'<>'null'::jsonb) THEN
+    RAISE EXCEPTION 'manual_date expiry must receive its date in the authorized batch, not in the policy rule.';
+   END IF;
   ELSE
    IF (r ? 'expiry_after_calendar_days' AND r->'expiry_after_calendar_days'<>'null'::jsonb)
     OR (r ? 'expiry_date' AND r->'expiry_date'<>'null'::jsonb) THEN
