@@ -27,7 +27,7 @@ BEGIN
   RAISE EXCEPTION 'Grant allocation, expiry posting and policy validation triggers must be enabled';
  END IF;
  SELECT pg_get_functiondef('private.validate_hr_leave_expiry_policy()'::regprocedure) INTO def;
- IF position('allocation_method' in def)=0 OR position('days_after_credit' in def)=0 OR position('earliest_expiry' in def)=0 OR position('oldest_credit' in def)=0 OR position('newest_credit' in def)=0 THEN
+ IF position('allocation_method' in def)=0 OR position('days_after_credit' in def)=0 OR position('earliest_expiry' in def)=0 OR position('oldest_credit' in def)=0 OR position('newest_credit' in def)=0 OR position('An approved allocation_method must be configured' in def)=0 THEN
   RAISE EXCEPTION 'Expiry policy must require an explicit allocation method';
  END IF;
  SELECT pg_get_functiondef('private.track_hr_leave_balance_lot()'::regprocedure) INTO def;
