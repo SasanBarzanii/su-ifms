@@ -3,6 +3,7 @@ import {useCallback,useEffect,useState} from "react";
 import HrOrganisationPanel from "@/components/hr-organisation-panel";
 import HrProfessionalRecordsPanel from "@/components/hr-professional-records-panel";
 import HrLeaveAdministrationPanel from "@/components/hr-leave-administration-panel";
+import HrLeaveBalancesPanel from "@/components/hr-leave-balances-panel";
 type O={value:string;label?:string;label_en?:string;label_ku?:string;label_ar?:string};
 type E={id:string;employee_number:string;full_name:string;full_name_ku:string|null;full_name_ar:string|null;job_title:string|null;employment_type:string;employment_status:string;appointment_date:string;work_email:string|null;work_phone:string|null;archived_at:string|null};
 type C={id:string;employee_id:string;contract_reference:string;contract_type:string;contract_status:string;start_date:string;end_date:string|null};
