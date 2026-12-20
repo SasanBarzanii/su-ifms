@@ -13,3 +13,7 @@ All HR option arrays start empty. Authorized policy managers enter approved valu
 No national ID, date of birth, home address, bank data, health/family data, biometric data or actual document files are stored. Document storage is not implemented. Organizational units remain empty and are not assigned to employees. No payroll, leave, attendance, recruitment, performance, promotion, or employee self-service workflow is claimed.
 ## Operational note
 The SQL migration is additive and has not been applied to production. Existing university data and role assignments are not modified.
+## Employee record maintenance
+- Active employee records can be updated through a separate `hr.edit`-protected API operation; archived records remain read-only.
+- Employee number uniqueness and effective-dated employment type, status and job-title options are enforced on edits as well as creation.
+- Contract history remains append-only; corrections must be represented by a new contract record rather than overwriting history.
