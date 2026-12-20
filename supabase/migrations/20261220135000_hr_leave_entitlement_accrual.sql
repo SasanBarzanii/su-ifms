@@ -338,15 +338,32 @@ ALTER FUNCTION private.validate_hr_policy_setting() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.validate_hr_policy_setting() FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION public.hr_policy_options(p_on_date date)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path=''
 AS $$
 BEGIN
- IF auth.uid() IS NULL OR p_on_date IS NULL OR NOT(
-  public.has_permission('hr','view') OR public.has_permission('hr','create') OR public.has_permission('hr','edit') OR public.has_permission('hr','manage_employment')
-  OR public.has_permission('hr','view_leave_requests') OR public.has_permission('hr','manage_leave_requests') OR public.has_permission('hr','approve_leave_requests') OR public.has_permission('hr','cancel_leave_requests')
-  OR public.has_permission('hr','view_leave_balances') OR public.has_permission('hr','manage_leave_balances') OR public.has_permission('hr','approve_leave_balance_adjustments')
-  OR public.has_permission('hr','manage_leave_accruals') OR public.has_permission('hr','approve_leave_accruals')
- ) THEN RAISE EXCEPTION 'Human Resources policy access is not authorized.' USING ERRCODE='42501'; END IF;
+ IF auth.uid() IS NULL OR p_on_date IS NULL THEN
+  RAISE EXCEPTION 'Human Resources policy access is not authorized.' USING ERRCODE='42501';
+ END IF;
+ IF NOT (
+  public.has_permission('hr','view')
+  OR public.has_permission('hr','create')
+  OR public.has_permission('hr','edit')
+  OR public.has_permission('hr','manage_employment')
+  OR public.has_permission('hr','view_leave_requests')
+  OR public.has_permission('hr','manage_leave_requests')
+  OR public.has_permission('hr','approve_leave_requests')
+  OR public.has_permission('hr','cancel_leave_requests')
+  OR public.has_permission('hr','view_leave_balances')
+  OR public.has_permission('hr','manage_leave_balances')
+  OR public.has_permission('hr','approve_leave_balance_adjustments')
+  OR public.has_permission('hr','manage_leave_accruals')
+  OR public.has_permission('hr','approve_leave_accruals')
+ ) THEN
+  RAISE EXCEPTION 'Human Resources policy access is not authorized.' USING ERRCODE='42501';
+ END IF;
  RETURN private.hr_policy_options(p_on_date);
 END $$;
 ALTER FUNCTION public.hr_policy_options(date) OWNER TO postgres;
