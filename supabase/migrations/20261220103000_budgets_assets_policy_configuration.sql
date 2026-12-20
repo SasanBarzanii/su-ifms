@@ -114,6 +114,36 @@ CREATE TRIGGER fixed_assets_institutional_policy
  BEFORE INSERT ON public.fixed_assets FOR EACH ROW
  EXECUTE FUNCTION private.enforce_asset_institutional_policy();
 
+CREATE OR REPLACE FUNCTION public.audit_fixed_asset_change()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $function$
+BEGIN
+ IF TG_OP='INSERT' THEN
+  INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description,new_values)
+  VALUES(auth.uid(),'CREATE','assets','fixed_assets',NEW.id,'Created fixed asset record',
+   jsonb_build_object('asset_tag',NEW.asset_tag,'asset_name',NEW.asset_name,'category',NEW.category,
+    'acquisition_date',NEW.acquisition_date,'acquisition_cost',NEW.acquisition_cost::text,
+    'currency_code',NEW.currency_code,'useful_life_months',NEW.useful_life_months,
+    'has_supporting_document',NEW.supporting_document_reference IS NOT NULL));
+  RETURN NEW;
+ END IF;
+ INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description,old_values,new_values)
+ VALUES(auth.uid(),CASE WHEN OLD.status='active' AND NEW.status='disposed' THEN 'DISPOSE' ELSE 'UPDATE' END,
+  'assets','fixed_assets',NEW.id,
+  CASE WHEN OLD.status='active' AND NEW.status='disposed' THEN 'Disposed fixed asset' ELSE 'Updated fixed asset record' END,
+  jsonb_build_object('asset_name',OLD.asset_name,'category',OLD.category,'location',OLD.location,
+   'custodian_name',OLD.custodian_name,'status',OLD.status,
+   'has_supporting_document',OLD.supporting_document_reference IS NOT NULL),
+  jsonb_build_object('asset_name',NEW.asset_name,'category',NEW.category,'location',NEW.location,
+   'custodian_name',NEW.custodian_name,'status',NEW.status,'disposal_date',NEW.disposal_date,
+   'disposal_proceeds',NEW.disposal_proceeds::text,'disposal_reason',NEW.disposal_reason,
+   'has_supporting_document',NEW.supporting_document_reference IS NOT NULL));
+ RETURN NEW;
+END;
+$function$;
+ALTER FUNCTION public.audit_fixed_asset_change() OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.audit_fixed_asset_change() FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION private.sync_asset_policy_currencies()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $function$
