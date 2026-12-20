@@ -1309,5 +1309,6 @@ export default function Home() {
         </section>
       </div>
     </main>
+    </>
   );
 }

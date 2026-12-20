@@ -43,8 +43,7 @@ export function BrandWelcome() {
     let show=false;
     try { show=window.sessionStorage.getItem("su-ifms:show-welcome")==="1"; if(show) window.sessionStorage.removeItem("su-ifms:show-welcome"); } catch { show=false; }
     if(!show)return;
-    setVisible(true);
-    const timeout=window.setTimeout(()=>setVisible(false),1450);
+    const timeout=window.setTimeout(()=>{setVisible(true);window.setTimeout(()=>setVisible(false),1450);},0);
     return ()=>window.clearTimeout(timeout);
   },[]);
   return visible?<BrandLoadingScreen overlay/>:null;
