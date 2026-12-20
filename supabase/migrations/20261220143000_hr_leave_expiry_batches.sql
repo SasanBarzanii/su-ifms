@@ -164,6 +164,7 @@ BEGIN
   OR v_rule->>'expiry_scope' IS DISTINCT FROM 'total_balance' THEN
   RAISE EXCEPTION 'The approved entitlement rule must explicitly configure expiry mode and total_balance scope.';
  END IF;
+ IF v_rule->>'carry_forward_mode'='none' AND v_mode<>'none' THEN RAISE EXCEPTION 'A no-carry-forward rule already expires the total balance at period close; a separate expiry batch is not allowed.'; END IF;
  IF v_mode='none' THEN RAISE EXCEPTION 'The approved entitlement rule does not enable leave expiry.'; END IF;
  IF v_mode='calendar_days_after_period_end' THEN
   IF COALESCE(v_rule->>'expiry_after_calendar_days','') !~ '^[1-9][0-9]*$' THEN RAISE EXCEPTION 'The approved rule requires positive expiry_after_calendar_days.'; END IF;
