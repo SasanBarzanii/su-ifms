@@ -15,6 +15,15 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.hr_professional_records'::regclass AND tgname='hr_professional_validate' AND tgenabled='O') THEN
   RAISE EXCEPTION 'Professional record policy validator is missing';
  END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='hr_professional_records' AND policyname='hr_professional_select' AND cmd='SELECT') THEN
+  RAISE EXCEPTION 'Professional record read policy is missing';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='hr_professional_records' AND policyname='hr_professional_insert' AND cmd='INSERT') THEN
+  RAISE EXCEPTION 'Professional record insert policy is missing';
+ END IF;
+ IF EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='hr_professional_records' AND column_name='document_reference') THEN
+  RAISE EXCEPTION 'Sensitive document references must not be exposed in the professional record register';
+ END IF;
  IF NOT EXISTS(SELECT 1 FROM public.permissions WHERE module='hr' AND action='view_professional_records')
  OR NOT EXISTS(SELECT 1 FROM public.permissions WHERE module='hr' AND action='manage_professional_records') THEN
   RAISE EXCEPTION 'Professional record permissions are missing';
