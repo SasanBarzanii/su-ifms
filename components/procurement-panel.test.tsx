@@ -5,7 +5,7 @@ import { ProcurementRegister } from "./procurement-panel";
 
 type Props = ComponentProps<typeof ProcurementRegister>;
 const supplier = { id: "supplier-1", supplier_code: "SUP-1", supplier_name: "Northwind", is_active: true };
-const order = { id: "po-1", po_number: "PO-1", supplier_id: "supplier-1", order_date: "2026-12-07", currency_code: "IQD" as const, status: "draft", description: null };
+const order = { id: "po-1", po_number: "PO-1", supplier_id: "supplier-1", order_date: "2026-12-07", currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods", status: "draft", description: null };
 const defaults: Props = {
   suppliers: [], purchaseOrders: [], loading: false, error: "", success: "", submitting: null, canCreate: false,
   onCreateSupplier: vi.fn(), onCreatePurchaseOrder: vi.fn(), policyOptions: {}, policyLoading: false, policyDate: "2026-12-20", onPolicyDateChange: vi.fn(),

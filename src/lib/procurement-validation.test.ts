@@ -61,7 +61,7 @@ describe("validatePurchaseOrderInsert", () => {
     ["invalid supplier", { po_number: "PO-1", supplier_id: "nope", order_date: "2026-12-07", currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods" }],
     ["invalid date", { po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-02-30", currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods" }],
     ["missing number", { supplier_id: SUPPLIER_ID, order_date: "2026-12-07" }],
-    ["overlong number", { po_number: "x".repeat(51), supplier_id: SUPPLIER_ID, order_date: "2026-12-07" }],
+    ["overlong number", { po_number: "x".repeat(51), supplier_id: SUPPLIER_ID, order_date: "2026-12-07", currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods" }],
     ["overlong description", { po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods", description: "x".repeat(2001) }],
   ])("rejects %s", (_label, body) => {
     expect(validatePurchaseOrderInsert(body).data).toBeUndefined();
