@@ -112,13 +112,13 @@ BEGIN
  v_method:=v_rule->>'accrual_method';
  v_frequency:=v_rule->>'accrual_frequency';
  IF v_method IS DISTINCT FROM 'fixed_per_period'
-  OR v_frequency NOT IN('monthly','quarterly','annually','custom')
+  OR v_frequency IS NULL OR v_frequency NOT IN('monthly','quarterly','annually','custom')
   OR COALESCE(v_rule->>'accrual_amount_per_period','') !~ '^[0-9]+([.][0-9]{1,2})?$'
   OR (v_rule->>'accrual_amount_per_period')::numeric<=0
   OR jsonb_typeof(v_rule->'eligible_employment_types') IS DISTINCT FROM 'array'
-  OR jsonb_array_length(v_rule->'eligible_employment_types')=0
+  OR CASE WHEN jsonb_typeof(v_rule->'eligible_employment_types')='array' THEN jsonb_array_length(v_rule->'eligible_employment_types')=0 ELSE true END
   OR jsonb_typeof(v_rule->'eligible_employment_statuses') IS DISTINCT FROM 'array'
-  OR jsonb_array_length(v_rule->'eligible_employment_statuses')=0
+  OR CASE WHEN jsonb_typeof(v_rule->'eligible_employment_statuses')='array' THEN jsonb_array_length(v_rule->'eligible_employment_statuses')=0 ELSE true END
   OR jsonb_typeof(v_rule->'prorate_partial_periods') IS DISTINCT FROM 'boolean' THEN
   RAISE EXCEPTION 'The approved rule must define fixed_per_period accrual, frequency, positive amount, eligible employment types/statuses and partial-period treatment.';
  END IF;
