@@ -10,7 +10,7 @@ Each entitlement rule may explicitly define:
 - `expiry_after_calendar_days`: required positive whole number only for fixed-day mode
 - `expiry_date`: retained as a blank template field; manual-date values are entered in the approved batch, not embedded in the rule
 
-All fields remain null/unset in the template. No expiry mode, duration, date, leave year or schedule is seeded. `none` disables expiry. Fixed-day mode adds the configured number of calendar days to the period end. Manual-date mode requires an explicit expiry date in the batch.
+All fields remain null/unset in the template. No expiry mode, duration, date, leave year or schedule is seeded. If carry-forward mode is explicitly `none`, the total balance is already expired at period close; a separate expiry mode must remain `none` to avoid conflicting rules. `none` disables expiry. Fixed-day mode adds the configured number of calendar days to the period end. Manual-date mode requires an explicit expiry date in the batch.
 
 ## Workflow
 - HR staff create a batch for a configured leave type/unit and explicit balance period.
