@@ -42,6 +42,14 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname='public' AND tablename='hr_leave_balance_entries' AND indexdef ILIKE '%UNIQUE%expiry_item_id%') THEN
   RAISE EXCEPTION 'Leave expiry ledger posting must be idempotent per batch item';
  END IF;
+ SELECT pg_get_functiondef('private.validate_hr_leave_expiry_policy()'::regprocedure) INTO def;
+ IF position('expiry_mode' in def)=0 OR position('total_balance' in def)=0 OR position('eligible_employment_types' in def)=0 THEN
+  RAISE EXCEPTION 'Expiry policy mode, scope and employee eligibility must be validated';
+ END IF;
+ SELECT pg_get_functiondef('private.post_hr_leave_expiry_decision()'::regprocedure) INTO def;
+ IF position('employment_status_snapshot' in def)=0 OR position('opening_balance' in def)=0 OR position('expiry_item_id' in def)=0 THEN
+  RAISE EXCEPTION 'Expiry approval must recheck employee snapshots and post linked ledger entries';
+ END IF;
  IF NOT EXISTS(SELECT 1 FROM public.permissions WHERE module='hr' AND action='manage_leave_expiry')
   OR NOT EXISTS(SELECT 1 FROM public.permissions WHERE module='hr' AND action='approve_leave_expiry') THEN
   RAISE EXCEPTION 'Leave expiry permissions are missing';
