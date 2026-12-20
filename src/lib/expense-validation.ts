@@ -1,7 +1,7 @@
 export type ExpenseType = "direct" | "supplier_invoice" | "reimbursement";
 export type ExpenseInsert = {
  reference_number:string; expense_type:ExpenseType; category:string; description:string;
- expense_date:string; due_date:string|null; amount:string; currency_code:"IQD"|"USD";
+ expense_date:string; due_date:string|null; amount:string; currency_code:string;
  supplier_id:string|null; purchase_order_id:string|null; supplier_invoice_number:string|null; supporting_reference:string|null;
 };
 type Result<T>={data?:T;error?:string};
@@ -23,7 +23,7 @@ export function validateExpenseInsert(body:unknown):Result<ExpenseInsert>{
  if(!validDate(body.expense_date))return{error:"A valid expense date is required."};
  if(body.due_date!==undefined&&body.due_date!==null&&body.due_date!==""&&(!validDate(body.due_date)||body.due_date<body.expense_date))return{error:"Due date must be valid and cannot precede expense date."};
  if(!validMoney(body.amount))return{error:"Enter a positive amount with no more than two decimal places."};
- if(body.currency_code!=="IQD"&&body.currency_code!=="USD")return{error:"Select IQD or USD."};
+ if(typeof body.currency_code!=="string"||!/^[A-Z]{3}$/.test(body.currency_code))return{error:"Select a valid three-letter currency code."};
  for(const k of ["supplier_id","purchase_order_id"]){const v=body[k];if(v!==undefined&&v!==null&&(typeof v!=="string"||!UUID.test(v)))return{error:"A valid "+k.replace("_"," ")+" is required."};}
  const invoice=optionalText(body,"supplier_invoice_number",100),support=optionalText(body,"supporting_reference",200);
  if(invoice.error||support.error)return{error:invoice.error??support.error};
@@ -42,15 +42,15 @@ export function validateExpenseTransition(body:unknown):Result<{action:"submit"|
  if(body.action==="reject"&&!reason)return{error:"A rejection reason is required."};
  return{data:{action:body.action,reason}};
 }
-export function validateExpensePayment(body:unknown):Result<{amount:string;currency_code:"IQD"|"USD";payment_date:string;payment_method:"cash"|"bank_transfer"|"cheque"|"other";payment_reference:string;notes:string|null}>{
+export function validateExpensePayment(body:unknown):Result<{amount:string;currency_code:"IQD"|"USD";payment_date:string;payment_method:string;payment_reference:string;notes:string|null}>{
  if(!isRecord(body))return{error:"Invalid payment request."};
  const allowed=new Set(["amount","currency_code","payment_date","payment_method","payment_reference","notes"]);
  if(Object.keys(body).some(k=>!allowed.has(k)))return{error:"Unsupported payment field."};
  if(!validMoney(body.amount))return{error:"Enter a positive payment amount with no more than two decimal places."};
- if(body.currency_code!=="IQD"&&body.currency_code!=="USD")return{error:"Select a supported currency."};
+ if(typeof body.currency_code!=="string"||!/^[A-Z]{3}$/.test(body.currency_code))return{error:"Select a valid three-letter currency code."};
  if(!validDate(body.payment_date))return{error:"A valid payment date is required."};
- if(!["cash","bank_transfer","cheque","other"].includes(String(body.payment_method)))return{error:"Select a payment method."};
+ if(typeof body.payment_method!=="string"||!body.payment_method.trim()||body.payment_method.length>80)return{error:"Select a valid approved payment method."};
  if(typeof body.payment_reference!=="string"||!body.payment_reference.trim()||body.payment_reference.length>100)return{error:"A payment reference is required (maximum 100 characters)."};
  const notes=optionalText(body,"notes",500);if(notes.error)return{error:notes.error};
- return{data:{amount:body.amount,currency_code:body.currency_code,payment_date:body.payment_date,payment_method:body.payment_method as "cash"|"bank_transfer"|"cheque"|"other",payment_reference:body.payment_reference.trim(),notes:notes.data??null}};
+ return{data:{amount:body.amount,currency_code:body.currency_code,payment_date:body.payment_date,payment_method:body.payment_method,payment_reference:body.payment_reference.trim(),notes:notes.data??null}};
 }
