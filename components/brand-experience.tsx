@@ -16,8 +16,8 @@ export function BrandMarks({ light = false, compact = false }: { light?: boolean
   const foreground=light?"text-[#e7cb7d]":"text-[#10294b]";
   const size=compact?"h-10 w-10":"h-[4.25rem] w-[4.25rem]";
   return <div className="flex shrink-0 items-center gap-2" aria-label="Soran University and Saen identity marks">
-    <div className={`flex ${size} items-center justify-center overflow-hidden rounded-2xl border ${surface} bg-white p-1 shadow-inner`}><Image src="/brand/soran-university.jpg" alt="Soran University official logo" width={96} height={110} priority className="h-full w-full object-contain"/></div>
-    <div className={`flex ${size} items-center justify-center overflow-hidden rounded-full border ${surface} bg-white p-1 shadow-inner`}><Image src="/brand/saen.jpg" alt="Saen official emblem" width={96} height={96} priority className="h-full w-full object-contain"/></div>
+    <div className={`flex ${size} items-center justify-center overflow-hidden rounded-2xl border ${surface} bg-white p-1 shadow-inner`}><Image src="/brand/soran-university.jpg" alt="Soran University official logo" width={96} height={110} priority unoptimized className="h-full w-full object-contain"/></div>
+    <div className={`flex ${size} items-center justify-center overflow-hidden rounded-full border ${surface} bg-white p-1 shadow-inner`}><Image src="/brand/saen.jpg" alt="Saen official emblem" width={96} height={96} priority unoptimized className="h-full w-full object-contain"/></div>
   </div>;
 }
 
