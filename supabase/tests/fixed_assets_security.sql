@@ -15,6 +15,17 @@ INSERT INTO public.institutional_policy_settings(
  'bbbbbbbb-4000-4000-8000-000000000001','bbbbbbbb-4000-4000-8000-000000000002',now(),'ASSET-POLICY-TEST'
 );
 
+DO $assert_invalid_asset_policy$
+DECLARE v_rejected boolean:=false;
+BEGIN
+ BEGIN
+  INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,created_by,approved_by,approved_at,approval_reference)
+  VALUES('assets.options','Assets','Invalid test policy','{"categories":[],"currencies":[],"useful_life_months":[],"require_supporting_document":"yes"}','json',DATE '2026-01-01',2,'active','bbbbbbbb-4000-4000-8000-000000000001','bbbbbbbb-4000-4000-8000-000000000002',now(),'INVALID-POLICY');
+ EXCEPTION WHEN raise_exception THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'Invalid supporting-document policy was activated'; END IF;
+END;
+$assert_invalid_asset_policy$;
+
 INSERT INTO public.permissions(module,action,description)
 VALUES
  ('assets','view','Synthetic fixed asset test'),
@@ -42,12 +53,7 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.currencies WHERE currency_code='EUR' AND currency_name='Euro') THEN
   RAISE EXCEPTION 'Approved asset currency was not synchronized to the shared currency catalogue';
  END IF;
- v_count:=0;
- BEGIN
-  INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,created_by,approved_by,approved_at,approval_reference)
-  VALUES('assets.options','Assets','Invalid test policy','{"categories":[],"currencies":[],"useful_life_months":[],"require_supporting_document":"yes"}','json',DATE '2026-01-01',2,'active','bbbbbbbb-4000-4000-8000-000000000001','bbbbbbbb-4000-4000-8000-000000000002',now(),'INVALID-POLICY');
- EXCEPTION WHEN raise_exception THEN v_count:=1; END;
- IF v_count<>1 THEN RAISE EXCEPTION 'Invalid supporting-document policy was activated'; END IF;
+
  v_count:=0;
  BEGIN
   INSERT INTO public.fixed_assets(asset_tag,asset_name,category,acquisition_date,depreciation_start_date,acquisition_cost,residual_value,useful_life_months,currency_code)
