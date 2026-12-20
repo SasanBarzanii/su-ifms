@@ -42,7 +42,6 @@ describe("validatePurchaseOrderInsert", () => {
       order_date: "2026-12-07", description: " Supplies ", currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods",
     })).toEqual({ data: {
       po_number: "PO-1", supplier_id: SUPPLIER_ID, order_date: "2026-12-07", currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods", description: "Supplies",
-      currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods",
     } });
   });
 
