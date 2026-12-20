@@ -73,6 +73,10 @@ CREATE OR REPLACE FUNCTION private.validate_hr_employee_policy()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $
 BEGIN
+ IF TG_OP='UPDATE' AND NEW.separation_date IS DISTINCT FROM OLD.separation_date
+  AND current_setting('app.hr_separation_approval',true) IS DISTINCT FROM 'on' THEN
+  RAISE EXCEPTION 'Employee separation dates may only be changed by an approved separation decision.' USING ERRCODE='42501';
+ END IF;
  IF NOT private.hr_option_allowed('employment_types',NEW.employment_type,NEW.appointment_date)
   OR NOT private.hr_option_allowed('employment_statuses',NEW.employment_status,COALESCE(NEW.separation_date,NEW.appointment_date)) THEN
   RAISE EXCEPTION 'Employment type must match policy at appointment and employment status must match policy at its effective employment date.';
@@ -151,6 +155,7 @@ DECLARE req public.hr_employee_separations%ROWTYPE;
 BEGIN
  IF NEW.decision<>'approved' THEN RETURN NEW; END IF;
  SELECT * INTO req FROM public.hr_employee_separations WHERE id=NEW.separation_id;
+ PERFORM set_config('app.hr_separation_approval','on',true);
  UPDATE public.hr_employees
  SET separation_date=req.proposed_separation_date,employment_status=req.resulting_employment_status,updated_by=NEW.decided_by,updated_at=now()
  WHERE id=req.employee_id AND archived_at IS NULL AND separation_date IS NULL;
