@@ -28,7 +28,7 @@ BEGIN
  SELECT pg_get_functiondef('private.create_hr_leave_accrual_batch(text,text,date,date,text)'::regprocedure) INTO def;
  IF position('fixed_per_period' in def)=0 OR position('eligible_employment_types' in def)=0
  OR position('eligible_employment_statuses' in def)=0 OR position('prorate_partial_periods' in def)=0
- OR position('maximum_balance' in def)=0 OR position('eligibility_basis' in def)=0 THEN
+ OR position('maximum_balance' in def)=0 OR position('eligibility_basis' in def)=0 OR position('proration_basis' in def)=0 THEN
   RAISE EXCEPTION 'Accrual calculation must use explicitly configured policy fields';
  END IF;
  SELECT pg_get_constraintdef(oid) INTO constraint_def FROM pg_constraint
