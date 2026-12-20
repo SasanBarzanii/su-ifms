@@ -64,6 +64,22 @@ export default function FixedAssetsPanel({
   }, [asOfDate, canView]);
 
   useEffect(() => {
+    const date=form.acquisition_date;
+    const timeoutId=window.setTimeout(()=>{void (async()=>{
+      try{
+        const response=await fetch("/api/assets/policy-options?date="+encodeURIComponent(date),{cache:"no-store"});
+        const data=await response.json();
+        if(!response.ok)throw new Error(data.error||"Unable to load approved asset policy.");
+        setPolicyOptions(data.policyOptions??{categories:[],currencies:[],useful_life_months:[]});
+      }catch(cause){
+        setPolicyOptions({categories:[],currencies:[],useful_life_months:[]});
+        setError(cause instanceof Error?cause.message:"Unable to load approved asset policy.");
+      }finally{setPolicyLoadedFor(date);}
+    })();},0);
+    return()=>window.clearTimeout(timeoutId);
+  },[form.acquisition_date]);
+
+  useEffect(() => {
     const timeoutId = window.setTimeout(() => { void load(); }, 0);
     return () => window.clearTimeout(timeoutId);
   }, [load]);
