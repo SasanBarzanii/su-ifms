@@ -38,6 +38,16 @@ SELECT 'bbbbbbbb-1000-4000-8000-000000000001', r.id
 FROM public.roles r
 WHERE r.name = 'procurement-audit-test-role';
 
+INSERT INTO public.institutional_policy_settings (
+  setting_key,category,label,value_text,value_type,effective_from,version,status,
+  created_by,approved_by,approved_at,approval_reference
+) VALUES (
+  'procurement.options','Procurement','Synthetic procurement policy',
+  '{"procurement_methods":[{"value":"open_tender","label":"Open tender"}],"purchasing_categories":[{"value":"goods","label":"Goods"}],"currencies":[{"value":"IQD","label":"Iraqi Dinar"},{"value":"USD","label":"US Dollar"}],"supplier_requirements":{"require_email":false,"require_phone":false,"require_address":false,"require_tax_id":false}}',
+  'json',DATE '2026-01-01',1,'active',
+  'bbbbbbbb-1000-4000-8000-000000000001','bbbbbbbb-1000-4000-8000-000000000002',now(),'SYNTHETIC-AUDIT-POLICY'
+);
+
 DO $assert_trigger_contract$
 BEGIN
   IF NOT EXISTS (
@@ -129,10 +139,10 @@ BEGIN
   END IF;
 
   INSERT INTO public.purchase_orders (
-    po_number, supplier_id, order_date, description, currency_code
+    po_number, supplier_id, order_date, description, currency_code, procurement_method, purchasing_category
   ) VALUES (
     'LOCAL-AUDIT-PO', v_supplier_id, DATE '2026-12-10',
-    'Synthetic free-form description excluded from audit', 'USD'
+    'Synthetic free-form description excluded from audit', 'USD', 'open_tender', 'goods'
   ) RETURNING id INTO v_po_id;
 
   IF (SELECT count(*) FROM public.audit_logs
@@ -148,6 +158,8 @@ BEGIN
           'supplier_id', v_supplier_id,
           'order_date', DATE '2026-12-10',
           'currency_code', 'USD',
+          'procurement_method', 'open_tender',
+          'purchasing_category', 'goods',
           'status', 'draft'
         )) <> 1 THEN
     RAISE EXCEPTION 'draft PO insert did not create exactly one correctly attributed audit event';
@@ -187,8 +199,8 @@ BEGIN
   WHERE table_name = 'purchase_orders' AND new_values ->> 'po_number' = 'LOCAL-AUDIT-PO';
   v_rejected := false;
   BEGIN
-    INSERT INTO public.purchase_orders (po_number, supplier_id, order_date)
-    VALUES ('LOCAL-AUDIT-PO', v_supplier_id, DATE '2026-12-10');
+    INSERT INTO public.purchase_orders (po_number, supplier_id, order_date, currency_code, procurement_method, purchasing_category)
+    VALUES ('LOCAL-AUDIT-PO', v_supplier_id, DATE '2026-12-10', 'USD', 'open_tender', 'goods');
   EXCEPTION WHEN unique_violation THEN
     v_rejected := true;
   END;

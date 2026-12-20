@@ -11,7 +11,7 @@ export async function GET() {
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("purchase_orders")
-      .select("id, po_number, supplier_id, order_date, currency_code, status, description, created_at, updated_at")
+      .select("id, po_number, supplier_id, order_date, currency_code, procurement_method, purchasing_category, status, description, created_at, updated_at")
       .order("order_date", { ascending: false })
       .order("po_number", { ascending: true })
       .limit(500);
@@ -45,9 +45,12 @@ export async function POST(request: Request) {
     const { data, error } = await supabase
       .from("purchase_orders")
       .insert(validation.data)
-      .select("id, po_number, supplier_id, order_date, currency_code, status, description, created_at, updated_at")
+      .select("id, po_number, supplier_id, order_date, currency_code, procurement_method, purchasing_category, status, description, created_at, updated_at")
       .single();
     if (error) {
+      if (error.code === "42501") {
+        return NextResponse.json({ error: "The selected procurement method, category or currency is not allowed by the approved policy effective on the order date." }, { status: 400 });
+      }
       if (error.code === "23505") {
         return NextResponse.json({ error: "A purchase order with this number already exists." }, { status: 409 });
       }

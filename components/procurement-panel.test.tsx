@@ -5,10 +5,10 @@ import { ProcurementRegister } from "./procurement-panel";
 
 type Props = ComponentProps<typeof ProcurementRegister>;
 const supplier = { id: "supplier-1", supplier_code: "SUP-1", supplier_name: "Northwind", is_active: true };
-const order = { id: "po-1", po_number: "PO-1", supplier_id: "supplier-1", order_date: "2026-12-07", currency_code: "IQD" as const, status: "draft", description: null };
+const order = { id: "po-1", po_number: "PO-1", supplier_id: "supplier-1", order_date: "2026-12-07", currency_code: "IQD", procurement_method: "open_tender", purchasing_category: "goods", status: "draft", description: null };
 const defaults: Props = {
   suppliers: [], purchaseOrders: [], loading: false, error: "", success: "", submitting: null, canCreate: false,
-  onCreateSupplier: vi.fn(), onCreatePurchaseOrder: vi.fn(),
+  onCreateSupplier: vi.fn(), onCreatePurchaseOrder: vi.fn(), policyOptions: {}, policyLoading: false, policyDate: "2026-12-20", onPolicyDateChange: vi.fn(),
 };
 function render(overrides: Partial<Props> = {}) {
   return renderToStaticMarkup(createElement(ProcurementRegister, { ...defaults, ...overrides }));
@@ -35,12 +35,14 @@ describe("Procurement register", () => {
   });
 
   it("shows creation forms for procurement creators without status input", () => {
-    const markup = render({ canCreate: true, suppliers: [supplier] });
+    const markup = render({ canCreate: true, suppliers: [supplier], policyOptions: { procurement_methods: [{ value: "open_tender" }], purchasing_categories: [{ value: "goods" }], currencies: [{ value: "IQD", label: "Iraqi Dinar" }] } });
     expect(markup).toContain("Add supplier");
     expect(markup).toContain("Create draft purchase order");
+    expect(markup).toContain("open_tender");
+    expect(markup).toContain("goods");
     expect(markup).toContain("New purchase orders are created as draft.");
     expect(markup).not.toContain('name="status"');
-    expect(markup).toContain("USD · US Dollar");
+    expect(markup).toContain("Select a configured currency");
     expect(markup).toContain('name="currency_code"');
     expect(markup).toContain('maxLength="2000"');
   });

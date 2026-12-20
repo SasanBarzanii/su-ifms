@@ -6,7 +6,7 @@ BEGIN;
 
 CREATE TEMP TABLE po_before AS
 SELECT id, po_number, supplier_id, order_date, currency_code, status, description,
-       created_by, created_at, updated_at
+       created_by, created_at, updated_at, procurement_method, purchasing_category
 FROM public.purchase_orders;
 GRANT SELECT ON po_before TO authenticated;
 
@@ -49,6 +49,27 @@ INSERT INTO public.user_roles (user_id, role_id)
 SELECT 'aaaaaaaa-1000-4000-8000-000000000001', r.id
 FROM public.roles r WHERE r.name = 'po-draft-hardening-test-role';
 
+INSERT INTO public.institutional_policy_settings (
+  setting_key,category,label,value_text,value_type,effective_from,version,status,
+  created_by,approved_by,approved_at,approval_reference
+) VALUES (
+  'procurement.options','Procurement','Synthetic procurement policy',
+  '{"procurement_methods":[{"value":"open_tender","label":"Open tender"}],"purchasing_categories":[{"value":"goods","label":"Goods"}],"currencies":[{"value":"IQD","label":"Iraqi Dinar"},{"value":"USD","label":"US Dollar"},{"value":"EUR","label":"Euro"}],"supplier_requirements":{"require_email":false,"require_phone":false,"require_address":false,"require_tax_id":false}}',
+  'json',DATE '2026-01-01',1,'active',
+  'aaaaaaaa-1000-4000-8000-000000000001','aaaaaaaa-1000-4000-8000-000000000002',now(),'SYNTHETIC-PO-POLICY'
+);
+
+DO $assert_configured_currency_catalog_sync$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.currencies WHERE currency_code='EUR' AND currency_name='Euro') THEN
+    RAISE EXCEPTION 'approved Procurement currency was not synchronized to the shared currency catalog';
+  END IF;
+  IF NOT private.procurement_policy_option_allowed('currencies','EUR',DATE '2026-01-01') THEN
+    RAISE EXCEPTION 'effective-dated Procurement currency policy did not allow EUR';
+  END IF;
+END;
+$assert_configured_currency_catalog_sync$;
+
 INSERT INTO public.suppliers (supplier_code, supplier_name, created_by)
 VALUES ('LOCAL-PO-HARDENING', 'Synthetic local supplier',
         'aaaaaaaa-1000-4000-8000-000000000001');
@@ -61,7 +82,7 @@ BEGIN
       WHERE table_schema = 'public' AND table_name = 'purchase_orders')
      IS DISTINCT FROM ARRAY[
        'id', 'po_number', 'supplier_id', 'order_date', 'status', 'description',
-       'created_by', 'created_at', 'updated_at', 'currency_code'
+       'created_by', 'created_at', 'updated_at', 'currency_code', 'procurement_method', 'purchasing_category'
      ]::text[] THEN
     RAISE EXCEPTION 'purchase_orders schema changed; update the full preservation assertion';
   END IF;
@@ -109,7 +130,7 @@ BEGIN
     RAISE EXCEPTION 'anon retains an effective column-level INSERT privilege';
   END IF;
   FOREACH v_privilege IN ARRAY ARRAY[
-    'po_number', 'supplier_id', 'order_date', 'description', 'currency_code'
+    'po_number', 'supplier_id', 'order_date', 'description', 'currency_code', 'procurement_method', 'purchasing_category'
   ] LOOP
     IF NOT has_column_privilege('authenticated', 'public.purchase_orders', v_privilege, 'INSERT') THEN
       RAISE EXCEPTION 'authenticated lost intended INSERT on %', v_privilege;
@@ -127,7 +148,7 @@ BEGIN
   ] LOOP
     FOREACH v_column IN ARRAY ARRAY[
       'id', 'po_number', 'supplier_id', 'order_date', 'status', 'description',
-      'created_by', 'created_at', 'updated_at', 'currency_code'
+      'created_by', 'created_at', 'updated_at', 'currency_code', 'procurement_method', 'purchasing_category'
     ] LOOP
       IF has_column_privilege(
         'service_role', 'public.purchase_orders', v_column, v_privilege
@@ -176,8 +197,8 @@ BEGIN
      OR NOT public.has_permission('procurement', 'create') THEN
     RAISE EXCEPTION 'authorized fixture permissions or identity unavailable';
   END IF;
-  INSERT INTO public.purchase_orders (po_number, supplier_id, order_date, description)
-  SELECT 'LOCAL-PO-DRAFT-DEFAULT', s.id, DATE '2026-01-01', 'Synthetic default test'
+  INSERT INTO public.purchase_orders (po_number, supplier_id, order_date, description, currency_code, procurement_method, purchasing_category)
+  SELECT 'LOCAL-PO-DRAFT-DEFAULT', s.id, DATE '2026-01-01', 'Synthetic default test', 'IQD', 'open_tender', 'goods'
   FROM public.suppliers s WHERE s.supplier_code = 'LOCAL-PO-HARDENING'
   RETURNING id, status, created_by INTO v_id, v_status, v_creator;
   IF v_status <> 'draft' THEN RAISE EXCEPTION 'status default was %', v_status; END IF;
@@ -197,9 +218,9 @@ DO $assert_usd_currency_insert$
 DECLARE v_currency text; v_status text;
 BEGIN
   INSERT INTO public.purchase_orders
-    (po_number, supplier_id, order_date, description, currency_code)
+    (po_number, supplier_id, order_date, description, currency_code, procurement_method, purchasing_category)
   SELECT 'LOCAL-PO-USD-CURRENCY', s.id, DATE '2026-01-02',
-         'Synthetic currency grant test', 'USD'
+         'Synthetic currency grant test', 'USD', 'open_tender', 'goods'
   FROM public.suppliers s WHERE s.supplier_code = 'LOCAL-PO-HARDENING'
   RETURNING currency_code, status INTO v_currency, v_status;
   IF v_currency <> 'USD' OR v_status <> 'draft' THEN
@@ -219,8 +240,8 @@ DO $assert_non_draft_rejected_by_rls$
 DECLARE v_rejected boolean := false;
 BEGIN
   BEGIN
-    INSERT INTO public.purchase_orders (po_number, supplier_id, order_date, status)
-    SELECT 'LOCAL-PO-NON-DRAFT', id, DATE '2026-01-01', 'submitted'
+    INSERT INTO public.purchase_orders (po_number, supplier_id, order_date, status, currency_code, procurement_method, purchasing_category)
+    SELECT 'LOCAL-PO-NON-DRAFT', id, DATE '2026-01-01', 'submitted', 'IQD', 'open_tender', 'goods'
     FROM public.suppliers WHERE supplier_code = 'LOCAL-PO-HARDENING';
   EXCEPTION WHEN insufficient_privilege THEN v_rejected := true;
   END;
@@ -239,9 +260,9 @@ DECLARE v_rejected boolean := false;
 BEGIN
   BEGIN
     INSERT INTO public.purchase_orders
-      (po_number, supplier_id, order_date, created_by)
+      (po_number, supplier_id, order_date, created_by, currency_code, procurement_method, purchasing_category)
     SELECT 'LOCAL-PO-SPOOF', id, DATE '2026-01-01',
-           'aaaaaaaa-1000-4000-8000-000000000002'
+           'aaaaaaaa-1000-4000-8000-000000000002', 'IQD', 'open_tender', 'goods'
     FROM public.suppliers WHERE supplier_code = 'LOCAL-PO-HARDENING';
   EXCEPTION WHEN insufficient_privilege THEN v_rejected := true;
   END;
@@ -266,8 +287,8 @@ BEGIN
     RAISE EXCEPTION 'procurement.view behavior changed; view-only user saw % rows', v_rows;
   END IF;
   BEGIN
-    INSERT INTO public.purchase_orders (po_number, supplier_id, order_date)
-    SELECT 'LOCAL-PO-NO-CREATE', id, DATE '2026-01-01'
+    INSERT INTO public.purchase_orders (po_number, supplier_id, order_date, currency_code, procurement_method, purchasing_category)
+    SELECT 'LOCAL-PO-NO-CREATE', id, DATE '2026-01-01', 'IQD', 'open_tender', 'goods'
     FROM public.suppliers WHERE supplier_code = 'LOCAL-PO-HARDENING';
   EXCEPTION WHEN insufficient_privilege THEN v_rejected := true;
   END;
@@ -295,11 +316,11 @@ BEGIN
   IF EXISTS (
     (SELECT * FROM po_before EXCEPT
      SELECT id, po_number, supplier_id, order_date, currency_code, status, description,
-            created_by, created_at, updated_at
+            created_by, created_at, updated_at, procurement_method, purchasing_category
      FROM public.purchase_orders WHERE id IN (SELECT id FROM po_before))
     UNION ALL
     (SELECT id, po_number, supplier_id, order_date, currency_code, status, description,
-            created_by, created_at, updated_at
+            created_by, created_at, updated_at, procurement_method, purchasing_category
      FROM public.purchase_orders WHERE id IN (SELECT id FROM po_before)
      EXCEPT SELECT * FROM po_before)
   ) THEN

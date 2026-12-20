@@ -11,6 +11,8 @@ export type PurchaseOrderRegisterRow = {
   supplier_id: string;
   order_date: string;
   currency_code: string;
+  procurement_method: string | null;
+  purchasing_category: string | null;
   status: string;
   description: string | null;
 };
