@@ -1,22 +1,22 @@
 "use client";
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import { BRAND } from "@/src/lib/brand";
 
 export function KurdistanFlag({ className = "" }: { className?: string }) {
-  return <svg className={className} viewBox="0 0 180 90" role="img" aria-label="Kurdistan flag" xmlns="http://www.w3.org/2000/svg">
-    <rect width="180" height="30" fill="#ed1c24"/><rect y="30" width="180" height="30" fill="#fff"/><rect y="60" width="180" height="30" fill="#009b48"/>
-    <g stroke="#f9d616" strokeWidth="2.8" strokeLinecap="round">{Array.from({length:21},(_,i)=><line key={i} x1="90" y1="31" x2="90" y2="39" transform={`rotate(${i*360/21} 90 45)`}/>)}</g>
-    <circle cx="90" cy="45" r="10.5" fill="#f9d616"/><circle cx="90" cy="45" r="5.4" fill="#fff"/>
-  </svg>;
+  return <Image src="/brand/kurdistan-flag.png" width={180} height={120} priority alt="Kurdistan flag" className={className}/>;
 }
 
 export function BrandMarks({ light = false, compact = false }: { light?: boolean; compact?: boolean }) {
-  const surface=light?"border-white/20 bg-white/[0.06]":"border-[#d6b45a]/50 bg-[#10294b]/[0.04]";
-  const foreground=light?"text-[#e7cb7d]":"text-[#10294b]";
-  const size=compact?"h-10 w-10":"h-[4.25rem] w-[4.25rem]";
-  return <div className="flex shrink-0 items-center gap-2" aria-label="Soran University and Saen identity marks">
-    <div className={`flex ${size} items-center justify-center rounded-2xl border ${surface} shadow-inner`}><span className={`font-serif text-xl font-bold ${foreground}`}>SU</span></div>
-    <div className={`flex ${size} items-center justify-center rounded-full border ${surface} shadow-inner`}><span className={`text-[9px] font-bold tracking-[0.12em] ${foreground}`}>SAEN</span></div>
+  const frame=compact?"h-10 w-10":"h-[4.25rem] w-[4.25rem]";
+  const shell=light?"border-white/20 bg-white/[0.06]":"border-[#d6b45a]/50 bg-white";
+  return <div className="flex shrink-0 items-center gap-2" role="group" aria-label="Soran University and Saen official emblems">
+    <div className={`flex ${frame} items-center justify-center overflow-hidden rounded-xl border ${shell} p-1 shadow-sm`}>
+      <Image src="/brand/soran-university.png" width={120} height={138} priority alt="Soran University logo" className="h-full w-full object-contain"/>
+    </div>
+    <div className={`flex ${frame} items-center justify-center overflow-hidden rounded-full border ${shell} p-1 shadow-sm`}>
+      <Image src="/brand/saen.png" width={128} height={128} priority alt="Saen university emblem" className="h-full w-full object-contain"/>
+    </div>
   </div>;
 }
 
