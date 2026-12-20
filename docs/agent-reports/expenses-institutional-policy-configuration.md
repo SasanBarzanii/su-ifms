@@ -32,4 +32,4 @@ Approval thresholds, multi-level approvals, reimbursement eligibility/limits, ta
 - Full application and disposable-database CI checks are required before merge.
 
 ## Deployment
-Migration `20261220102000_expenses_policy_configuration.sql` is additive. It must only be applied through the normal reviewed migration deployment process after merge and explicit production deployment authorization.
+Migrations `20261220102000_expenses_policy_configuration.sql` and `20261220102500_expenses_payment_method_policy.sql` are additive. The second migration removes the original built-in payment-method constraint and delegates acceptance to the effective-dated policy trigger. The previously merged Expenses foundation migration remains unchanged. It must only be applied through the normal reviewed migration deployment process after merge and explicit production deployment authorization.
