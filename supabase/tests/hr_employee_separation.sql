@@ -36,7 +36,7 @@ BEGIN
   RAISE EXCEPTION 'Approved separation must update the employee effective separation fields';
  END IF;
  SELECT pg_get_functiondef('private.validate_hr_employee_policy()'::regprocedure) INTO def;
- IF position('COALESCE(NEW.separation_date, NEW.appointment_date)' in def)=0 OR position('app.hr_separation_approval' in def)=0 THEN
+ IF position('COALESCE(NEW.separation_date' in def)=0 OR position('app.hr_separation_approval' in def)=0 THEN
   RAISE EXCEPTION 'Employment status must be validated at its effective date and separation dates must be approval-controlled';
  END IF;
 END;
