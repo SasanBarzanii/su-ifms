@@ -149,13 +149,19 @@ HAVING sum(units_delta)>0;
 CREATE OR REPLACE FUNCTION private.track_hr_leave_balance_lot()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
-DECLARE rule record; v_lot uuid; v_remaining numeric; v_take numeric; v_available numeric; v_target uuid;
+DECLARE rule record; v_lot uuid; v_remaining numeric; v_take numeric; v_available numeric; v_target uuid; v_balance_before numeric;
 BEGIN
  IF NEW.units_delta>0 THEN
+  SELECT COALESCE(sum(e.units_delta),0) INTO v_balance_before
+  FROM public.hr_leave_balance_entries e
+  WHERE e.employee_id=NEW.employee_id AND e.leave_type=NEW.leave_type AND e.measurement_unit=NEW.measurement_unit
+   AND (e.effective_date<NEW.effective_date OR (e.effective_date=NEW.effective_date AND (e.created_at,e.id)<(NEW.created_at,NEW.id)));
+  v_remaining:=GREATEST(0,NEW.units_delta+LEAST(v_balance_before,0));
+  IF v_remaining<=0 THEN RETURN NEW; END IF;
   SELECT x.policy_id,x.rule INTO rule
   FROM private.hr_leave_accrual_rule(NEW.effective_date,NEW.leave_type,NEW.measurement_unit) x;
   INSERT INTO public.hr_leave_balance_lots(source_entry_id,employee_id,leave_type,measurement_unit,granted_units,grant_date,expires_on,policy_setting_id)
-  VALUES(NEW.id,NEW.employee_id,NEW.leave_type,NEW.measurement_unit,NEW.units_delta,NEW.effective_date,
+  VALUES(NEW.id,NEW.employee_id,NEW.leave_type,NEW.measurement_unit,v_remaining,NEW.effective_date,
    CASE WHEN rule.rule->>'expiry_method'='days_after_credit'
         THEN NEW.effective_date+(rule.rule->>'expiry_days')::integer ELSE NULL END,rule.policy_id)
   ON CONFLICT(source_entry_id) DO NOTHING;
@@ -194,7 +200,9 @@ BEGIN
   EXIT WHEN v_remaining<=0;
  END LOOP;
  IF v_remaining>0 THEN
-  RAISE EXCEPTION 'This posting exceeds the grant lots available for allocation. Reconcile legacy or negative balance history before posting.';
+  SELECT x.rule INTO rule FROM private.hr_leave_accrual_rule(NEW.effective_date,NEW.leave_type,NEW.measurement_unit) x;
+  IF COALESCE((rule.rule->>'allow_negative_balance')::boolean,false) THEN RETURN NEW; END IF;
+  RAISE EXCEPTION 'This posting exceeds the grant lots available for allocation. Reconcile legacy balance history before posting.';
  END IF;
  RETURN NEW;
 END $$;
