@@ -149,7 +149,7 @@ HAVING sum(units_delta)>0;
 CREATE OR REPLACE FUNCTION private.track_hr_leave_balance_lot()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
-DECLARE rule record; v_lot uuid; v_remaining numeric; v_take numeric; v_available numeric;
+DECLARE rule record; v_lot uuid; v_remaining numeric; v_take numeric; v_available numeric; v_target uuid;
 BEGIN
  IF NEW.units_delta>0 THEN
   SELECT x.policy_id,x.rule INTO rule
@@ -162,11 +162,22 @@ BEGIN
   RETURN NEW;
  END IF;
  v_remaining:=abs(NEW.units_delta);
+ IF NEW.entry_type='leave_expiry' THEN
+  SELECT lot_id INTO v_target FROM public.hr_leave_expiry_batch_items WHERE id=NEW.expiry_item_id;
+  IF v_target IS NULL THEN RAISE EXCEPTION 'Expiry posting must reference its approved allocation lot.'; END IF;
+  SELECT l.granted_units-COALESCE(sum(m.units),0) INTO v_available
+  FROM public.hr_leave_balance_lots l LEFT JOIN public.hr_leave_lot_movements m ON m.lot_id=l.id
+  WHERE l.id=v_target GROUP BY l.id,l.granted_units;
+  IF v_available IS NULL OR v_available<v_remaining THEN RAISE EXCEPTION 'The selected expiry lot no longer has sufficient available units.'; END IF;
+  INSERT INTO public.hr_leave_lot_movements(lot_id,balance_entry_id,units,movement_type)
+  VALUES(v_target,NEW.id,v_remaining,'expiry');
+  RETURN NEW;
+ END IF;
  FOR v_lot IN
   SELECT l.id
   FROM public.hr_leave_balance_lots l
   WHERE l.employee_id=NEW.employee_id AND l.leave_type=NEW.leave_type AND l.measurement_unit=NEW.measurement_unit
-   AND l.grant_date<=NEW.effective_date
+   AND (l.legacy_opening OR l.grant_date<=NEW.effective_date)
    AND (SELECT l.granted_units-COALESCE(sum(m.units),0) FROM public.hr_leave_lot_movements m WHERE m.lot_id=l.id)>0
   ORDER BY l.expires_on NULLS LAST,l.grant_date,l.id
   FOR UPDATE
