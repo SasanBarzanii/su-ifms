@@ -118,7 +118,10 @@ BEGIN
  IF jsonb_typeof(v->'leave_entitlement_rules') IS DISTINCT FROM 'array' THEN RETURN NEW; END IF;
  FOR r IN SELECT value FROM jsonb_array_elements(v->'leave_entitlement_rules') LOOP
   expiry_method:=r->>'expiry_method';
-  IF expiry_method IS NULL THEN CONTINUE; END IF;
+  IF expiry_method IS NULL THEN
+   IF r ? 'expiry_days' AND r->'expiry_days'<>'null'::jsonb THEN RAISE EXCEPTION 'Expiry days require an explicit expiry method.'; END IF;
+   CONTINUE;
+  END IF;
   IF expiry_method NOT IN('never','days_after_credit') THEN
    RAISE EXCEPTION 'Leave expiry method must be never or days_after_credit.';
   END IF;
