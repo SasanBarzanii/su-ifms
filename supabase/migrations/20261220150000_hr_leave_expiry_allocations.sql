@@ -223,9 +223,9 @@ BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('hr','manage_leave_expiry') THEN
   RAISE EXCEPTION 'You do not have permission to create leave expiry batches.' USING ERRCODE='42501';
  END IF;
- IF p_as_of_date IS NULL OR p_leave_type IS NULL OR length(btrim(p_leave_type)) NOT BETWEEN 1 AND 100
+ IF p_as_of_date IS NULL OR p_as_of_date>current_date OR p_leave_type IS NULL OR length(btrim(p_leave_type)) NOT BETWEEN 1 AND 100
   OR p_measurement_unit IS NULL OR length(btrim(p_measurement_unit)) NOT BETWEEN 1 AND 100
-  OR (p_notes IS NOT NULL AND length(p_notes)>2000) THEN RAISE EXCEPTION 'Enter a valid leave type, unit and expiry date.'; END IF;
+  OR (p_notes IS NOT NULL AND length(p_notes)>2000) THEN RAISE EXCEPTION 'Enter a valid leave type, unit and an expiry review date no later than today.'; END IF;
  SELECT x.policy_id,x.rule INTO v_policy,v_rule
  FROM private.hr_leave_accrual_rule(p_as_of_date,btrim(p_leave_type),btrim(p_measurement_unit)) x;
  IF v_policy IS NULL THEN
