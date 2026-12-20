@@ -227,11 +227,11 @@ BEGIN
  IF p_as_of_date IS NULL OR p_as_of_date>current_date OR p_leave_type IS NULL OR length(btrim(p_leave_type)) NOT BETWEEN 1 AND 100
   OR p_measurement_unit IS NULL OR length(btrim(p_measurement_unit)) NOT BETWEEN 1 AND 100
   OR (p_notes IS NOT NULL AND length(p_notes)>2000) THEN RAISE EXCEPTION 'Enter a valid leave type, unit and an expiry review date no later than today.'; END IF;
- SELECT x.policy_id,x.rule INTO v_policy,v_rule
- FROM private.hr_leave_accrual_rule(p_as_of_date,btrim(p_leave_type),btrim(p_measurement_unit)) x;
- IF v_policy IS NULL THEN
-  RAISE EXCEPTION 'An approved HR policy must cover this expiry review date.';
- END IF;
+ SELECT s.id INTO v_policy FROM public.institutional_policy_settings s
+ WHERE s.setting_key='hr.options' AND s.status IN('active','superseded')
+  AND s.effective_from<=p_as_of_date AND (s.effective_to IS NULL OR s.effective_to>=p_as_of_date)
+ ORDER BY s.effective_from DESC,s.version DESC LIMIT 1;
+ IF v_policy IS NULL THEN RAISE EXCEPTION 'An approved HR policy must cover this expiry review date.'; END IF;
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_leave_type||':'||p_measurement_unit||':expiry:'||p_as_of_date::text,0));
  IF EXISTS(SELECT 1 FROM public.hr_leave_expiry_batches b LEFT JOIN public.hr_leave_expiry_decisions d ON d.batch_id=b.id
   WHERE b.leave_type=btrim(p_leave_type) AND b.measurement_unit=btrim(p_measurement_unit) AND b.as_of_date=p_as_of_date
