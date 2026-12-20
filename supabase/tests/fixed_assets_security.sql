@@ -10,7 +10,7 @@ INSERT INTO public.institutional_policy_settings(
  created_by,approved_by,approved_at,approval_reference
 ) VALUES(
  'assets.options','Assets','Synthetic approved asset policy',
- '{"categories":[{"value":"IT equipment","label":"IT equipment"}],"currencies":[{"value":"IQD","label":"Iraqi dinar"}],"useful_life_months":[60],"residual_value_max_percent":10,"require_supporting_document":true,"capitalization_thresholds":[],"depreciation_start_conventions":[]}',
+ '{"categories":[{"value":"IT equipment","label":"IT equipment"}],"currencies":[{"value":"EUR","label":"Euro"}],"useful_life_months":[60],"residual_value_max_percent":10,"require_supporting_document":true,"capitalization_thresholds":[],"depreciation_start_conventions":[]}',
  'json',DATE '2026-01-01',1,'active',
  'bbbbbbbb-4000-4000-8000-000000000001','bbbbbbbb-4000-4000-8000-000000000002',now(),'ASSET-POLICY-TEST'
 );
@@ -39,40 +39,43 @@ BEGIN
  IF NOT public.has_permission('assets','create') OR NOT public.has_permission('assets','view') THEN
   RAISE EXCEPTION 'Fixed asset test permissions are missing';
  END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.currencies WHERE currency_code='EUR' AND currency_name='Euro') THEN
+  RAISE EXCEPTION 'Approved asset currency was not synchronized to the shared currency catalogue';
+ END IF;
  v_count:=0;
  BEGIN
   INSERT INTO public.fixed_assets(asset_tag,asset_name,category,acquisition_date,depreciation_start_date,acquisition_cost,residual_value,useful_life_months,currency_code)
-  VALUES('LOCAL-ASSET-NO-DOC','Synthetic no document','IT equipment','2026-01-01','2026-02-01',1000,100,60,'IQD');
+  VALUES('LOCAL-ASSET-NO-DOC','Synthetic no document','IT equipment','2026-01-01','2026-02-01',1000,100,60,'EUR');
  EXCEPTION WHEN raise_exception THEN v_count:=1; END;
  IF v_count<>1 THEN RAISE EXCEPTION 'Asset without required supporting document was accepted'; END IF;
  v_count:=0;
  BEGIN
   INSERT INTO public.fixed_assets(asset_tag,asset_name,category,acquisition_date,depreciation_start_date,acquisition_cost,residual_value,useful_life_months,currency_code,supporting_document_reference)
-  VALUES('LOCAL-ASSET-BAD-CAT','Synthetic bad category','Unapproved category','2026-01-01','2026-02-01',1000,100,60,'IQD','DOC');
+  VALUES('LOCAL-ASSET-BAD-CAT','Synthetic bad category','Unapproved category','2026-01-01','2026-02-01',1000,100,60,'EUR','DOC');
  EXCEPTION WHEN raise_exception THEN v_count:=1; END;
  IF v_count<>1 THEN RAISE EXCEPTION 'Unapproved asset category was accepted'; END IF;
  v_count:=0;
  BEGIN
   INSERT INTO public.fixed_assets(asset_tag,asset_name,category,acquisition_date,depreciation_start_date,acquisition_cost,residual_value,useful_life_months,currency_code,supporting_document_reference)
-  VALUES('LOCAL-ASSET-BAD-LIFE','Synthetic bad life','IT equipment','2026-01-01','2026-02-01',1000,100,36,'IQD','DOC');
+  VALUES('LOCAL-ASSET-BAD-LIFE','Synthetic bad life','IT equipment','2026-01-01','2026-02-01',1000,100,36,'EUR','DOC');
  EXCEPTION WHEN raise_exception THEN v_count:=1; END;
  IF v_count<>1 THEN RAISE EXCEPTION 'Unapproved useful life was accepted'; END IF;
  v_count:=0;
  BEGIN
   INSERT INTO public.fixed_assets(asset_tag,asset_name,category,acquisition_date,depreciation_start_date,acquisition_cost,residual_value,useful_life_months,currency_code,supporting_document_reference)
-  VALUES('LOCAL-ASSET-BAD-CURRENCY','Synthetic bad currency','IT equipment','2026-01-01','2026-02-01',1000,100,60,'USD','DOC');
+  VALUES('LOCAL-ASSET-BAD-CURRENCY','Synthetic bad currency','IT equipment','2026-01-01','2026-02-01',1000,100,60,'IQD','DOC');
  EXCEPTION WHEN raise_exception THEN v_count:=1; END;
  IF v_count<>1 THEN RAISE EXCEPTION 'Unapproved asset currency was accepted'; END IF;
  v_count:=0;
  BEGIN
   INSERT INTO public.fixed_assets(asset_tag,asset_name,category,acquisition_date,depreciation_start_date,acquisition_cost,residual_value,useful_life_months,currency_code,supporting_document_reference)
-  VALUES('LOCAL-ASSET-BAD-RESIDUAL','Synthetic bad residual','IT equipment','2026-01-01','2026-02-01',1000,150,60,'IQD','DOC');
+  VALUES('LOCAL-ASSET-BAD-RESIDUAL','Synthetic bad residual','IT equipment','2026-01-01','2026-02-01',1000,150,60,'EUR','DOC');
  EXCEPTION WHEN raise_exception THEN v_count:=1; END;
  IF v_count<>1 THEN RAISE EXCEPTION 'Residual value above approved percentage was accepted'; END IF;
  INSERT INTO public.fixed_assets(asset_tag,asset_name,category,acquisition_date,depreciation_start_date,
-  acquisition_cost,residual_value,useful_life_months,currency_code,location,custodian_name)
+  acquisition_cost,residual_value,useful_life_months,currency_code,location,custodian_name,supporting_document_reference)
  VALUES('LOCAL-ASSET-001','Synthetic computer','IT equipment','2026-01-01','2026-02-01',
-  1000.00,100.00,60,'IQD','Test location','Test custodian','ASSET-DOC-001')
+  1000.00,100.00,60,'EUR','Test location','Test custodian','ASSET-DOC-001')
  RETURNING id INTO v_id;
 
  SELECT monthly_depreciation,accumulated_depreciation,net_book_value,status
