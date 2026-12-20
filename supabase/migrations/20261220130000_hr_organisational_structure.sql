@@ -115,7 +115,7 @@ CREATE TRIGGER hr_org_units_audit AFTER INSERT OR UPDATE ON public.hr_organisati
 CREATE TRIGGER hr_assignments_audit AFTER INSERT ON public.hr_employee_assignments FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
 
 
--- Validate the newly introduced optional HR option groups when present.
+-- Validate required and optional HR option groups without weakening existing checks.
 CREATE OR REPLACE FUNCTION private.validate_hr_policy_setting()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
@@ -125,18 +125,14 @@ BEGIN
  IF NEW.value_type<>'json' OR NEW.value_text IS NULL THEN RAISE EXCEPTION 'Active HR policy must be a JSON object.'; END IF;
  v:=NEW.value_text::jsonb;
  IF jsonb_typeof(v)<>'object' THEN RAISE EXCEPTION 'Active HR policy must be a JSON object.'; END IF;
- FOREACH k IN ARRAY ARRAY['employment_types','employment_statuses','job_titles','contract_types','contract_statuses'] LOOP
+ FOREACH k IN ARRAY ARRAY['employment_types','employment_statuses','job_titles','contract_types','contract_statuses','organisational_unit_types','assignment_types','assignment_reasons'] LOOP
+  IF k IN ('organisational_unit_types','assignment_types','assignment_reasons') AND NOT (v ? k) THEN CONTINUE; END IF;
   IF jsonb_typeof(v->k) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'HR policy requires an array for %.',k; END IF;
- END LOOP;
- FOREACH k IN ARRAY ARRAY['organisational_unit_types','assignment_types','assignment_reasons'] LOOP
-  IF v ? k THEN
-   IF jsonb_typeof(v->k) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'HR policy requires an array for %.',k; END IF;
-   FOR item IN SELECT value FROM jsonb_array_elements(v->k) LOOP
-    IF jsonb_typeof(item)<>'object' OR NULLIF(btrim(item->>'value'),'') IS NULL OR length(item->>'value')>100 THEN
-     RAISE EXCEPTION 'Each option in % requires a nonblank value of at most 100 characters.',k;
-    END IF;
-   END LOOP;
-  END IF;
+  FOR item IN SELECT value FROM jsonb_array_elements(v->k) LOOP
+   IF jsonb_typeof(item)<>'object' OR NULLIF(btrim(item->>'value'),'') IS NULL OR length(item->>'value')>100 THEN
+    RAISE EXCEPTION 'Each option in % requires a nonblank value of at most 100 characters.',k;
+   END IF;
+  END LOOP;
  END LOOP;
  RETURN NEW;
 END $$;
