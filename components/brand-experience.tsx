@@ -14,7 +14,7 @@ export function BrandMarks({ light = false, compact = false }: { light?: boolean
   const surface=light?"border-white/20 bg-white/[0.06]":"border-[#d6b45a]/50 bg-[#10294b]/[0.04]";
   const foreground=light?"text-[#e7cb7d]":"text-[#10294b]";
   const size=compact?"h-10 w-10":"h-[4.25rem] w-[4.25rem]";
-  return <div className="flex shrink-0 items-center gap-2" aria-label="Soran University and Saen identity marks">
+  return <div className="flex shrink-0 items-center gap-2" aria-label="Soran University and Saen logo placeholders awaiting approved official artwork">
     <div className={`flex ${size} items-center justify-center rounded-2xl border ${surface} shadow-inner`}><span className={`font-serif text-xl font-bold ${foreground}`}>SU</span></div>
     <div className={`flex ${size} items-center justify-center rounded-full border ${surface} shadow-inner`}><span className={`text-[9px] font-bold tracking-[0.12em] ${foreground}`}>SAEN</span></div>
   </div>;
