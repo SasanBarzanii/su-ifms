@@ -13,7 +13,7 @@ export type PurchaseOrderInsert = {
   supplier_id: string;
   order_date: string;
   description: string | null;
-  currency_code: "IQD" | "USD";
+  currency_code: string;\n  procurement_method: string;\n  purchasing_category: string;
 };
 
 type Validation<T> = { data?: T; error?: string };
@@ -81,7 +81,7 @@ export function validateSupplierInsert(body: unknown): Validation<SupplierInsert
 export function validatePurchaseOrderInsert(body: unknown): Validation<PurchaseOrderInsert> {
   if (!isRecord(body)) return { error: "Invalid request body." };
   const allowed = new Set([
-    "po_number", "supplier_id", "order_date", "description", "currency_code",
+    "po_number", "supplier_id", "order_date", "description", "currency_code", "procurement_method", "purchasing_category",
   ]);
   if (Object.keys(body).some((field) => !allowed.has(field))) {
     return { error: "Unsupported purchase order field." };
@@ -111,7 +111,7 @@ export function validatePurchaseOrderInsert(body: unknown): Validation<PurchaseO
       supplier_id: body.supplier_id.toLowerCase(),
       order_date: body.order_date,
       description: description.data ?? null,
-      currency_code: currencyCode,
+      currency_code: currencyCode,\n      procurement_method: (body.procurement_method as string).trim(),\n      purchasing_category: (body.purchasing_category as string).trim(),
     },
   };
 }

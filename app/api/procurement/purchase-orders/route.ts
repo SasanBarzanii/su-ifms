@@ -11,7 +11,7 @@ export async function GET() {
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("purchase_orders")
-      .select("id, po_number, supplier_id, order_date, currency_code, status, description, created_at, updated_at")
+      .select("id, po_number, supplier_id, order_date, currency_code, procurement_method, purchasing_category, status, description, created_at, updated_at")
       .order("order_date", { ascending: false })
       .order("po_number", { ascending: true })
       .limit(500);
