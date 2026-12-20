@@ -119,7 +119,7 @@ BEGIN
   OR CASE WHEN jsonb_typeof(v_rule->'eligible_employment_types')='array' THEN jsonb_array_length(v_rule->'eligible_employment_types')=0 ELSE true END
   OR jsonb_typeof(v_rule->'eligible_employment_statuses') IS DISTINCT FROM 'array'
   OR CASE WHEN jsonb_typeof(v_rule->'eligible_employment_statuses')='array' THEN jsonb_array_length(v_rule->'eligible_employment_statuses')=0 ELSE true END
-  OR jsonb_typeof(v_rule->'prorate_partial_periods') IS DISTINCT FROM 'boolean' THEN
+  OR jsonb_typeof(v_rule->'prorate_partial_periods') IS DISTINCT FROM 'boolean'\n  OR v_rule->>'eligibility_basis' IS DISTINCT FROM 'batch_date' THEN
   RAISE EXCEPTION 'The approved rule must define fixed_per_period accrual, frequency, positive amount, eligible employment types/statuses and partial-period treatment.';
  END IF;
  IF EXISTS(SELECT 1 FROM jsonb_array_elements(v_rule->'eligible_employment_types') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0)
@@ -280,8 +280,8 @@ BEGIN
      OR (item->>'accrual_amount_per_period')::numeric<=0
      OR jsonb_typeof(item->'eligible_employment_types') IS DISTINCT FROM 'array'
      OR jsonb_typeof(item->'eligible_employment_statuses') IS DISTINCT FROM 'array'
-     OR jsonb_typeof(item->'prorate_partial_periods') IS DISTINCT FROM 'boolean' THEN
-      RAISE EXCEPTION 'Accrual rules require fixed_per_period, a supported frequency, a positive amount, eligibility arrays and explicit partial-period treatment.';
+     OR jsonb_typeof(item->'prorate_partial_periods') IS DISTINCT FROM 'boolean'\n     OR item->>'eligibility_basis' IS DISTINCT FROM 'batch_date' THEN
+      RAISE EXCEPTION 'Accrual rules require fixed_per_period, a supported frequency, a positive amount, eligibility arrays, explicit partial-period treatment and eligibility_basis=batch_date.';
     END IF;
     IF jsonb_array_length(item->'eligible_employment_types')=0 OR jsonb_array_length(item->'eligible_employment_statuses')=0 THEN
       RAISE EXCEPTION 'Accrual eligibility arrays cannot be empty.';
