@@ -219,7 +219,7 @@ CREATE TRIGGER hr_leave_balance_lot_track AFTER INSERT ON public.hr_leave_balanc
 CREATE OR REPLACE FUNCTION private.create_hr_leave_expiry_batch(p_leave_type text,p_measurement_unit text,p_as_of_date date,p_notes text DEFAULT NULL)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
-DECLARE v_rule jsonb; v_policy uuid; v_batch uuid; v_count integer;
+DECLARE v_policy uuid; v_batch uuid; v_count integer;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('hr','manage_leave_expiry') THEN
   RAISE EXCEPTION 'You do not have permission to create leave expiry batches.' USING ERRCODE='42501';
