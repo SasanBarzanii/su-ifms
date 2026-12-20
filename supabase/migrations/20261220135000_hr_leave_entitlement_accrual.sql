@@ -305,6 +305,12 @@ BEGIN
      OR EXISTS(SELECT 1 FROM jsonb_array_elements(item->'eligible_employment_statuses') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0) THEN
       RAISE EXCEPTION 'Accrual eligibility arrays must contain nonblank employment type and status values.';
     END IF;
+    IF EXISTS(SELECT 1 FROM jsonb_array_elements_text(item->'eligible_employment_types') x
+              WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_types') e WHERE e->>'value'=x))
+     OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(item->'eligible_employment_statuses') x
+              WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_statuses') e WHERE e->>'value'=x)) THEN
+      RAISE EXCEPTION 'Accrual eligibility values must match configured employment types and statuses.';
+    END IF;
     IF item ? 'minimum_service_days' AND item->'minimum_service_days'<>'null'::jsonb
      AND COALESCE(item->>'minimum_service_days','') !~ '^[0-9]+$' THEN
       RAISE EXCEPTION 'minimum_service_days must be a nonnegative whole number or null.';
