@@ -22,6 +22,11 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.hr_leave_expiry_decisions'::regclass AND tgname='hr_leave_expiry_post' AND tgenabled='O') THEN
   RAISE EXCEPTION 'Approved expiry batches must post through the decision trigger';
  END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.hr_leave_expiry_batches'::regclass AND tgname='hr_leave_expiry_batches_append_only' AND tgenabled='O')
+  OR NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.hr_leave_expiry_batch_items'::regclass AND tgname='hr_leave_expiry_items_append_only' AND tgenabled='O')
+  OR NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.hr_leave_expiry_decisions'::regclass AND tgname='hr_leave_expiry_decisions_append_only' AND tgenabled='O') THEN
+  RAISE EXCEPTION 'Leave expiry history must be append-only';
+ END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.institutional_policy_settings'::regclass AND tgname='institutional_policy_validate_hr_leave_expiry' AND tgenabled='O') THEN
   RAISE EXCEPTION 'Leave expiry policy validation trigger is missing';
  END IF;
