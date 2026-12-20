@@ -7,10 +7,10 @@ Implementation is in PR #34 on `dev/hr-leave-expiry-allocation-v2`. It has not b
 - Added grant lots linked to positive leave-balance ledger entries.
 - Added append-only lot movement records for debit and expiry allocation.
 - Existing net positive balances are represented as non-expiring legacy opening lots; no original grant dates are invented.
-- Future positive credits create expiry lots only when the approved effective-dated HR entitlement rule explicitly sets `expiry_method: "days_after_credit"` and a whole-number `expiry_days`.
+- Future positive credits create expiry lots only when the approved effective-dated HR entitlement rule explicitly sets `expiry_method: "days_after_credit"`, a whole-number `expiry_days`, and an explicit `allocation_method`.
 - Expiry method may be `never`, or remain blank/unset. Expiry days without an explicit method are rejected.
 - A grant's expiry date is calculated from its effective credit date and the approved rule version applicable to that credit.
-- Debits allocate against available grant lots in earliest-expiry-first order, with non-expiring legacy lots last.
+- Debit allocation is explicitly configurable as `earliest_expiry`, `oldest_credit` or `newest_credit`; the policy has no default. Legacy opening lots remain non-expiring and are considered after dated grant lots. If expiring lots exist but the effective policy has no allocation method, debit posting is blocked until the method is configured.
 - When a policy permits negative balances, excess debits remain reflected in the authoritative balance ledger; subsequent credits first offset the negative amount before creating an expirable lot.
 - Manual expiry batches are created for a date no later than today. They snapshot eligible grant lots and available units.
 - Approval requires a different user from the batch creator, checks for changed or newly eligible lots, locks grant lots during posting, and creates negative ledger entries tied to the exact expiry item.
@@ -29,5 +29,5 @@ Implementation is in PR #34 on `dev/hr-leave-expiry-allocation-v2`. It has not b
 
 ## Verification
 - Application CI: secret scan, npm audit, lint, typecheck, tests and production build.
-- Database CI: isolated Supabase migration validation and SQL regression assertions for RLS, permissions, immutable records, guarded RPCs, idempotency, allocation order, legacy-balance exclusion and stale-batch checks.
+- Database CI: isolated Supabase migration validation and SQL regression assertions for RLS, permissions, immutable records, guarded RPCs, idempotency, configurable allocation method, legacy-balance exclusion and stale-batch checks.
 - Merge only after both jobs pass on the latest PR head.
