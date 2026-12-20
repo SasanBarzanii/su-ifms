@@ -124,16 +124,16 @@ BEGIN
   OR jsonb_typeof(v_rule->'eligible_employment_statuses') IS DISTINCT FROM 'array'
   OR CASE WHEN jsonb_typeof(v_rule->'eligible_employment_statuses')='array' THEN jsonb_array_length(v_rule->'eligible_employment_statuses')=0 ELSE true END
   OR jsonb_typeof(v_rule->'prorate_partial_periods') IS DISTINCT FROM 'boolean'
-  OR v_rule->>'eligibility_basis' IS DISTINCT FROM 'batch_date' THEN
+  OR v_rule->>'eligibility_basis' IS DISTINCT FROM 'batch_date'\n  OR ((v_rule->>'prorate_partial_periods')::boolean AND v_rule->>'proration_basis' IS DISTINCT FROM 'calendar_days')\n  OR (NOT (v_rule->>'prorate_partial_periods')::boolean AND v_rule->>'proration_basis' IS DISTINCT FROM 'not_applicable') THEN
   RAISE EXCEPTION 'The approved rule must define fixed_per_period accrual, frequency, positive amount, eligible employment types/statuses and partial-period treatment.';
  END IF;
  IF EXISTS(SELECT 1 FROM jsonb_array_elements(v_rule->'eligible_employment_types') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0)
  OR EXISTS(SELECT 1 FROM jsonb_array_elements(v_rule->'eligible_employment_statuses') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0) THEN
   RAISE EXCEPTION 'Eligibility lists must contain nonblank employment type and status values.';
  END IF;
- IF v_rule ? 'minimum_service_days' AND v_rule->'minimum_service_days'<>'null'::jsonb THEN
-  IF COALESCE(v_rule->>'minimum_service_days','') !~ '^[0-9]+$' THEN RAISE EXCEPTION 'Minimum service days must be a nonnegative whole number.'; END IF;
-  v_min_service:=(v_rule->>'minimum_service_days')::integer;
+ IF v_rule ? 'minimum_service_calendar_days' AND v_rule->'minimum_service_calendar_days'<>'null'::jsonb THEN
+  IF COALESCE(v_rule->>'minimum_service_calendar_days','') !~ '^[0-9]+$' THEN RAISE EXCEPTION 'Minimum service days must be a nonnegative whole number.'; END IF;
+  v_min_service:=(v_rule->>'minimum_service_calendar_days')::integer;
  ELSE v_min_service:=0; END IF;
  IF v_rule ? 'maximum_balance' AND v_rule->'maximum_balance'<>'null'::jsonb THEN
   IF COALESCE(v_rule->>'maximum_balance','') !~ '^[0-9]+([.][0-9]{1,2})?$' THEN RAISE EXCEPTION 'Maximum balance must be a nonnegative amount.'; END IF;
@@ -295,8 +295,8 @@ BEGIN
      OR jsonb_typeof(item->'eligible_employment_types') IS DISTINCT FROM 'array'
      OR jsonb_typeof(item->'eligible_employment_statuses') IS DISTINCT FROM 'array'
      OR jsonb_typeof(item->'prorate_partial_periods') IS DISTINCT FROM 'boolean'
-     OR item->>'eligibility_basis' IS DISTINCT FROM 'batch_date' THEN
-      RAISE EXCEPTION 'Accrual rules require fixed_per_period, a supported frequency, a positive amount, eligibility arrays, explicit partial-period treatment and eligibility_basis=batch_date.';
+     OR item->>'eligibility_basis' IS DISTINCT FROM 'batch_date'\n     OR (COALESCE((item->>'prorate_partial_periods')::boolean,false) AND item->>'proration_basis' IS DISTINCT FROM 'calendar_days')\n     OR (NOT COALESCE((item->>'prorate_partial_periods')::boolean,false) AND item->>'proration_basis' IS DISTINCT FROM 'not_applicable') THEN
+      RAISE EXCEPTION 'Accrual rules require fixed_per_period, a supported frequency, a positive amount, eligibility arrays, explicit explicit calendar-day/not-applicable proration basis and eligibility_basis=batch_date.';
     END IF;
     IF jsonb_array_length(item->'eligible_employment_types')=0 OR jsonb_array_length(item->'eligible_employment_statuses')=0 THEN
       RAISE EXCEPTION 'Accrual eligibility arrays cannot be empty.';
@@ -311,9 +311,9 @@ BEGIN
               WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_statuses') e WHERE e->>'value'=x)) THEN
       RAISE EXCEPTION 'Accrual eligibility values must match configured employment types and statuses.';
     END IF;
-    IF item ? 'minimum_service_days' AND item->'minimum_service_days'<>'null'::jsonb
-     AND COALESCE(item->>'minimum_service_days','') !~ '^[0-9]+$' THEN
-      RAISE EXCEPTION 'minimum_service_days must be a nonnegative whole number or null.';
+    IF item ? 'minimum_service_calendar_days' AND item->'minimum_service_calendar_days'<>'null'::jsonb
+     AND COALESCE(item->>'minimum_service_calendar_days','') !~ '^[0-9]+$' THEN
+      RAISE EXCEPTION 'minimum_service_calendar_days must be a nonnegative whole number or null.';
     END IF;
     IF item ? 'maximum_balance' AND item->'maximum_balance'<>'null'::jsonb THEN
      IF COALESCE(item->>'maximum_balance','') !~ '^[0-9]+([.][0-9]{1,2})?
