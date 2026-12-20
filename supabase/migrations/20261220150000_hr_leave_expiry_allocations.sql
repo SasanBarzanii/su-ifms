@@ -171,6 +171,7 @@ BEGIN
  IF NEW.entry_type='leave_expiry' THEN
   SELECT lot_id INTO v_target FROM public.hr_leave_expiry_batch_items WHERE id=NEW.expiry_item_id;
   IF v_target IS NULL THEN RAISE EXCEPTION 'Expiry posting must reference its approved allocation lot.'; END IF;
+  PERFORM 1 FROM public.hr_leave_balance_lots WHERE id=v_target FOR UPDATE;
   SELECT l.granted_units-COALESCE(sum(m.units),0) INTO v_available
   FROM public.hr_leave_balance_lots l LEFT JOIN public.hr_leave_lot_movements m ON m.lot_id=l.id
   WHERE l.id=v_target GROUP BY l.id,l.granted_units;
@@ -224,8 +225,8 @@ BEGIN
   OR (p_notes IS NOT NULL AND length(p_notes)>2000) THEN RAISE EXCEPTION 'Enter a valid leave type, unit and expiry date.'; END IF;
  SELECT x.policy_id,x.rule INTO v_policy,v_rule
  FROM private.hr_leave_accrual_rule(p_as_of_date,btrim(p_leave_type),btrim(p_measurement_unit)) x;
- IF v_policy IS NULL OR v_rule->>'expiry_method' IS DISTINCT FROM 'days_after_credit' THEN
-  RAISE EXCEPTION 'An approved policy must explicitly enable days_after_credit expiry for this leave type and unit.';
+ IF v_policy IS NULL THEN
+  RAISE EXCEPTION 'An approved HR policy must cover this expiry review date.';
  END IF;
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_leave_type||':'||p_measurement_unit||':expiry:'||p_as_of_date::text,0));
  IF EXISTS(SELECT 1 FROM public.hr_leave_expiry_batches b LEFT JOIN public.hr_leave_expiry_decisions d ON d.batch_id=b.id
@@ -267,6 +268,13 @@ BEGIN
  SELECT created_by INTO v_creator FROM public.hr_leave_expiry_batches WHERE id=NEW.batch_id;
  IF v_creator=NEW.decided_by THEN RAISE EXCEPTION 'The batch creator cannot approve their own expiry batch.' USING ERRCODE='42501'; END IF;
  IF NEW.decision<>'approved' THEN RETURN NEW; END IF;
+ IF EXISTS(
+  SELECT 1 FROM public.hr_leave_expiry_batches b
+  JOIN public.hr_leave_balance_lots l ON l.leave_type=b.leave_type AND l.measurement_unit=b.measurement_unit
+  WHERE b.id=NEW.batch_id AND NOT l.legacy_opening AND l.expires_on<=b.as_of_date
+   AND l.granted_units>COALESCE((SELECT sum(m.units) FROM public.hr_leave_lot_movements m WHERE m.lot_id=l.id),0)
+   AND NOT EXISTS(SELECT 1 FROM public.hr_leave_expiry_batch_items i WHERE i.batch_id=b.id AND i.lot_id=l.id)
+ ) THEN RAISE EXCEPTION 'Eligible grant lots changed after batch creation. Reject and recreate the expiry batch.'; END IF;
  FOR item IN SELECT i.* FROM public.hr_leave_expiry_batch_items i WHERE i.batch_id=NEW.batch_id ORDER BY i.lot_id FOR UPDATE LOOP
   SELECT l.granted_units-COALESCE(sum(m.units),0) INTO v_available
   FROM public.hr_leave_balance_lots l LEFT JOIN public.hr_leave_lot_movements m ON m.lot_id=l.id
