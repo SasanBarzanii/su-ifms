@@ -46,7 +46,7 @@ export default function FixedAssetsPanel({
   const [editing, setEditing] = useState<Asset | null>(null);
   const [editForm, setEditForm] = useState({ asset_name: "", category: "", description: "", serial_number: "", location: "", custodian_name: "" });
   const [disposing, setDisposing] = useState<Asset | null>(null);
-  const [disposal, setDisposal] = useState({ disposal_date: today(), proceeds: "0.00", reason: "" });
+  const [disposal, setDisposal] = useState({ disposal_date: today(), proceeds: "", reason: "" });
 
   const load = useCallback(async (date = asOfDate) => {
     if (!canView) return;
@@ -255,7 +255,7 @@ export default function FixedAssetsPanel({
           <td className="p-3"><span className="rounded-full bg-slate-100 px-2 py-1 text-xs">{asset.status}</span></td>
           <td className="p-3"><div className="flex flex-col items-start gap-2">
             {canEdit&&asset.status==="active"&&<button type="button" onClick={()=>void beginEdit(asset)} className="text-xs font-semibold text-[#10294b] underline">Edit details</button>}
-            {canDispose&&asset.status==="active"&&<button type="button" onClick={()=>{setDisposing(asset);setDisposal({disposal_date:today(),proceeds:"0.00",reason:""});}} className="text-xs font-semibold text-amber-800 underline">Dispose</button>}
+            {canDispose&&asset.status==="active"&&<button type="button" onClick={()=>{setDisposing(asset);setDisposal({disposal_date:today(),proceeds:"",reason:""});}} className="text-xs font-semibold text-amber-800 underline">Dispose</button>}
             {canViewAudit&&<button type="button" onClick={()=>void toggleAudit(asset.id)} className="text-xs font-semibold text-[#10294b] underline">{auditOpen===asset.id?"Hide":"View"} audit</button>}
           </div>{canViewAudit&&auditOpen===asset.id&&<ul className="mt-2 max-w-64 space-y-1 text-xs text-slate-500">{(audit[asset.id]??[]).map((item,index)=><li key={index}>{new Date(item.created_at).toLocaleString()} · {item.action} · {item.description}</li>)}</ul>}</td>
         </tr>)}</tbody>
