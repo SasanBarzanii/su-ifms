@@ -35,7 +35,7 @@ BEGIN
   RAISE EXCEPTION 'Performance review policy, period and employee validation are required';
  END IF;
  SELECT pg_get_functiondef('private.validate_hr_performance_review_decision()'::regprocedure) INTO def;
- IF position('created_by=NEW.decided_by' in def)=0 OR position('approve_performance_reviews' in def)=0 THEN
+ IF position('v_review.created_by=NEW.decided_by' in def)=0 OR position('approve_performance_reviews' in def)=0 THEN
   RAISE EXCEPTION 'Performance review maker-checker approval is required';
  END IF;
 END;
