@@ -36,6 +36,13 @@ describe("proxy authentication behavior", () => {
     expect(response.headers.get("location")).toContain("/login");
   });
 
+
+  it("allows the public About page without an authenticated session", async () => {
+    getClaims.mockResolvedValue({ data: { claims: null }, error: null });
+    const response = await proxy(new NextRequest("http://localhost:3000/about"));
+    expect(response.status).toBe(200);
+  });
+
   it("denies API requests when session claims are expired or invalid", async () => {
     getClaims.mockResolvedValue({ data: { claims: null }, error: { name: "AuthApiError", message: "Invalid JWT" } });
     const response = await proxy(new NextRequest("http://localhost:3000/api/accounting/journal-entries"));
