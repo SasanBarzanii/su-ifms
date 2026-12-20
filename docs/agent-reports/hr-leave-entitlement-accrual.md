@@ -6,7 +6,7 @@ This change adds a controlled, manually initiated accrual-batch workflow to Huma
 ## Configuration
 Each applicable entry in `hr.options.leave_entitlement_rules` must retain its leave type, measurement unit and explicit balance capability flags. To enable fixed accrual, the approved rule must additionally define:
 - `accrual_method: "fixed_per_period"`
-- `accrual_frequency: "monthly" | "quarterly" | "annually" | "custom"`
+- `accrual_frequency: "monthly" | "quarterly" | "custom"`
 - `accrual_amount_per_period` as a positive amount
 - nonempty `eligible_employment_types` and `eligible_employment_statuses` arrays
 - `prorate_partial_periods` as an explicit boolean and `proration_basis` as `calendar_days` when true or `not_applicable` when false
