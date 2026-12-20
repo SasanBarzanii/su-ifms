@@ -85,13 +85,28 @@ BEGIN
    OR r->>'expiry_scope' IS DISTINCT FROM 'total_balance' THEN
    RAISE EXCEPTION 'Expiry requires a supported expiry_mode and explicit total_balance scope.';
   END IF;
+  IF jsonb_typeof(r->'eligible_employment_types') IS DISTINCT FROM 'array'
+   OR jsonb_typeof(r->'eligible_employment_statuses') IS DISTINCT FROM 'array'
+   OR jsonb_array_length(r->'eligible_employment_types')=0
+   OR jsonb_array_length(r->'eligible_employment_statuses')=0 THEN
+   RAISE EXCEPTION 'Expiry rules require nonempty employment eligibility arrays.';
+  END IF;
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(r->'eligible_employment_types') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0)
+   OR EXISTS(SELECT 1 FROM jsonb_array_elements(r->'eligible_employment_statuses') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0) THEN
+   RAISE EXCEPTION 'Expiry eligibility values must be nonblank strings.';
+  END IF;
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements_text(r->'eligible_employment_types') x WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_types') e WHERE e->>'value'=x))
+   OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(r->'eligible_employment_statuses') x WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'employment_statuses') e WHERE e->>'value'=x)) THEN
+   RAISE EXCEPTION 'Expiry eligibility values must match configured employment types and statuses.';
+  END IF;
   IF v_mode='calendar_days_after_period_end' THEN
    IF COALESCE(r->>'expiry_after_calendar_days','') !~ '^[1-9][0-9]*$' THEN
     RAISE EXCEPTION 'calendar_days_after_period_end requires positive expiry_after_calendar_days.';
    END IF;
    IF r ? 'expiry_date' AND r->'expiry_date'<>'null'::jsonb THEN RAISE EXCEPTION 'Fixed-day expiry must not also define expiry_date.'; END IF;
   ELSIF v_mode='manual_date' THEN
-   IF r ? 'expiry_after_calendar_days' AND r->'expiry_after_calendar_days'<>'null'::jsonb THEN RAISE EXCEPTION 'manual_date expiry must not define expiry_after_calendar_days.'; END IF;
+   IF (r ? 'expiry_after_calendar_days' AND r->'expiry_after_calendar_days'<>'null'::jsonb)
+    OR (r ? 'expiry_date' AND r->'expiry_date'<>'null'::jsonb) THEN RAISE EXCEPTION 'manual_date expiry must receive its date in the authorized batch, not in the policy rule.'; END IF;
   ELSE
    IF (r ? 'expiry_after_calendar_days' AND r->'expiry_after_calendar_days'<>'null'::jsonb)
     OR (r ? 'expiry_date' AND r->'expiry_date'<>'null'::jsonb) THEN
