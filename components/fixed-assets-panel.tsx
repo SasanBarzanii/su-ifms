@@ -74,7 +74,7 @@ export default function FixedAssetsPanel({
     try {
       const response = await fetch("/api/assets", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...form, useful_life_months: Number(form.useful_life_months) }),
+        body: JSON.stringify({ ...form, useful_life_months: Number(form.useful_life_months), supporting_document_reference:form.supporting_document_reference.trim()||null }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to create asset.");
