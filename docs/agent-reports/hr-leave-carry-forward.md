@@ -12,7 +12,7 @@ Each entitlement rule may explicitly configure:
 - `eligibility_basis: "batch_date"` plus configured employment type/status eligibility arrays
 - optional `maximum_balance` and `minimum_service_calendar_days`
 
-No carry-forward behavior is enabled when the mode is blank. For a configured `none` mode, positive balance is reset to zero at the approved period close. `all` retains the positive balance, `capped` retains up to the configured unit limit, and `percentage` retains the configured percentage. Negative balances are preserved as negative balances. The optional maximum balance is applied after the carry-forward mode.
+No carry-forward behavior is enabled when the mode is blank. For a configured `none` mode, positive balance is reset to zero at the approved period close. `all` retains the positive balance, `capped` retains up to the configured unit limit, and `percentage` retains the configured percentage. Negative balances are preserved only when the approved entitlement rule explicitly allows negative balances. If the rule disallows negative balances, batch creation is blocked until the negative balance is resolved; the workflow does not silently forgive or transfer it. The optional maximum balance is applied after the carry-forward mode.
 
 The period start and end are entered explicitly. The policy version must cover the entire period. Scope is explicitly limited to the employee's total balance because the current ledger does not maintain separate leave-year balance buckets. Expiry is not implemented by this change.
 
