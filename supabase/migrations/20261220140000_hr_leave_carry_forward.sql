@@ -225,6 +225,9 @@ BEGIN
   ORDER BY e.id
  LOOP
   v_balance:=private.hr_leave_balance_total(v_employee.id,btrim(p_leave_type),btrim(p_measurement_unit),p_period_end);
+  IF v_balance<0 AND NOT COALESCE((v_rule->>'allow_negative_balance')::boolean,false) THEN
+   RAISE EXCEPTION 'A negative opening balance cannot be carried forward when the approved rule disallows negative balances; resolve the balance before creating this batch.';
+  END IF;
   IF v_balance<=0 THEN v_carry:=v_balance;
   ELSIF v_mode='none' THEN v_carry:=0;
   ELSIF v_mode='all' THEN v_carry:=v_balance;
