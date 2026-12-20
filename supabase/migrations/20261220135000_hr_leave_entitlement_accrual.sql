@@ -116,7 +116,7 @@ BEGIN
  v_method:=v_rule->>'accrual_method';
  v_frequency:=v_rule->>'accrual_frequency';
  IF v_method IS DISTINCT FROM 'fixed_per_period'
-  OR v_frequency IS NULL OR v_frequency NOT IN('monthly','quarterly','annually','custom')
+  OR v_frequency IS NULL OR v_frequency NOT IN('monthly','quarterly','custom')
   OR COALESCE(v_rule->>'accrual_amount_per_period','') !~ '^[0-9]+([.][0-9]{1,2})?$'
   OR (v_rule->>'accrual_amount_per_period')::numeric<=0
   OR jsonb_typeof(v_rule->'eligible_employment_types') IS DISTINCT FROM 'array'
@@ -143,7 +143,7 @@ BEGIN
  ELSE v_max_balance:=NULL; END IF;
  IF v_frequency='monthly' AND (p_period_start<>date_trunc('month',p_period_start)::date OR p_period_end<>(date_trunc('month',p_period_start)+interval '1 month - 1 day')::date)
  OR v_frequency='quarterly' AND (p_period_start<>date_trunc('quarter',p_period_start)::date OR p_period_end<>(date_trunc('quarter',p_period_start)+interval '3 months - 1 day')::date)
- OR v_frequency='annually' AND (p_period_start<>make_date(extract(year from p_period_start)::integer,1,1) OR p_period_end<>make_date(extract(year from p_period_start)::integer,12,31)) THEN
+) THEN
   RAISE EXCEPTION 'The supplied dates do not match the frequency configured in the approved rule.';
  END IF;
  v_period_days:=p_period_end-p_period_start+1;
@@ -295,7 +295,7 @@ BEGIN
      OR CASE WHEN jsonb_typeof(item->'eligible_employment_statuses')='array' THEN jsonb_array_length(item->'eligible_employment_statuses')>0 ELSE false END
     ) THEN
     IF item->>'accrual_method' IS DISTINCT FROM 'fixed_per_period'
-     OR item->>'accrual_frequency' IS NULL OR item->>'accrual_frequency' NOT IN('monthly','quarterly','annually','custom')
+     OR item->>'accrual_frequency' IS NULL OR item->>'accrual_frequency' NOT IN('monthly','quarterly','custom')
      OR COALESCE(item->>'accrual_amount_per_period','') !~ '^[0-9]+([.][0-9]{1,2})?$'
      OR (item->>'accrual_amount_per_period')::numeric<=0
      OR jsonb_typeof(item->'eligible_employment_types') IS DISTINCT FROM 'array'
