@@ -124,7 +124,9 @@ BEGIN
   OR jsonb_typeof(v_rule->'eligible_employment_statuses') IS DISTINCT FROM 'array'
   OR CASE WHEN jsonb_typeof(v_rule->'eligible_employment_statuses')='array' THEN jsonb_array_length(v_rule->'eligible_employment_statuses')=0 ELSE true END
   OR jsonb_typeof(v_rule->'prorate_partial_periods') IS DISTINCT FROM 'boolean'
-  OR v_rule->>'eligibility_basis' IS DISTINCT FROM 'batch_date'\n  OR ((v_rule->>'prorate_partial_periods')::boolean AND v_rule->>'proration_basis' IS DISTINCT FROM 'calendar_days')\n  OR (NOT (v_rule->>'prorate_partial_periods')::boolean AND v_rule->>'proration_basis' IS DISTINCT FROM 'not_applicable') THEN
+  OR v_rule->>'eligibility_basis' IS DISTINCT FROM 'batch_date'
+  OR ((v_rule->>'prorate_partial_periods')::boolean AND v_rule->>'proration_basis' IS DISTINCT FROM 'calendar_days')
+  OR (NOT (v_rule->>'prorate_partial_periods')::boolean AND v_rule->>'proration_basis' IS DISTINCT FROM 'not_applicable') THEN
   RAISE EXCEPTION 'The approved rule must define fixed_per_period accrual, frequency, positive amount, eligible employment types/statuses and partial-period treatment.';
  END IF;
  IF EXISTS(SELECT 1 FROM jsonb_array_elements(v_rule->'eligible_employment_types') x WHERE jsonb_typeof(x)<>'string' OR length(btrim(x#>>'{}'))=0)
@@ -295,7 +297,9 @@ BEGIN
      OR jsonb_typeof(item->'eligible_employment_types') IS DISTINCT FROM 'array'
      OR jsonb_typeof(item->'eligible_employment_statuses') IS DISTINCT FROM 'array'
      OR jsonb_typeof(item->'prorate_partial_periods') IS DISTINCT FROM 'boolean'
-     OR item->>'eligibility_basis' IS DISTINCT FROM 'batch_date'\n     OR (COALESCE((item->>'prorate_partial_periods')::boolean,false) AND item->>'proration_basis' IS DISTINCT FROM 'calendar_days')\n     OR (NOT COALESCE((item->>'prorate_partial_periods')::boolean,false) AND item->>'proration_basis' IS DISTINCT FROM 'not_applicable') THEN
+     OR item->>'eligibility_basis' IS DISTINCT FROM 'batch_date'
+     OR (COALESCE((item->>'prorate_partial_periods')::boolean,false) AND item->>'proration_basis' IS DISTINCT FROM 'calendar_days')
+     OR (NOT COALESCE((item->>'prorate_partial_periods')::boolean,false) AND item->>'proration_basis' IS DISTINCT FROM 'not_applicable') THEN
       RAISE EXCEPTION 'Accrual rules require fixed_per_period, a supported frequency, a positive amount, eligibility arrays, explicit explicit calendar-day/not-applicable proration basis and eligibility_basis=batch_date.';
     END IF;
     IF jsonb_array_length(item->'eligible_employment_types')=0 OR jsonb_array_length(item->'eligible_employment_statuses')=0 THEN
