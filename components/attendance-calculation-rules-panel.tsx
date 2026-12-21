@@ -1,5 +1,5 @@
 "use client";
-import {useCallback,useEffect,useState} from "react";
+import {useCallback,useEffect,useState,type FormEvent} from "react";
 type Setting={id:string;setting_key:string;version:number;status:string;effective_from:string;effective_to:string|null;created_by:string;approval_reference:string|null;value_text:string|null};
 type Rules={lateness:Record<string,unknown>;early_departure:Record<string,unknown>;absence:Record<string,unknown>;leave:Record<string,unknown>;holiday:Record<string,unknown>};
 const blankRules=():Rules=>({lateness:{enabled:null,grace_period_minutes:null,rounding_method:null,rounding_interval_minutes:null},early_departure:{enabled:null,threshold_minutes:null,rounding_method:null,rounding_interval_minutes:null},absence:{full_day_condition:null,partial_session_condition:null,missing_punch_action:null},leave:{measurement_unit:null,units_per_day:null,full_day_match_method:null},holiday:{exempt_when_calendar_entry:null}});
@@ -9,7 +9,7 @@ export default function AttendanceCalculationRulesPanel({permissions,language}:{
  const canView=permissions.includes("attendance.view")&&permissions.includes("hr.view");
  const canManage=permissions.includes("policy_settings.manage"),canApprove=permissions.includes("policy_settings.approve");
  const [date,setDate]=useState(""),[effectiveFrom,setEffectiveFrom]=useState(""),[effectiveTo,setEffectiveTo]=useState("");
- const [current,setCurrent]=useState<{status:string;reason?:string;version?:number;rules?:Rules}|null>(null),[settings,setSettings]=useState<Setting[]>([]);
+ const [current,setCurrent]=useState<{status:string;reason?:string;version?:number;setting_id?:string;rules?:Rules}|null>(null),[settings,setSettings]=useState<Setting[]>([]);
  const [latenessEnabled,setLatenessEnabled]=useState(""),[grace,setGrace]=useState(""),[lateRound,setLateRound]=useState(""),[lateInterval,setLateInterval]=useState("");
  const [earlyEnabled,setEarlyEnabled]=useState(""),[earlyThreshold,setEarlyThreshold]=useState(""),[earlyRound,setEarlyRound]=useState(""),[earlyInterval,setEarlyInterval]=useState("");
  const [fullDay,setFullDay]=useState(""),[partial,setPartial]=useState(""),[missingPunch,setMissingPunch]=useState("");
@@ -29,7 +29,7 @@ export default function AttendanceCalculationRulesPanel({permissions,language}:{
   try{const r=await fetch("/api/attendance/calculation-rules",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}),j=await r.json();if(!r.ok)throw Error(j.error||"Unable to save.");setNotice(success);await load(date);}
   catch(e){setError(e instanceof Error?e.message:"Unable to save.");}finally{setBusy(false);}
  }
- function createDraft(e:React.FormEvent){
+ function createDraft(e:FormEvent){
   e.preventDefault();
   const rules:Rules={
    lateness:{enabled:b(latenessEnabled),grace_period_minutes:n(grace),rounding_method:lateRound||null,rounding_interval_minutes:n(lateInterval)},
@@ -43,7 +43,7 @@ export default function AttendanceCalculationRulesPanel({permissions,language}:{
  const select=(value:string,set:(v:string)=>void,items:{value:string;label:string}[])=> <select value={value} onChange={e=>set(e.target.value)} className="mt-1 w-full rounded border bg-white p-2 text-sm"><option value="">{w.none}</option>{items.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select>;
  const field=(label:string,value:string,set:(v:string)=>void,type="number")=><label className="text-xs font-medium text-slate-600">{label}<input type={type} min={type==="number"?"0":undefined} step={type==="number"?"1":undefined} value={value} onChange={e=>set(e.target.value)} className="mt-1 w-full rounded border bg-white p-2 text-sm"/></label>;
  if(!canView)return null;
- const drafts=settings.filter(x=>x.status==="draft"),currentSetting=settings.find(x=>x.status==="active"&&x.id===((current as any)?.setting_id));
+ const drafts=settings.filter(x=>x.status==="draft"),currentSetting=settings.find(x=>x.status==="active"&&x.id===current?.setting_id);
  return <section className="space-y-4 rounded-xl border bg-white p-4" dir={language==="EN"?"ltr":"rtl"}>
   <div><h4 className="font-semibold text-[#10294b]">{w.title}</h4><p className="mt-1 text-xs text-slate-600">{w.intro}</p></div>
   {error?<p role="alert" className="text-sm text-red-700">{error}</p>:null}{notice?<p role="status" className="text-sm text-emerald-700">{notice}</p>:null}
