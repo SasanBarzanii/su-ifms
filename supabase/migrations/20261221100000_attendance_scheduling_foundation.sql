@@ -204,13 +204,23 @@ BEGIN
    RAISE EXCEPTION 'Split shifts require an explicit approved Attendance policy setting.';
   END IF;
   FOR v_shift IN SELECT value FROM jsonb_array_elements(v_weekday->'shifts') LOOP
-   IF jsonb_typeof(v_shift)<>'object'
-    OR COALESCE(v_shift->>'start_time','') !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
-    OR COALESCE(v_shift->>'end_time','') !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
-    OR COALESCE(v_shift->>'end_day_offset','') !~ '^[01]$'
-    OR NULLIF(btrim(v_shift->>'shift_type'),'') IS NULL
-    OR NOT(v_shift ? 'break_minutes') THEN
-    RAISE EXCEPTION 'Each shift requires a configured shift_type, valid start/end times, end_day_offset and explicit break_minutes (number or null).';
+   IF jsonb_typeof(v_shift) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'Each shift must be a JSON object.';
+   END IF;
+   IF COALESCE(v_shift->>'start_time','') !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' THEN
+    RAISE EXCEPTION 'Each shift requires a valid start_time.';
+   END IF;
+   IF COALESCE(v_shift->>'end_time','') !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' THEN
+    RAISE EXCEPTION 'Each shift requires a valid end_time.';
+   END IF;
+   IF COALESCE(v_shift->>'end_day_offset','') NOT IN('0','1') THEN
+    RAISE EXCEPTION 'Each shift requires end_day_offset 0 or 1.';
+   END IF;
+   IF NULLIF(btrim(v_shift->>'shift_type'),'') IS NULL THEN
+    RAISE EXCEPTION 'Each shift requires a configured shift_type.';
+   END IF;
+   IF NOT(v_shift ? 'break_minutes') THEN
+    RAISE EXCEPTION 'Each shift requires an explicit break_minutes value or null.';
    END IF;
    IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_policy->'shift_types') x WHERE x->>'value'=v_shift->>'shift_type') THEN
     RAISE EXCEPTION 'Each shift type must match the approved Attendance policy.';
