@@ -62,6 +62,7 @@ CREATE TABLE public.attendance_financial_policy_versions(
  description text CHECK(description IS NULL OR length(description)<=2000),
  effective_from date NOT NULL,
  effective_to date CHECK(effective_to IS NULL OR effective_to>=effective_from),
+ policy_priority integer CHECK(policy_priority IS NULL OR policy_priority>=0),
  rules jsonb NOT NULL CHECK(jsonb_typeof(rules)='object'),
  created_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
  created_at timestamptz NOT NULL DEFAULT now(),
@@ -472,6 +473,7 @@ DECLARE
  v_rule jsonb; v_rules jsonb; v_method text; v_status text; v_reason text; v_amount numeric; v_currency varchar(3);
  v_vars jsonb; v_result jsonb:='[]'::jsonb; v_existing public.attendance_financial_impacts%ROWTYPE; v_impact_id uuid;
  v_policy_candidates uuid[]; v_event_index integer; v_expected integer; v_observed integer; v_scope text;
+ v_top_priority integer; v_null_priority_count integer; v_top_count integer;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('attendance','calculate_financial_impacts') OR NOT public.has_permission('attendance','view') OR NOT public.has_permission('hr','view') THEN
   RAISE EXCEPTION 'Attendance financial impact calculation and HR view permissions are required.' USING ERRCODE='42501';
@@ -498,14 +500,24 @@ BEGIN
   IF v_class_count=0 THEN
    v_status:='needs_configuration';
   ELSE
-   SELECT count(*),(array_agg(a.classification_value_id))[1] INTO v_policy_count,v_class_id
+   SELECT count(*),(array_agg(a.classification_value_id))[1],max(p.policy_priority),count(*) FILTER(WHERE p.policy_priority IS NULL)
+   INTO v_policy_count,v_class_id,v_top_priority,v_null_priority_count
    FROM public.attendance_employee_financial_classifications a
    JOIN public.attendance_employee_financial_classification_decisions d ON d.assignment_id=a.id AND d.decision='approved'
    JOIN public.attendance_financial_policy_versions p ON p.classification_value_id=a.classification_value_id
    JOIN public.attendance_financial_policy_decisions pd ON pd.policy_version_id=p.id AND pd.decision='approved'
    WHERE a.employee_id=v_run.employee_id AND a.effective_from<=v_run.attendance_date AND (a.effective_to IS NULL OR a.effective_to>=v_run.attendance_date)
     AND p.effective_from<=v_run.attendance_date AND (p.effective_to IS NULL OR p.effective_to>=v_run.attendance_date);
-   IF v_policy_count>1 THEN v_class_id:=NULL;v_status:='ambiguous_policy';v_reason:='More than one approved classification policy matches this employee and date.';
+   IF v_policy_count>1 THEN
+    SELECT count(*) INTO v_top_count FROM public.attendance_employee_financial_classifications a
+    JOIN public.attendance_employee_financial_classification_decisions d ON d.assignment_id=a.id AND d.decision='approved'
+    JOIN public.attendance_financial_policy_versions p ON p.classification_value_id=a.classification_value_id
+    JOIN public.attendance_financial_policy_decisions pd ON pd.policy_version_id=p.id AND pd.decision='approved'
+    WHERE a.employee_id=v_run.employee_id AND a.effective_from<=v_run.attendance_date AND (a.effective_to IS NULL OR a.effective_to>=v_run.attendance_date)
+     AND p.effective_from<=v_run.attendance_date AND (p.effective_to IS NULL OR p.effective_to>=v_run.attendance_date)
+     AND p.policy_priority=v_top_priority;
+   END IF;
+   IF v_policy_count>1 AND (v_null_priority_count>0 OR v_top_count<>1) THEN v_class_id:=NULL;v_status:='ambiguous_policy';v_reason:='More than one policy matches; set a unique explicit priority to resolve the overlap.';
    ELSIF v_policy_count=0 THEN v_status:='needs_configuration';
    ELSE
     SELECT p.* INTO v_policy FROM public.attendance_employee_financial_classifications a
@@ -513,7 +525,9 @@ BEGIN
     JOIN public.attendance_financial_policy_versions p ON p.classification_value_id=a.classification_value_id
     JOIN public.attendance_financial_policy_decisions pd ON pd.policy_version_id=p.id AND pd.decision='approved'
     WHERE a.employee_id=v_run.employee_id AND a.effective_from<=v_run.attendance_date AND (a.effective_to IS NULL OR a.effective_to>=v_run.attendance_date)
-     AND p.effective_from<=v_run.attendance_date AND (p.effective_to IS NULL OR p.effective_to>=v_run.attendance_date) LIMIT 1;
+     AND p.effective_from<=v_run.attendance_date AND (p.effective_to IS NULL OR p.effective_to>=v_run.attendance_date)
+     AND (v_policy_count=1 OR p.policy_priority=v_top_priority) LIMIT 1;
+    v_class_id:=v_policy.classification_value_id;
     v_rule:=v_policy.rules->v_event;v_method:=v_rule->>'method';v_currency:=v_rule->>'currency_code';
     IF v_method IS NULL THEN v_status:='needs_configuration';v_reason:='The matching approved financial policy has no configured rule for this event.';
     ELSE
