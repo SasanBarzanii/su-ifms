@@ -123,7 +123,7 @@ BEGIN
  LEFT JOIN public.attendance_financial_impact_periods p ON p.id=q.id
  LEFT JOIN public.attendance_financial_impact_period_decisions d ON d.period_id=p.id AND d.decision='approved'
  WHERE p.id IS NULL OR p.period_status<>'calculated' OR d.id IS NULL
-  OR COALESCE(cardinality(p.impact_ids),0)=0 OR p.impact_count<>cardinality(p.impact_ids) OR p.currency_code IS NULL
+  OR COALESCE(cardinality(p.impact_ids),0)=0 OR p.currency_code IS NULL OR p.total_amount IS NULL
   OR EXISTS(
    SELECT 1 FROM public.attendance_financial_impact_periods newer
    WHERE newer.employee_id=p.employee_id AND newer.period_start=p.period_start AND newer.period_end=p.period_end
@@ -180,6 +180,7 @@ BEGIN
    'source_system','SU-IFMS','source_table','attendance_financial_impacts','source_id',i.id,
    'period_id',p.id,'period_version',p.version,'period_start',p.period_start,'period_end',p.period_end,
    'period_approval',jsonb_build_object('decision','approved','decision_id',pd.id,'decided_by',pd.decided_by,'decided_at',pd.decided_at,'note',pd.decision_note),
+   'period_summary',jsonb_build_object('total_amount',p.total_amount,'currency_code',p.currency_code,'impact_count',cardinality(p.impact_ids),'calculation_run_ids',to_jsonb(p.calculation_run_ids),'breakdown',p.breakdown,'reason',p.reason),
    'calculation_run_id',i.calculation_run_id,'employee_id',i.employee_id,'employee_number',e.employee_number,
    'attendance_date',i.attendance_date,'event_type',i.event_type,'quantity',i.quantity,'quantity_unit',i.quantity_unit,
    'proposed_amount',i.proposed_amount,'currency_code',i.currency_code,
