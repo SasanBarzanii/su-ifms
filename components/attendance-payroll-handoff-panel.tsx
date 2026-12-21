@@ -5,7 +5,7 @@ type Employee={id:string;employee_number:string;full_name:string};
 type Item={id:string;batch_id:string;period_id:string;period_start:string;period_end:string;impact_id:string;employee_id:string;employee_number:string;attendance_date:string;event_type:string;proposed_amount:string|number;currency_code:string;source_record_id:string|null;source_event_ids:unknown;source_mode:string};
 type PayloadPeriod={period_id:string;employee_id:string;period_start:string;period_end:string;period_version:number;period_status:string;total_amount:string|number;currency_code:string|null;impact_count:number};
 type Ack={id:string;outcome:string;external_reference:string;acknowledged_at:string};
-type Batch={id:string;batch_reference:string;consumer_system:string;contract_version:string;period_ids:string[];handoff_action:string;supersedes_batch_ids:string[];period_count:number;item_count:number;payload_hash:string;created_at:string;acknowledgement:Ack|null};
+type Batch={id:string;batch_reference:string;consumer_system:string;contract_version:string;period_ids:string[];handoff_action:string;supersedes_batch_ids:string[];period_count:number;item_count:number;payload_hash:string;created_at:string;payload:Record<string,unknown>|null;acknowledgement:Ack|null};
 export default function AttendancePayrollHandoffPanel({permissions,language}:{permissions:string[];language:"EN"|"KU"|"AR"}){
  const rtl=language!=="EN",canView=permissions.includes("attendance.view")&&permissions.includes("hr.view");
  const canExport=permissions.includes("attendance.export_financial_impacts"),canAcknowledge=permissions.includes("attendance.acknowledge_financial_handoff");
