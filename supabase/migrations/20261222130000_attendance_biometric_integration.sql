@@ -113,16 +113,16 @@ CREATE POLICY attendance_biometric_devices_select ON public.attendance_biometric
 CREATE POLICY attendance_biometric_devices_insert ON public.attendance_biometric_devices FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','manage_devices') AND created_by=auth.uid());
 CREATE POLICY attendance_biometric_device_decisions_select ON public.attendance_biometric_device_decisions FOR SELECT TO authenticated USING(public.has_permission('attendance','view') OR public.has_permission('attendance','manage_devices') OR public.has_permission('attendance','approve_devices') OR public.has_permission('attendance','manage_device_mappings') OR public.has_permission('attendance','approve_device_mappings'));
 CREATE POLICY attendance_biometric_device_decisions_insert ON public.attendance_biometric_device_decisions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_devices') AND decided_by=auth.uid());
-CREATE POLICY attendance_biometric_mappings_select ON public.attendance_biometric_employee_mappings FOR SELECT TO authenticated USING(public.has_permission('attendance','manage_device_mappings') OR public.has_permission('attendance','approve_device_mappings'));
+CREATE POLICY attendance_biometric_mappings_select ON public.attendance_biometric_employee_mappings FOR SELECT TO authenticated USING((public.has_permission('attendance','manage_device_mappings') OR public.has_permission('attendance','approve_device_mappings')) AND public.has_permission('hr','view'));
 CREATE POLICY attendance_biometric_mappings_insert ON public.attendance_biometric_employee_mappings FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','manage_device_mappings') AND public.has_permission('hr','view') AND created_by=auth.uid());
 CREATE POLICY attendance_biometric_mapping_decisions_select ON public.attendance_biometric_mapping_decisions FOR SELECT TO authenticated USING(public.has_permission('attendance','view') OR public.has_permission('attendance','manage_device_mappings') OR public.has_permission('attendance','approve_device_mappings'));
-CREATE POLICY attendance_biometric_mapping_decisions_insert ON public.attendance_biometric_mapping_decisions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_device_mappings') AND decided_by=auth.uid());
+CREATE POLICY attendance_biometric_mapping_decisions_insert ON public.attendance_biometric_mapping_decisions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_device_mappings') AND public.has_permission('hr','view') AND decided_by=auth.uid());
 CREATE POLICY attendance_biometric_sync_runs_select ON public.attendance_biometric_sync_runs FOR SELECT TO authenticated USING(public.has_permission('attendance','view') OR public.has_permission('attendance','manage_devices') OR public.has_permission('attendance','approve_devices') OR public.has_permission('attendance','import_device_events') OR public.has_permission('attendance','review_device_events'));
 CREATE POLICY attendance_biometric_sync_runs_insert ON public.attendance_biometric_sync_runs FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','import_device_events') AND initiated_by=auth.uid());
 CREATE POLICY attendance_biometric_events_select ON public.attendance_biometric_events FOR SELECT TO authenticated USING((public.has_permission('attendance','import_device_events') OR public.has_permission('attendance','review_device_events')) AND public.has_permission('hr','view'));
 CREATE POLICY attendance_biometric_events_insert ON public.attendance_biometric_events FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','import_device_events') AND public.has_permission('hr','view'));
 CREATE POLICY attendance_biometric_event_decisions_select ON public.attendance_biometric_event_decisions FOR SELECT TO authenticated USING((public.has_permission('attendance','import_device_events') OR public.has_permission('attendance','review_device_events')) AND public.has_permission('hr','view'));
-CREATE POLICY attendance_biometric_event_decisions_insert ON public.attendance_biometric_event_decisions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','review_device_events') AND decided_by=auth.uid());
+CREATE POLICY attendance_biometric_event_decisions_insert ON public.attendance_biometric_event_decisions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','review_device_events') AND public.has_permission('hr','view') AND decided_by=auth.uid());
 
 CREATE OR REPLACE FUNCTION private.validate_attendance_biometric_device()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
@@ -188,7 +188,7 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
 DECLARE v_mapping public.attendance_biometric_employee_mappings%ROWTYPE;
 BEGIN
- IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_device_mappings') OR NEW.decided_by<>auth.uid() THEN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_device_mappings') OR NOT public.has_permission('hr','view') OR NEW.decided_by<>auth.uid() THEN
   RAISE EXCEPTION 'Biometric mapping approval permission is required.' USING ERRCODE='42501';
  END IF;
  SELECT * INTO v_mapping FROM public.attendance_biometric_employee_mappings WHERE id=NEW.mapping_id FOR UPDATE;
@@ -257,7 +257,7 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
 DECLARE v_event public.attendance_biometric_events%ROWTYPE; v_run public.attendance_biometric_sync_runs%ROWTYPE;
 BEGIN
- IF auth.uid() IS NULL OR NOT public.has_permission('attendance','review_device_events') OR NEW.decided_by<>auth.uid() THEN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','review_device_events') OR NOT public.has_permission('hr','view') OR NEW.decided_by<>auth.uid() THEN
   RAISE EXCEPTION 'Biometric event review permission is required.' USING ERRCODE='42501';
  END IF;
  SELECT * INTO v_event FROM public.attendance_biometric_events WHERE id=NEW.event_id FOR UPDATE;
