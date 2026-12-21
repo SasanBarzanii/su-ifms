@@ -301,10 +301,8 @@ BEGIN
   v_source_record_id:=v_manual_record.id;
   v_sessions:=v_manual_record.sessions;
   SELECT s.value_text::jsonb INTO v_manual_policy FROM public.institutional_policy_settings s
-  JOIN public.attendance_daily_records r ON r.policy_setting_id=s.id
-  WHERE r.id=v_manual_record.id;
-  SELECT value INTO v_manual_status FROM jsonb_array_elements(v_manual_policy->'attendance_statuses')
-  WHERE value->>'value'=v_manual_record.attendance_status;
+  JOIN public.attendance_daily_records r ON r.policy_setting_id=s.id WHERE r.id=v_manual_record.id;
+  SELECT value INTO v_manual_status FROM jsonb_array_elements(v_manual_policy->'attendance_statuses') WHERE value->>'value'=v_manual_record.attendance_status;
   IF v_manual_status->>'classification'='full_day_absence' THEN
    IF v_absence->>'full_day_condition' IS DISTINCT FROM 'no_valid_sessions' OR jsonb_array_length(v_sessions)>0 THEN
     v_classification:='needs_configuration';v_reason:='The approved absence status, empty session evidence and full-day absence rule do not agree.';EXIT calc_block;
