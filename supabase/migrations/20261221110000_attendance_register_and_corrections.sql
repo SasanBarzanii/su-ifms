@@ -233,7 +233,7 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
 DECLARE v_policy jsonb; v_next_version integer;
 BEGIN
- IF auth.uid() IS NULL OR NOT public.has_permission('attendance','record') OR NEW.created_by<>auth.uid() THEN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','record') OR NOT public.has_permission('hr','view') OR NEW.created_by<>auth.uid() THEN
   RAISE EXCEPTION 'You do not have permission to record attendance.' USING ERRCODE='42501';
  END IF;
  PERFORM private.validate_attendance_daily_payload(NEW.employee_id,NEW.attendance_date,NEW.schedule_assignment_id,NEW.attendance_status,NEW.sessions,NEW.policy_setting_id);
@@ -398,3 +398,23 @@ WHERE NOT r.approval_required OR EXISTS(
  WHERE d.record_id=r.id AND d.decision='approved'
 );
 GRANT SELECT ON public.attendance_effective_daily_records TO authenticated;
+
+
+CREATE OR REPLACE FUNCTION public.attendance_employee_directory_options()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_result jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','view') OR NOT public.has_permission('hr','view') THEN
+  RAISE EXCEPTION 'Attendance employee directory access is not authorized.' USING ERRCODE='42501';
+ END IF;
+ SELECT COALESCE(jsonb_agg(jsonb_build_object(
+  'id',e.id,'employee_number',e.employee_number,'full_name',e.full_name,
+  'appointment_date',e.appointment_date,'separation_date',e.separation_date
+ ) ORDER BY e.employee_number),'[]'::jsonb)
+ INTO v_result FROM public.hr_employees e WHERE e.archived_at IS NULL;
+ RETURN v_result;
+END $$;
+ALTER FUNCTION public.attendance_employee_directory_options() OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_employee_directory_options() FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_employee_directory_options() TO authenticated;
