@@ -42,7 +42,7 @@ BEGIN
   RAISE EXCEPTION 'Attendance entry must use explicit approved policy and lock the employee record';
  END IF;
  SELECT pg_get_functiondef('private.validate_attendance_daily_record()'::regprocedure) INTO def;
- IF position('attendance','record')=0 THEN RAISE EXCEPTION 'Attendance recording permission is required'; END IF;
+ IF position('has_permission(''attendance'',''record'')' in def)=0 OR position('has_permission(''hr'',''view'')' in def)=0 THEN RAISE EXCEPTION 'Attendance recording permission is required'; END IF;
  SELECT pg_get_functiondef('private.validate_attendance_daily_record_decision()'::regprocedure) INTO def;
  IF position('v_record.created_by=NEW.decided_by' in def)=0 OR position('has_permission(''attendance'',''review'')' in def)=0 THEN
   RAISE EXCEPTION 'Attendance record decisions must enforce maker-checker';
