@@ -29,7 +29,7 @@ export default function AttendanceBiometricDevicesPanel({permissions,language}:{
    <input required placeholder={w.name} value={name} onChange={e=>setName(e.target.value)} className="rounded border p-2 text-sm"/>
    <input placeholder={w.vendor} value={vendor} onChange={e=>setVendor(e.target.value)} className="rounded border p-2 text-sm"/>
    <select value={adapter} onChange={e=>setAdapter(e.target.value)} className="rounded border p-2 text-sm"><option value="file_import">File import</option><option value="generic_pull">Generic pull</option><option value="generic_push">Generic push</option><option value="api_connector">API connector</option></select>
-   <select value={connection} onChange={e=>setConnection(e.target.value)} className="rounded border p-2 text-sm"><option value="file">{w.connection}: {w.file??"File"}</option><option value="network">{w.connection}: {w.network??"Network"}</option><option value="manual_gateway">Manual gateway</option></select>
+   <select value={connection} onChange={e=>setConnection(e.target.value)} className="rounded border p-2 text-sm"><option value="file">File</option><option value="network">Network</option><option value="manual_gateway">Manual gateway</option></select>
    {connection==="network"?<input required type="url" placeholder={w.endpoint} value={endpoint} onChange={e=>setEndpoint(e.target.value)} className="rounded border p-2 text-sm"/>:null}
    <input placeholder={w.timezone} value={timezone} onChange={e=>setTimezone(e.target.value)} className="rounded border p-2 text-sm"/>
    <input placeholder={w.vault} value={vault} onChange={e=>setVault(e.target.value)} className="rounded border p-2 text-sm sm:col-span-2"/>
