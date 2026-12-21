@@ -19,6 +19,7 @@ import StudentGrantsPanel from "@/components/student-grants-panel";
 import SettingsUsersPanel from "@/components/settings-users-panel";
 import AuditCompliancePanel from "@/components/audit-compliance-panel";
 import HumanResourcesPanel from "@/components/human-resources-panel";
+import AttendanceSchedulingPanel from "@/components/attendance-scheduling-panel";
 import { canAccessModule } from "@/src/lib/module-permissions";
 import {
   formatMonetaryAmount,
@@ -1216,6 +1217,8 @@ export default function Home() {
               </div>
              ) : displayedActive === "Human Resources" ? (
               <HumanResourcesPanel permissions={permissions ?? []} language={language as "EN" | "KU" | "AR"} />
+            ) : displayedActive === "Attendance & Scheduling" ? (
+              <AttendanceSchedulingPanel permissions={permissions ?? []} language={language as "EN" | "KU" | "AR"} />
             ) : displayedActive === "Audit & Compliance" ? (
               <AuditCompliancePanel language={language} />
             ) : displayedActive === "Settings & Users" ? (
