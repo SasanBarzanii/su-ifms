@@ -189,12 +189,16 @@ CREATE TRIGGER attendance_shared_decisions_append_only BEFORE UPDATE OR DELETE O
 CREATE OR REPLACE FUNCTION public.attendance_resolved_schedule(p_employee_id uuid,p_attendance_date date)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
 AS $$
-DECLARE v_result jsonb; v_count integer;
+DECLARE v_result jsonb; v_count integer; v_employee public.hr_employees%ROWTYPE;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('attendance','view') OR NOT public.has_permission('hr','view') THEN
   RAISE EXCEPTION 'Attendance and HR view permissions are required.' USING ERRCODE='42501';
  END IF;
  IF p_employee_id IS NULL OR p_attendance_date IS NULL THEN RAISE EXCEPTION 'Employee and attendance date are required.'; END IF;
+ SELECT * INTO v_employee FROM public.hr_employees WHERE id=p_employee_id;
+ IF NOT FOUND OR v_employee.archived_at IS NOT NULL OR v_employee.appointment_date>p_attendance_date OR (v_employee.separation_date IS NOT NULL AND v_employee.separation_date<p_attendance_date) THEN
+  RETURN jsonb_build_object('status','not_assigned','reason','Employee is not employed on the requested date.');
+ END IF;
  WITH employee_org AS (
   SELECT DISTINCT ON (a.employee_id) a.organisational_unit_id
   FROM public.hr_employee_assignments a
@@ -224,7 +228,7 @@ BEGIN
   SELECT * FROM candidates WHERE priority=(SELECT min(priority) FROM candidates)
  )
  SELECT count(*),CASE WHEN count(*)=1 THEN jsonb_build_object(
-  'status','assigned','scope',min(scope),'assignment_id',min(assignment_id)::text,'schedule_id',min(schedule_id)::text
+  'status','assigned','scope',(array_agg(scope))[1],'assignment_id',(array_agg(assignment_id))[1]::text,'schedule_id',(array_agg(schedule_id))[1]::text
  ) ELSE NULL END INTO v_count,v_result FROM best;
  IF v_count=0 THEN RETURN jsonb_build_object('status','not_assigned','reason','No approved effective schedule assignment resolves for this employee and date.'); END IF;
  IF v_count>1 THEN RETURN jsonb_build_object('status','ambiguous','reason','More than one approved schedule assignment matches at the same precedence.'); END IF;
