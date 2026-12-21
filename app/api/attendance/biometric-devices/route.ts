@@ -5,7 +5,7 @@ const adapters=["generic_pull","generic_push","file_import","api_connector"];
 const timeZoneOk=(v:unknown)=>{if(typeof v!=="string"||!v.trim())return false;try{new Intl.DateTimeFormat("en",{timeZone:v});return true;}catch{return false;}};
 export async function GET(){
  try{
-  if(!(await requirePermission("attendance","view"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance and HR view permissions are required."},{status:403});
+  if(!(await requirePermission("attendance","manage_devices"))&&!(await requirePermission("attendance","approve_devices")))return NextResponse.json({error:"Attendance and HR view permissions are required."},{status:403});
   const s=await createClient(),[d,a]=await Promise.all([
    s.from("attendance_biometric_devices").select("id,device_code,display_name,vendor_name,adapter_key,connection_type,endpoint_url,timezone_name,credential_reference,connection_options,created_by,created_at").order("created_at",{ascending:false}).limit(1000),
    s.from("attendance_biometric_device_decisions").select("device_id,decision,decision_note,decided_by,decided_at").limit(1000)
