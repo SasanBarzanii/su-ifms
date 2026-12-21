@@ -29,7 +29,8 @@ BEGIN
   OR position('attendance_financial_impact_periods' in def)=0
   OR position('attendance_financial_impact_period_decisions' in def)=0
   OR position('period_status' in def)=0 OR position('newer.version>p.version' in def)=0
-  OR position('source_record_id' in def)=0 OR position('source_event_ids' in def)=0 THEN
+  OR position('source_record_id' in def)=0 OR position('source_event_ids' in def)=0
+  OR position('period_approval' in def)=0 OR position('md5(v_payload::text)' in def)=0 THEN
   RAISE EXCEPTION 'Handoff must export only complete latest approved periods, retain evidence references and prevent duplicate application';
  END IF;
  IF position('base_amount',def)>0 OR position('payroll.' in lower(def))>0 THEN
@@ -38,6 +39,14 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_items'::regclass
   AND attname='proposed_amount' AND atttypid='numeric'::regtype AND atttypmod=24*65536+8+4) THEN
   RAISE EXCEPTION 'Handoff item amount precision must preserve Attendance financial impact precision';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_batches'::regclass
+  AND attname='payload' AND atttypid='jsonb'::regtype) THEN
+  RAISE EXCEPTION 'The exact canonical handoff payload must be stored immutably with its checksum';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_items'::regclass
+  AND attname='period_decision_id' AND attnotnull) THEN
+  RAISE EXCEPTION 'Each handoff item must preserve its independent period approval reference';
  END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_items'::regclass
   AND attname='source_event_ids' AND atttypid='jsonb'::regtype) THEN
