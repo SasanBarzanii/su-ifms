@@ -23,6 +23,27 @@ CREATE TABLE public.attendance_payroll_handoff_batches(
  created_at timestamptz NOT NULL DEFAULT now(),
  UNIQUE(created_by,idempotency_key)
 );
+CREATE TABLE public.attendance_payroll_handoff_periods(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ batch_id uuid NOT NULL REFERENCES public.attendance_payroll_handoff_batches(id) ON DELETE RESTRICT,
+ period_id uuid NOT NULL UNIQUE REFERENCES public.attendance_financial_impact_periods(id) ON DELETE RESTRICT,
+ period_version integer NOT NULL CHECK(period_version>0),
+ period_start date NOT NULL,
+ period_end date NOT NULL CHECK(period_end>=period_start),
+ period_status text NOT NULL CHECK(period_status IN('calculated','no_impact')),
+ total_amount numeric(24,8),
+ currency_code varchar(3) REFERENCES public.currencies(currency_code) ON DELETE RESTRICT,
+ impact_count integer NOT NULL CHECK(impact_count>=0),
+ period_decision_id uuid NOT NULL REFERENCES public.attendance_financial_impact_period_decisions(id) ON DELETE RESTRICT,
+ period_approved_by uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
+ period_approved_at timestamptz NOT NULL,
+ period_approval_note text,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(batch_id,period_id),
+ CHECK((period_status='calculated' AND impact_count>0 AND total_amount IS NOT NULL AND currency_code IS NOT NULL)
+  OR (period_status='no_impact' AND impact_count=0 AND total_amount IS NULL AND currency_code IS NULL))
+);
+CREATE INDEX attendance_payroll_handoff_periods_batch_idx ON public.attendance_payroll_handoff_periods(batch_id,period_start);
 CREATE TABLE public.attendance_payroll_handoff_items(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  batch_id uuid NOT NULL REFERENCES public.attendance_payroll_handoff_batches(id) ON DELETE RESTRICT,
@@ -73,14 +94,16 @@ CREATE TABLE public.attendance_payroll_handoff_acknowledgements(
 DO $$
 DECLARE t text;
 BEGIN
- FOREACH t IN ARRAY ARRAY['attendance_payroll_handoff_batches','attendance_payroll_handoff_items','attendance_payroll_handoff_acknowledgements'] LOOP
+ FOREACH t IN ARRAY ARRAY['attendance_payroll_handoff_batches','attendance_payroll_handoff_periods','attendance_payroll_handoff_items','attendance_payroll_handoff_acknowledgements'] LOOP
   EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',t);
   EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY',t);
   EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC,anon,authenticated,service_role',t);
  END LOOP;
 END $$;
-GRANT SELECT ON public.attendance_payroll_handoff_batches,public.attendance_payroll_handoff_items,public.attendance_payroll_handoff_acknowledgements TO authenticated;
+GRANT SELECT ON public.attendance_payroll_handoff_batches,public.attendance_payroll_handoff_periods,public.attendance_payroll_handoff_items,public.attendance_payroll_handoff_acknowledgements TO authenticated;
 CREATE POLICY attendance_payroll_handoff_batches_select ON public.attendance_payroll_handoff_batches
+ FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
+CREATE POLICY attendance_payroll_handoff_periods_select ON public.attendance_payroll_handoff_periods
  FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
 CREATE POLICY attendance_payroll_handoff_items_select ON public.attendance_payroll_handoff_items
  FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
@@ -137,7 +160,8 @@ BEGIN
   WHERE p.id=ANY(v_period_ids) AND p.period_status='no_impact'
    AND NOT EXISTS(
     SELECT 1 FROM public.attendance_financial_impact_periods older
-    JOIN public.attendance_payroll_handoff_batches b ON older.id=ANY(b.period_ids)
+    JOIN public.attendance_payroll_handoff_periods hp ON hp.period_id=older.id
+   JOIN public.attendance_payroll_handoff_batches b ON b.id=hp.batch_id
     WHERE older.employee_id=p.employee_id AND older.period_start=p.period_start AND older.period_end=p.period_end
      AND older.version<p.version
    )
@@ -148,7 +172,8 @@ BEGIN
   FROM public.attendance_financial_impact_periods p
   JOIN public.attendance_financial_impact_periods older
    ON older.employee_id=p.employee_id AND older.period_start=p.period_start AND older.period_end=p.period_end AND older.version<p.version
-  JOIN public.attendance_payroll_handoff_batches b ON older.id=ANY(b.period_ids)
+  JOIN public.attendance_payroll_handoff_periods hp ON hp.period_id=older.id
+     JOIN public.attendance_payroll_handoff_batches b ON b.id=hp.batch_id
   LEFT JOIN public.attendance_payroll_handoff_acknowledgements a ON a.batch_id=b.id
   WHERE p.id=ANY(v_period_ids)
   ORDER BY p.id,older.version DESC,b.created_at DESC
@@ -174,6 +199,9 @@ BEGIN
  ) THEN RAISE EXCEPTION 'A no-impact period can be handed off only to replace a previously exported period.'; END IF;
  v_supersedes:=COALESCE(v_supersedes,ARRAY[]::uuid[]);
  v_action:=CASE WHEN cardinality(v_supersedes)>0 THEN 'replacement' ELSE 'initial' END;
+ IF EXISTS(SELECT 1 FROM public.attendance_payroll_handoff_periods hp WHERE hp.period_id=ANY(v_period_ids)) THEN
+  RAISE EXCEPTION 'One or more exact Attendance period versions have already been handed off.';
+ END IF;
  SELECT COALESCE(sum(cardinality(p.impact_ids)),0)::integer INTO v_total
  FROM public.attendance_financial_impact_periods p WHERE p.id=ANY(v_period_ids);
  SELECT COALESCE(array_agg(x ORDER BY x),ARRAY[]::uuid[]) INTO v_impact_ids
@@ -237,6 +265,15 @@ BEGIN
  INSERT INTO public.attendance_payroll_handoff_batches(batch_reference,idempotency_key,period_ids,handoff_action,supersedes_batch_ids,requested_impact_ids,period_count,item_count,payload_hash,payload,created_by)
  VALUES(v_reference,p_idempotency_key,v_period_ids,v_action,v_supersedes,v_impact_ids,cardinality(v_period_ids),cardinality(v_impact_ids),v_hash,v_payload,auth.uid())
  RETURNING * INTO v_batch;
+ INSERT INTO public.attendance_payroll_handoff_periods(
+  batch_id,period_id,period_version,period_start,period_end,period_status,total_amount,currency_code,impact_count,
+  period_decision_id,period_approved_by,period_approved_at,period_approval_note
+ )
+ SELECT v_batch.id,p.id,p.version,p.period_start,p.period_end,p.period_status,p.total_amount,p.currency_code,p.impact_count,
+  pd.id,pd.decided_by,pd.decided_at,pd.decision_note
+ FROM public.attendance_financial_impact_periods p
+ JOIN public.attendance_financial_impact_period_decisions pd ON pd.period_id=p.id AND pd.decision='approved'
+ WHERE p.id=ANY(v_period_ids);
  INSERT INTO public.attendance_payroll_handoff_items(
   batch_id,period_id,period_version,period_start,period_end,period_decision_id,period_approved_by,period_approved_at,period_approval_note,
   impact_id,calculation_run_id,employee_id,employee_number,attendance_date,event_type,quantity,quantity_unit,proposed_amount,currency_code,
@@ -304,11 +341,15 @@ GRANT EXECUTE ON FUNCTION public.attendance_acknowledge_payroll_handoff(uuid,tex
 
 CREATE TRIGGER attendance_payroll_handoff_batches_append_only BEFORE UPDATE OR DELETE ON public.attendance_payroll_handoff_batches
  FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_financial_history_mutation();
+CREATE TRIGGER attendance_payroll_handoff_periods_append_only BEFORE UPDATE OR DELETE ON public.attendance_payroll_handoff_periods
+ FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_financial_history_mutation();
 CREATE TRIGGER attendance_payroll_handoff_items_append_only BEFORE UPDATE OR DELETE ON public.attendance_payroll_handoff_items
  FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_financial_history_mutation();
 CREATE TRIGGER attendance_payroll_handoff_acknowledgements_append_only BEFORE UPDATE OR DELETE ON public.attendance_payroll_handoff_acknowledgements
  FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_financial_history_mutation();
 CREATE TRIGGER attendance_payroll_handoff_batches_audit AFTER INSERT ON public.attendance_payroll_handoff_batches
+ FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
+CREATE TRIGGER attendance_payroll_handoff_periods_audit AFTER INSERT ON public.attendance_payroll_handoff_periods
  FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
 CREATE TRIGGER attendance_payroll_handoff_items_audit AFTER INSERT ON public.attendance_payroll_handoff_items
  FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
