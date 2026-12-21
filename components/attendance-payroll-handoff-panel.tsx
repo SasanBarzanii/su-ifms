@@ -9,7 +9,7 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
  const rtl=language!=="EN",canView=permissions.includes("attendance.view")&&permissions.includes("hr.view");
  const canExport=permissions.includes("attendance.export_financial_impacts"),canAcknowledge=permissions.includes("attendance.acknowledge_financial_handoff");
  const [eligible,setEligible]=useState<Period[]>([]),[items,setItems]=useState<Item[]>([]),[batches,setBatches]=useState<Batch[]>([]),[employees,setEmployees]=useState<Employee[]>([]);
- const [selected,setSelected]=useState<string[]>([]),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState("");
+ const [selected,setSelected]=useState<string[]>([]),[idempotency,setIdempotency]=useState<{ids:string[];key:string}|null>(null),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [ackRefs,setAckRefs]=useState<Record<string,string>>({});
  const w=language==="KU"?{
   title:"دەرهێنانی پوختەی ماوەی دارایی بۆ Payroll",intro:"تەنها پوختەی ماوەی دارایی کە وەشانی نوێی پەسەندکراوی سەربەخۆیان هەیە دەردەهێنرێن. ئەمە گرێبەستی داتای داهاتووی Payrollە؛ هیچ مووچەیەک ناگۆڕێت و هیچ سیستەمی Payrollێک پەیوەست نییە.",
@@ -39,7 +39,7 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
  const employeeLabel=(id:string)=>{const e=employees.find(x=>x.id===id);return e?e.employee_number+" · "+e.full_name:id;};
  async function prepare(){
   setBusy(true);setError("");setNotice("");
-  try{const r=await fetch("/api/attendance/financial-handoffs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"prepare",period_ids:selected,idempotency_key:crypto.randomUUID()})}),j=await r.json();if(!r.ok)throw new Error(j.error||w.failed);setSelected([]);setNotice(w.saved);await load();}
+  try{const ids=[...selected].sort(),key=idempotency&&idempotency.ids.join("|")===ids.join("|")?idempotency.key:crypto.randomUUID();setIdempotency({ids,key});const r=await fetch("/api/attendance/financial-handoffs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"prepare",period_ids:ids,idempotency_key:key})}),j=await r.json();if(!r.ok)throw new Error(j.error||w.failed);setSelected([]);setIdempotency(null);setNotice(w.saved);await load();}
   catch(e){setError(e instanceof Error?e.message:w.failed);}finally{setBusy(false);}
  }
  async function copyBatch(batch:Batch){
