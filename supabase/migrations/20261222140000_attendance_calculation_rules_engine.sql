@@ -116,7 +116,8 @@ CREATE TABLE public.attendance_calculation_runs(
  employee_id uuid NOT NULL REFERENCES public.hr_employees(id) ON DELETE RESTRICT,
  attendance_date date NOT NULL,
  source_mode text NOT NULL CHECK(source_mode IN('manual','biometric')),
- schedule_assignment_id uuid REFERENCES public.attendance_schedule_assignments(id) ON DELETE RESTRICT,
+ schedule_assignment_id uuid,
+ schedule_assignment_scope text CHECK(schedule_assignment_scope IS NULL OR schedule_assignment_scope IN('individual','group','department')),
  schedule_id uuid REFERENCES public.attendance_work_schedules(id) ON DELETE RESTRICT,
  schedule_policy_setting_id uuid REFERENCES public.institutional_policy_settings(id) ON DELETE RESTRICT,
  calculation_rules_setting_id uuid REFERENCES public.institutional_policy_settings(id) ON DELETE RESTRICT,
@@ -203,7 +204,7 @@ DECLARE
  v_grace integer; v_late_method text; v_late_interval integer;
  v_early_threshold integer; v_early_method text; v_early_interval integer;
  v_lateness jsonb; v_early_rules jsonb; v_absence jsonb; v_leave_rules jsonb; v_holiday_rules jsonb;
- v_assignment_id uuid; v_schedule_id uuid; v_schedule_policy_id uuid; v_rules_id uuid; v_mode_assignment_id uuid;
+ v_assignment_id uuid; v_assignment_scope text; v_schedule_id uuid; v_schedule_policy_id uuid; v_rules_id uuid; v_mode_assignment_id uuid;
  v_calendar_count integer; v_calendar_id uuid; v_holiday_count integer; v_leave_count integer;
  v_leave record; v_event_count integer; v_event_ids jsonb:='[]'::jsonb;
  v_index integer:=0; v_shift jsonb; v_session jsonb; v_expected_start timestamptz; v_expected_end timestamptz;
@@ -227,6 +228,7 @@ BEGIN
  IF v_schedule_resolution->>'status'='not_assigned' THEN v_classification:='not_assigned';v_reason:=v_schedule_resolution->>'reason';EXIT calc_block; END IF;
  IF v_schedule_resolution->>'status'<>'assigned' THEN v_classification:='ambiguous_schedule';v_reason:=COALESCE(v_schedule_resolution->>'reason','Schedule assignment is ambiguous.');EXIT calc_block; END IF;
  v_assignment_id:=NULLIF(v_schedule_resolution->>'assignment_id','')::uuid;
+ v_assignment_scope:=v_schedule_resolution->>'scope';
  v_schedule_id:=NULLIF(v_schedule_resolution->>'schedule_id','')::uuid;
  SELECT s.* INTO v_schedule FROM public.attendance_work_schedules s
  JOIN public.attendance_work_schedule_decisions d ON d.schedule_id=s.id AND d.decision='approved'
@@ -370,11 +372,11 @@ BEGIN
  v_reason:='Attendance sessions were compared with the approved effective schedule and calculation policy.';
  v_metrics:=jsonb_build_object('expected_shifts',v_expected_count,'observed_sessions',v_session_count,'lateness_minutes',v_late_total,'early_departure_minutes',v_early_total,'schedule_time_zone',v_schedule.time_zone);
  END calc_block;
- INSERT INTO public.attendance_calculation_runs(employee_id,attendance_date,source_mode,schedule_assignment_id,schedule_id,schedule_policy_setting_id,calculation_rules_setting_id,operating_mode_assignment_id,source_event_ids,source_sessions,evidence_complete,classification,metrics,reason,created_by)
- VALUES(p_employee_id,p_attendance_date,p_source_mode,v_assignment_id,v_schedule_id,v_schedule_policy_id,v_rules_id,v_mode_assignment_id,
+ INSERT INTO public.attendance_calculation_runs(employee_id,attendance_date,source_mode,schedule_assignment_id,schedule_assignment_scope,schedule_id,schedule_policy_setting_id,calculation_rules_setting_id,operating_mode_assignment_id,source_event_ids,source_sessions,evidence_complete,classification,metrics,reason,created_by)
+ VALUES(p_employee_id,p_attendance_date,p_source_mode,v_assignment_id,v_assignment_scope,v_schedule_id,v_schedule_policy_id,v_rules_id,v_mode_assignment_id,
   v_event_ids,v_sessions,p_evidence_complete,v_classification,v_metrics,v_reason,auth.uid())
  RETURNING id INTO v_run_id;
- RETURN jsonb_build_object('id',v_run_id,'classification',v_classification,'reason',v_reason,'metrics',v_metrics,'schedule_id',v_schedule_id,'schedule_assignment_id',v_assignment_id,'rules_setting_id',v_rules_id);
+ RETURN jsonb_build_object('id',v_run_id,'classification',v_classification,'reason',v_reason,'metrics',v_metrics,'schedule_id',v_schedule_id,'schedule_assignment_id',v_assignment_id,'schedule_assignment_scope',v_assignment_scope,'rules_setting_id',v_rules_id);
 END $$;
 ALTER FUNCTION public.attendance_calculate_day(uuid,date,text,jsonb,uuid[],boolean) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.attendance_calculate_day(uuid,date,text,jsonb,uuid[],boolean) FROM PUBLIC,anon,service_role;
