@@ -38,6 +38,7 @@ BEGIN
   OR position('md5(v_payload::text)' in def)=0
   OR position('attendance-financial-period:' in def)=0 OR position('supersedes_batch_ids' in def)=0
   OR position('handoff_action' in def)=0 OR position('previous_outcome' in def)=0
+  OR position('older.id=x.period_id' in def)=0 OR position('older.version<current.version' in def)=0
   OR position('has no acknowledgement' in def)=0 OR position('no_impact' in def)=0
   OR position('previously exported period' in def)=0 OR position('v_total=0' in def)=0
   OR position('attendance_payroll_handoff_periods' in def)=0 OR position('periods' in def)=0 THEN
