@@ -37,6 +37,11 @@ BEGIN
   OR position('overlapping financial impact period' in def)=0 THEN
   RAISE EXCEPTION 'Period aggregation must require approved daily evidence, approved financial impacts, non-overlapping periods and one currency';
  END IF;
+ SELECT pg_get_functiondef('private.validate_attendance_financial_impact_period_decision()'::regprocedure) INTO def;
+ IF position('approve_financial_impact_periods' in def)=0 OR position('created_by=NEW.decided_by' in def)=0
+  OR position('period_status' in def)=0 THEN
+  RAISE EXCEPTION 'Pay-period approval must require a separate authorized approver and a complete calculated period';
+ END IF;
  SELECT pg_get_functiondef('private.validate_attendance_financial_rule(jsonb)'::regprocedure) INTO def;
  IF position('rounding_scale' in def)=0 OR position('rounding_method' in def)=0 THEN
   RAISE EXCEPTION 'Every configured financial event rule must define its rounding settings';
