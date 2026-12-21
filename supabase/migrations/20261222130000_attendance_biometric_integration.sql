@@ -296,7 +296,12 @@ CREATE OR REPLACE FUNCTION public.attendance_ingest_biometric_batch(
  p_events jsonb,p_error_summary text DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
-DECLARE v_received integer; v_duplicates integer; v_stored integer; v_run_id uuid; v_device public.attendance_biometric_devices%ROWTYPE;
+DECLARE
+ v_received integer;
+ v_duplicates integer;
+ v_stored integer;
+ v_run_id uuid;
+ v_device public.attendance_biometric_devices%ROWTYPE;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('attendance','import_device_events')
   OR NOT public.has_permission('attendance','view') OR NOT public.has_permission('hr','view') THEN
@@ -314,25 +319,37 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'Only an approved biometric device can import events.'; END IF;
  IF v_device.adapter_key<>p_adapter_key THEN RAISE EXCEPTION 'The adapter does not match the approved device configuration.'; END IF;
  v_received:=jsonb_array_length(p_events);
-  IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_events) AS x(value)
-   WHERE jsonb_typeof(x.value)<>'object'
-    OR NOT (x.value ?& ARRAY['source_event_key','device_user_key','occurred_at','event_kind'])
-    OR (x.value-ARRAY['source_event_key','device_user_key','occurred_at','event_kind'])<>'{}'::jsonb
-    OR (x.value->>'occurred_at') !~ '^\\d{4}-\\d{2}-\\d{2}T.*(Z|[+-]\\d{2}:\\d{2})
-   RAISE EXCEPTION 'Each biometric event must contain exactly the four allowlisted event fields.';
-  END IF;
-  IF EXISTS(SELECT 1 FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at text,event_kind text)
-   WHERE x.source_event_key IS NULL OR length(btrim(x.source_event_key))<>64 OR x.source_event_key !~ '^[0-9a-fA-F]{64}$'
-    OR x.device_user_key IS NULL OR length(btrim(x.device_user_key)) NOT BETWEEN 1 AND 200
-    OR x.occurred_at IS NULL OR x.occurred_at !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*(Z|[+-][0-9]{2}:[0-9]{2})
-   RAISE EXCEPTION 'Each event must contain a SHA-256 source fingerprint, device identity key, timestamp and event kind.';
-  END IF;
-  IF EXISTS(SELECT x.source_event_key FROM jsonb_to_recordset(p_events) AS x(source_event_key text)
-   GROUP BY x.source_event_key HAVING count(*)>1) THEN
-   RAISE EXCEPTION 'A batch cannot contain the same source event fingerprint more than once.';
-  END IF;
+ IF EXISTS(
+  SELECT 1 FROM jsonb_array_elements(p_events) AS x(value)
+  WHERE jsonb_typeof(x.value)<>'object'
+   OR NOT (x.value ?& ARRAY['source_event_key','device_user_key','occurred_at','event_kind'])
+   OR (x.value-ARRAY['source_event_key','device_user_key','occurred_at','event_kind'])<>'{}'::jsonb
+   OR jsonb_typeof(x.value->'source_event_key')<>'string'
+   OR jsonb_typeof(x.value->'device_user_key')<>'string'
+   OR jsonb_typeof(x.value->'occurred_at')<>'string'
+   OR jsonb_typeof(x.value->'event_kind')<>'string'
+   OR COALESCE(x.value->>'occurred_at','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*(Z|[+-][0-9]{2}:[0-9]{2})$'
+ ) THEN
+  RAISE EXCEPTION 'Each biometric event must contain exactly the four allowlisted fields and a timezone-aware timestamp.';
+ END IF;
+ IF EXISTS(
+  SELECT 1 FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at text,event_kind text)
+  WHERE x.source_event_key IS NULL OR length(btrim(x.source_event_key))<>64 OR x.source_event_key !~ '^[0-9a-fA-F]{64}$'
+   OR x.device_user_key IS NULL OR length(btrim(x.device_user_key)) NOT BETWEEN 1 AND 200
+   OR x.occurred_at IS NULL OR x.occurred_at !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*(Z|[+-][0-9]{2}:[0-9]{2})$'
+   OR x.event_kind NOT IN('entry','exit','unknown')
+ ) THEN
+  RAISE EXCEPTION 'Each event must contain a SHA-256 source fingerprint, device identity key, timezone-aware timestamp and valid event kind.';
+ END IF;
+ IF EXISTS(
+  SELECT x.source_event_key FROM jsonb_to_recordset(p_events) AS x(source_event_key text)
+  GROUP BY x.source_event_key HAVING count(*)>1
+ ) THEN
+  RAISE EXCEPTION 'A batch cannot contain the same source event fingerprint more than once.';
+ END IF;
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_device_id::text,0));
- SELECT count(*) INTO v_duplicates FROM jsonb_to_recordset(p_events) AS x(source_event_key text)
+ SELECT count(*) INTO v_duplicates
+ FROM jsonb_to_recordset(p_events) AS x(source_event_key text)
  WHERE EXISTS(SELECT 1 FROM public.attendance_biometric_events e WHERE e.device_id=p_device_id AND e.source_event_key=x.source_event_key);
  INSERT INTO public.attendance_biometric_sync_runs(device_id,adapter_key,status,started_at,finished_at,received_count,stored_count,duplicate_count,rejected_count,error_summary,initiated_by)
  VALUES(p_device_id,p_adapter_key,CASE WHEN p_error_summary IS NULL THEN 'completed' ELSE 'partial' END,
@@ -340,7 +357,7 @@ BEGIN
  RETURNING id INTO v_run_id;
  INSERT INTO public.attendance_biometric_events(sync_run_id,device_id,source_event_key,device_user_key,occurred_at,event_kind,event_status)
  SELECT v_run_id,p_device_id,x.source_event_key,x.device_user_key,x.occurred_at::timestamptz,x.event_kind,'unmapped'
- FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at timestamptz,event_kind text)
+ FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at text,event_kind text)
  ON CONFLICT(device_id,source_event_key) DO NOTHING;
  GET DIAGNOSTICS v_stored=ROW_COUNT;
  IF v_stored<>v_received-v_duplicates THEN RAISE EXCEPTION 'Concurrent event de-duplication changed; retry the batch.'; END IF;
