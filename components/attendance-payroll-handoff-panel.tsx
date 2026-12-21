@@ -78,6 +78,6 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
  </section>;
 }
 
-function payloadPeriods(payload:Record<string,unknown>):PayloadPeriod[]{
- return Array.isArray(payload.periods)?payload.periods as PayloadPeriod[]:[];
+function payloadPeriods(payload:Record<string,unknown>|null):PayloadPeriod[]{
+ return payload&&Array.isArray(payload.periods)?payload.periods as PayloadPeriod[]:[];
 }
