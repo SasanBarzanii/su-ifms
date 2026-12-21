@@ -4,7 +4,7 @@ type Period={id:string;employee_id:string;period_start:string;period_end:string;
 type Employee={id:string;employee_number:string;full_name:string};
 type Item={id:string;batch_id:string;period_id:string;period_version:number;period_start:string;period_end:string;period_decision_id:string;period_approved_by:string;period_approved_at:string;period_approval_note:string|null;impact_id:string;calculation_run_id:string;employee_id:string;employee_number:string;attendance_date:string;event_type:string;quantity:number|null;quantity_unit:string|null;proposed_amount:string|number;currency_code:string;classification_value_id:string|null;policy_version_id:string;impact_decision_id:string;impact_approved_by:string;impact_approved_at:string;impact_approval_note:string|null;source_record_id:string|null;source_event_ids:unknown;source_mode:string;source_snapshot:Record<string,unknown>};
 type Ack={id:string;outcome:string;external_reference:string;acknowledged_at:string};
-type Batch={id:string;batch_reference:string;consumer_system:string;contract_version:string;period_ids:string[];period_count:number;item_count:number;payload_hash:string;created_at:string;acknowledgement:Ack|null};
+type Batch={id:string;batch_reference:string;consumer_system:string;contract_version:string;period_ids:string[];period_count:number;item_count:number;payload_hash:string;payload:Record<string,unknown>;created_at:string;acknowledgement:Ack|null};
 export default function AttendancePayrollHandoffPanel({permissions,language}:{permissions:string[];language:"EN"|"KU"|"AR"}){
  const rtl=language!=="EN",canView=permissions.includes("attendance.view")&&permissions.includes("hr.view");
  const canExport=permissions.includes("attendance.export_financial_impacts"),canAcknowledge=permissions.includes("attendance.acknowledge_financial_handoff");
@@ -43,9 +43,8 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
   catch(e){setError(e instanceof Error?e.message:w.failed);}finally{setBusy(false);}
  }
  async function copyBatch(batch:Batch){
-  const rows=items.filter(x=>x.batch_id===batch.id);
-  const payload={schema:"su-ifms.attendance.payroll-handoff",contract_version:batch.contract_version,batch_reference:batch.batch_reference,consumer_system:batch.consumer_system,period_count:batch.period_count,period_ids:batch.period_ids,item_count:batch.item_count,items_checksum:batch.payload_hash,created_at:batch.created_at,items:rows.map(x=>({source_system:"SU-IFMS",source_table:"attendance_financial_impacts",source_id:x.impact_id,period:{source_table:"attendance_financial_impact_periods",source_id:x.period_id,version:x.period_version,start:x.period_start,end:x.period_end,approval:{decision:"approved",decision_id:x.period_decision_id,decided_by:x.period_approved_by,decided_at:x.period_approved_at,note:x.period_approval_note}},calculation_run_id:x.calculation_run_id,employee_id:x.employee_id,employee_number:x.employee_number,attendance_date:x.attendance_date,event_type:x.event_type,quantity:x.quantity,quantity_unit:x.quantity_unit,proposed_amount:x.proposed_amount,currency_code:x.currency_code,classification_value_id:x.classification_value_id,policy_version_id:x.policy_version_id,approval:{decision:"approved",decision_id:x.impact_decision_id,decided_by:x.impact_approved_by,decided_at:x.impact_approved_at,note:x.impact_approval_note},source_snapshot:{impact_status:x.source_snapshot?.impact_status,base_reference:x.source_snapshot?.base_reference,rule_snapshot:x.source_snapshot?.rule_snapshot,breakdown:x.source_snapshot?.breakdown,reason:x.source_snapshot?.reason,source_created_at:x.source_snapshot?.source_created_at,calculation_source:x.source_snapshot?.calculation_source}}))};
-  try{await navigator.clipboard.writeText(JSON.stringify(payload,null,2));setNotice(w.copied);setError("");}catch{setError(w.failed);}
+  try{await navigator.clipboard.writeText(JSON.stringify({payload:batch.payload,payload_hash:batch.payload_hash},null,2));setNotice(w.copied);setError("");}
+  catch{setError(w.failed);}
  }
  async function acknowledge(batch:Batch,outcome:"accepted"|"rejected"){
   const external_reference=ackRefs[batch.id]??"";
