@@ -19,8 +19,9 @@ export async function GET(request:Request){
    s.from("attendance_financial_impact_periods").select("id,employee_id,period_start,period_end,version,period_status,total_amount,currency_code,impact_ids,calculation_run_ids,breakdown,reason,created_at").order("created_at",{ascending:false}).limit(2000),
    s.from("attendance_financial_impact_period_decisions").select("id,period_id,decision,decided_by,decided_at,decision_note").eq("decision","approved").limit(2000),
    s.from("attendance_payroll_handoff_items").select("id,batch_id,period_id,period_start,period_end,impact_id,employee_id,employee_number,attendance_date,event_type,proposed_amount,currency_code,source_record_id,source_event_ids,source_mode,created_at").order("created_at",{ascending:false}).order("impact_id",{ascending:true}).limit(5000),
-   s.from("attendance_payroll_handoff_batches").select("id,batch_reference,consumer_system,contract_version,period_ids,handoff_action,supersedes_batch_ids,period_count,item_count,payload_hash,created_by,created_at").order("created_at",{ascending:false}).limit(10),
-   s.from("attendance_payroll_handoff_acknowledgements").select("id,batch_id,outcome,external_reference,acknowledged_by,acknowledged_at").limit(500),
+   s.from("attendance_payroll_handoff_batches").select("id,batch_reference,consumer_system,contract_version,period_ids,handoff_action,supersedes_batch_ids,period_count,item_count,payload_hash,payload,created_by,created_at").order("created_at",{ascending:false}).limit(10),
+   s.from("attendance_payroll_handoff_periods").select("period_id,batch_id,period_version,period_start,period_end").limit(5000),
+   s.from("attendance_payroll_handoff_acknowledgements").select("id,batch_id,outcome,external_reference,acknowledged_by,acknowledged_at").limit(5000),
    s.from("hr_employees").select("id,employee_number,full_name").limit(10000)
   ]);
   const error=periods.error||decisions.error||items.error||batches.error||handoffPeriods.error||acks.error||employees.error;if(error)throw error;
