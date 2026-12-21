@@ -9,7 +9,7 @@ export const modulePermissions: Record<string, string[]> = {
   "Tuition & Installments": ["student_finance.view", "tuition.view"],
   "Student Grants & Financial Assistance": ["student_finance.view", "student_grants.view"],
   "Human Resources": ["hr.view"],
-  "Attendance & Scheduling": ["hr.manage_attendance"],
+  "Attendance & Scheduling": ["attendance.view"],
   "Payroll": ["payroll.view"],
   "Procurement": ["procurement.view"],
   "Expenses & Suppliers": ["expenses.view"],
