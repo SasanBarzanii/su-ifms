@@ -7,7 +7,7 @@ type Policy={id:string;policy_code:string;version:number;policy_priority:number|
 type OtherEvent={id:string;calculation_run_id:string;employee_id:string;attendance_date:string;event_code:string;quantity:number;quantity_unit:string;event_reason:string;decision:{decision:string}|null};
 type Impact={id:string;calculation_run_id:string;employee_id:string;attendance_date:string;event_type:string;proposed_amount:number|null;currency_code:string|null;impact_status:string;reason:string|null;decision:{decision:string}|null};
 type Run={id:string;employee_id:string;attendance_date:string;classification:string};
-type Period={id:string;employee_id:string;period_start:string;period_end:string;version:number;period_status:string;total_amount:number|null;currency_code:string|null;reason:string|null;breakdown:unknown;decision:{decision:string;decision_note:string|null}|null};
+type Period={id:string;employee_id:string;period_start:string;period_end:string;version:number;period_status:string;total_amount:number|null;currency_code:string|null;reason:string|null;breakdown:unknown;decision:{decision:string;decision_note:string|null;decided_by:string;decided_at:string}|null};
 type Currency={currency_code:string;currency_name:string};
 type RuleForm={method:string;fixedAmount:string;currency:string;percentage:string;baseReference:string;rate:string;rateUnit:string;formula:string;roundingScale:string;roundingMethod:string};
 type EventKey="full_day_absence"|"partial_absence"|"lateness"|"early_departure";
@@ -96,7 +96,7 @@ export default function AttendanceFinancialPoliciesPanel({permissions,language}:
     <div className="flex flex-wrap items-center justify-between gap-2"><strong>{periodEmployeeLabel(p.employee_id)} · {p.period_start} — {p.period_end} · {w.periodVersion} {p.version}</strong><span className="rounded bg-slate-100 px-2 py-1">{(p.period_status==="calculated"?w.calculatedStatus:(w[p.period_status as keyof typeof w]??p.period_status))}</span></div>
     <p>{w.periodAmount}: {p.total_amount===null?"—":String(p.total_amount)+" "+(p.currency_code??"")}</p>
     {p.reason?<p className="text-slate-600">{w.periodReason}: {p.reason}</p>:null}\n    {p.breakdown?<details className="rounded bg-slate-50 p-2"><summary className="cursor-pointer">{w.breakdown}</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-[10px]">{JSON.stringify(p.breakdown,null,2)}</pre></details>:null}
-    <p>{w.decision}: {p.decision?(p.decision.decision==="approved"?w.approved:w.rejected):w.pending}</p>
+    <p>{w.decision}: {p.decision?(p.decision.decision==="approved"?w.approved:w.rejected):w.pending}{p.decision?.decided_at?" · "+new Date(p.decision.decided_at).toLocaleString():""}</p>
     {!p.decision&&p.period_status==="calculated"&&canApprovePeriod?<div className="flex gap-2 pt-1"><button disabled={busy} onClick={()=>decidePeriod(p.id,"approved")} className="rounded bg-emerald-700 px-3 py-1 text-white">{w.approve}</button><button disabled={busy} onClick={()=>decidePeriod(p.id,"rejected")} className="rounded bg-red-700 px-3 py-1 text-white">{w.reject}</button></div>:null}
    </article>):<p className="text-xs text-slate-500">{w.periodEmpty}</p>}</div>
   </div>:null}
