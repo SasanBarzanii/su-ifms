@@ -14,11 +14,14 @@ export default function AttendanceCalculationPreviewPanel({permissions,language}
   try{const r=await fetch("/api/attendance/calculations",{cache:"no-store"}),j=await r.json();if(!r.ok)throw Error(j.error);setEmployees(j.employees??[]);setRuns(j.runs??[]);}
   catch(e){setError(e instanceof Error?e.message:"Unable to load calculation history.");}
  },[]);
- useEffect(()=>{if(canView)void load();},[canView,load]);
+ useEffect(()=>{if(!canView)return;const id=window.setTimeout(()=>void load(),0);return()=>window.clearTimeout(id);},[canView,load]);
  useEffect(()=>{
-  if(source!=="biometric"||!employee||!date){setEvents([]);setSelected([]);return;}
-  const run=async()=>{try{const q=new URLSearchParams({employee_id:employee,date}),r=await fetch("/api/attendance/calculations?"+q.toString(),{cache:"no-store"}),j=await r.json();if(!r.ok)throw Error(j.error);setEvents(j.events??[]);setSelected([]);}catch(e){setError(e instanceof Error?e.message:"Unable to load accepted biometric events.");}};
-  void run();
+  const id=window.setTimeout(()=>{
+   if(source!=="biometric"||!employee||!date){setEvents([]);setSelected([]);return;}
+   const run=async()=>{try{const q=new URLSearchParams({employee_id:employee,date}),r=await fetch("/api/attendance/calculations?"+q.toString(),{cache:"no-store"}),j=await r.json();if(!r.ok)throw Error(j.error);setEvents(j.events??[]);setSelected([]);}catch(e){setError(e instanceof Error?e.message:"Unable to load accepted biometric events.");}};
+   void run();
+  },0);
+  return()=>window.clearTimeout(id);
  },[source,employee,date]);
  async function calculate(e:FormEvent){
   e.preventDefault();setBusy(true);setError("");setNotice("");
