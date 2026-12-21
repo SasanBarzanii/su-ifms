@@ -14,11 +14,10 @@ BEGIN
  IF v_period.created_by=NEW.decided_by THEN RAISE EXCEPTION 'A financial impact period creator cannot approve their own period.'; END IF;
  IF NEW.decision='approved' THEN
   IF v_period.period_status='calculated' AND (
-   cardinality(v_period.impact_ids)<1 OR cardinality(v_period.impact_ids)<>v_period.impact_count
-   OR v_period.total_amount IS NULL OR v_period.currency_code IS NULL
+   cardinality(v_period.impact_ids)<1 OR v_period.total_amount IS NULL OR v_period.currency_code IS NULL
   ) THEN RAISE EXCEPTION 'A calculated period must contain fully resolved impacts, a total and one currency.'; END IF;
   IF v_period.period_status='no_impact' AND (
-   cardinality(v_period.impact_ids)<>0 OR cardinality(v_period.impact_ids)<>0
+   cardinality(v_period.impact_ids)<>0
    OR v_period.total_amount IS NOT NULL OR v_period.currency_code IS NOT NULL
   ) THEN RAISE EXCEPTION 'A no-impact period must contain no financial impacts, total or currency.'; END IF;
   IF v_period.period_status NOT IN('calculated','no_impact') THEN
