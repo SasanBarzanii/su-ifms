@@ -35,7 +35,7 @@ export async function GET(request:Request){
    const current=latest.get(key);if(!current||p.version>current.version)latest.set(key,p);
   }
   const eligiblePeriods=Array.from(latest.values()).filter(p=>{
-   if(!approved.has(p.id)||!Array.isArray(p.impact_ids))return false;
+   if(priorHandoffs.has(p.id)||!approved.has(p.id)||!Array.isArray(p.impact_ids))return false;
    const priorVersions=(periods.data??[]).filter(q=>q.employee_id===p.employee_id&&q.period_start===p.period_start&&q.period_end===p.period_end&&q.version<p.version);
    const previous=priorVersions.map(q=>priorHandoffs.get(q.id)).filter(Boolean);
    if(previous.some(h=>!ackMap.has(h!.batch_id)))return false;
