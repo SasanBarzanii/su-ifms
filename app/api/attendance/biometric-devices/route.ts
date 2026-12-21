@@ -7,7 +7,7 @@ export async function GET(){
  try{
   if(!(await requirePermission("attendance","manage_devices"))&&!(await requirePermission("attendance","approve_devices"))&&!(await requirePermission("attendance","manage_device_mappings"))&&!(await requirePermission("attendance","approve_device_mappings")))return NextResponse.json({error:"Device or mapping management permission is required."},{status:403});
   const s=await createClient(),[d,a,runs]=await Promise.all([
-   s.from("attendance_biometric_devices").select("id,device_code,display_name,vendor_name,adapter_key,connection_type,endpoint_url,timezone_name,credential_reference,connection_options,created_by,created_at").order("created_at",{ascending:false}).limit(1000),
+   s.from("attendance_biometric_devices").select("id,device_code,display_name,vendor_name,adapter_key,connection_type,timezone_name,created_by,created_at").order("created_at",{ascending:false}).limit(1000),
    s.from("attendance_biometric_device_decisions").select("device_id,decision,decision_note,decided_by,decided_at").limit(1000),
    s.from("attendance_biometric_sync_runs").select("id,device_id,status,started_at,finished_at,received_count,stored_count,duplicate_count,rejected_count,error_summary").order("created_at",{ascending:false}).limit(3000)
   ]);
