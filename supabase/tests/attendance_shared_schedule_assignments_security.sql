@@ -41,8 +41,14 @@ BEGIN
   OR position('ambiguous' in def)=0 OR position('not_assigned' in def)=0 THEN
   RAISE EXCEPTION 'Schedule resolver must implement approved individual > group > department precedence and explicit unresolved states';
  END IF;
- IF NOT has_function_privilege('authenticated','public.attendance_resolved_schedule(uuid,date)','EXECUTE') THEN
-  RAISE EXCEPTION 'Authenticated users need the permission-checked schedule resolver';
+ IF NOT has_function_privilege('authenticated','public.attendance_resolved_schedule(uuid,date)','EXECUTE')
+  OR NOT has_function_privilege('authenticated','public.attendance_schedule_assignment_preview(text,uuid,date)','EXECUTE') THEN
+  RAISE EXCEPTION 'Authenticated users need permission-checked schedule resolution and preview RPCs';
+ END IF;
+ SELECT pg_get_functiondef('public.attendance_schedule_assignment_preview(text,uuid,date)'::regprocedure) INTO def;
+ IF position('has_individual_override' in def)=0 OR position('attendance_schedule_group_member_decisions' in def)=0
+  OR position('hr_employee_assignments' in def)=0 THEN
+  RAISE EXCEPTION 'Schedule preview must enumerate eligible employees and identify individual overrides';
  END IF;
 END;
 $attendance_shared_schedules$;
