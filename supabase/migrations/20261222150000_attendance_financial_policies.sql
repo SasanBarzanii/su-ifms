@@ -465,12 +465,12 @@ CREATE OR REPLACE FUNCTION public.attendance_calculate_financial_impacts(
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
 DECLARE
- v_run public.attendance_calculation_runs%ROWTYPE; v_event_types text[]:=ARRAY[]::text[]; v_event text;
+ v_run public.attendance_calculation_runs%ROWTYPE; v_event_types text[]:=ARRAY[]::text[]; v_custom_events text[]:=ARRAY[]::text[]; v_event text;
  v_quantity numeric; v_unit text; v_class_count integer; v_policy_count integer; v_class_id uuid; v_policy public.attendance_financial_policy_versions%ROWTYPE;
  v_rule jsonb; v_rules jsonb; v_method text; v_status text; v_reason text; v_amount numeric; v_currency varchar(3);
  v_vars jsonb; v_result jsonb:='[]'::jsonb; v_existing public.attendance_financial_impacts%ROWTYPE; v_impact_id uuid;
  v_policy_candidates uuid[]; v_event_index integer; v_expected integer; v_observed integer; v_scope text;
- v_top_priority integer; v_null_priority_count integer; v_top_count integer;
+ v_top_priority integer; v_null_priority_count integer; v_top_count integer; v_other_event_reason text;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('attendance','calculate_financial_impacts') OR NOT public.has_permission('attendance','view') OR NOT public.has_permission('hr','view') THEN
   RAISE EXCEPTION 'Attendance financial impact calculation and HR view permissions are required.' USING ERRCODE='42501';
@@ -488,12 +488,17 @@ BEGIN
  ELSIF v_run.classification='late' THEN v_event_types:=ARRAY['lateness'];
  ELSIF v_run.classification='early_departure' THEN v_event_types:=ARRAY['early_departure'];
  ELSIF v_run.classification='late_and_early_departure' THEN v_event_types:=ARRAY['lateness','early_departure'];
- ELSE RETURN jsonb_build_array(jsonb_build_object('status','no_impact','reason','The approved attendance classification does not create a financial event.')); END IF;
+ ELSE v_event_types:=ARRAY[]::text[]; END IF;
+ SELECT COALESCE(array_agg(e.event_code ORDER BY e.created_at),'{}'::text[]) INTO v_custom_events
+ FROM public.attendance_financial_other_events e JOIN public.attendance_financial_other_event_decisions ed ON ed.other_event_id=e.id AND ed.decision='approved'
+ WHERE e.calculation_run_id=p_calculation_run_id;
+ v_event_types:=v_event_types||v_custom_events;
+ IF cardinality(v_event_types)=0 THEN RETURN jsonb_build_array(jsonb_build_object('status','no_impact','reason','No approved financial event is associated with this Attendance calculation.')); END IF;
  SELECT count(*) INTO v_class_count FROM public.attendance_employee_financial_classifications a
  JOIN public.attendance_employee_financial_classification_decisions d ON d.assignment_id=a.id AND d.decision='approved'
  WHERE a.employee_id=v_run.employee_id AND a.effective_from<=v_run.attendance_date AND (a.effective_to IS NULL OR a.effective_to>=v_run.attendance_date);
  FOR v_event_index IN 1..cardinality(v_event_types) LOOP
-  v_event:=v_event_types[v_event_index];v_method:=NULL;v_status:='needs_configuration';v_reason:='No approved employee financial classification or matching policy is configured.';v_amount:=NULL;v_currency:=NULL;v_policy.id:=NULL;v_class_id:=NULL;v_rule:='{}'::jsonb;v_quantity:=NULL;v_unit:=NULL;
+  v_event:=v_event_types[v_event_index];v_method:=NULL;v_other_event_reason:=NULL;v_status:='needs_configuration';v_reason:='No approved employee financial classification or matching policy is configured.';v_amount:=NULL;v_currency:=NULL;v_policy.id:=NULL;v_class_id:=NULL;v_rule:='{}'::jsonb;v_quantity:=NULL;v_unit:=NULL;
   IF v_class_count=0 THEN
    v_status:='needs_configuration';
   ELSE
@@ -525,10 +530,16 @@ BEGIN
      AND p.effective_from<=v_run.attendance_date AND (p.effective_to IS NULL OR p.effective_to>=v_run.attendance_date)
      AND (v_policy_count=1 OR p.policy_priority=v_top_priority) LIMIT 1;
     v_class_id:=v_policy.classification_value_id;
-    v_rule:=v_policy.rules->v_event;v_method:=v_rule->>'method';v_currency:=v_rule->>'currency_code';
+    IF v_event IN('full_day_absence','partial_absence','lateness','early_departure') THEN v_rule:=v_policy.rules->v_event;
+    ELSE SELECT x.value->'rule' INTO v_rule FROM jsonb_array_elements(v_policy.rules->'other_events') x(value) WHERE x.value->>'event_code'=v_event LIMIT 1; END IF;
+    v_rule:=COALESCE(v_rule,'{}'::jsonb);v_method:=v_rule->>'method';v_currency:=v_rule->>'currency_code';
     IF v_method IS NULL THEN v_status:='needs_configuration';v_reason:='The matching approved financial policy has no configured rule for this event.';
     ELSE
-     IF v_event='full_day_absence' THEN v_quantity:=1;v_unit:='day';
+     IF v_event NOT IN('full_day_absence','partial_absence','lateness','early_departure') THEN
+      SELECT e.quantity,e.quantity_unit,e.event_reason INTO v_quantity,v_unit,v_other_event_reason FROM public.attendance_financial_other_events e
+      JOIN public.attendance_financial_other_event_decisions ed ON ed.other_event_id=e.id AND ed.decision='approved'
+      WHERE e.calculation_run_id=p_calculation_run_id AND e.event_code=v_event;
+     ELSIF v_event='full_day_absence' THEN v_quantity:=1;v_unit:='day';
      ELSIF v_event='partial_absence' THEN
       IF v_run.schedule_id IS NOT NULL THEN
        SELECT count(*) INTO v_expected FROM public.attendance_work_schedules s
@@ -579,7 +590,7 @@ BEGIN
    VALUES(p_calculation_run_id,v_run.employee_id,v_run.attendance_date,v_event,v_class_id,v_policy.id,v_rule,v_quantity,v_unit,
     CASE WHEN v_rule ? 'base_reference' THEN v_rule->>'base_reference' ELSE NULL END,
     CASE WHEN p_base_amount IS NOT NULL THEN p_base_amount ELSE NULL END,
-    v_amount,v_currency,v_status,jsonb_build_object('method',v_method,'quantity',v_quantity,'quantity_unit',v_unit,'rule',v_rule),v_reason,auth.uid())
+    v_amount,v_currency,v_status,jsonb_build_object('method',v_method,'quantity',v_quantity,'quantity_unit',v_unit,'rule',v_rule,'source_event_reason',v_other_event_reason),CASE WHEN v_other_event_reason IS NULL THEN v_reason ELSE v_reason||' '||v_other_event_reason END,auth.uid())
    RETURNING id INTO v_impact_id;
   END IF;
   v_result:=v_result||jsonb_build_array(jsonb_build_object('id',v_impact_id,'event_type',v_event,'status',v_status,'amount',v_amount,'currency_code',v_currency,'reason',v_reason));
