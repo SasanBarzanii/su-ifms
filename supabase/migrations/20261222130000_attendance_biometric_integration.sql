@@ -313,8 +313,22 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'Only an approved biometric device can import events.'; END IF;
  IF v_device.adapter_key<>p_adapter_key THEN RAISE EXCEPTION 'The adapter does not match the approved device configuration.'; END IF;
  v_received:=jsonb_array_length(p_events);
- IF EXISTS(SELECT 1 FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at timestamptz,event_kind text)
-  WHERE x.source_event_key IS NULL OR length(btrim(x.source_event_key))<>64 OR x.source_event_key !~ '^[0-9a-fA-F]{64}
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_events) AS x(value)
+   WHERE jsonb_typeof(x.value)<>'object'
+    OR NOT (x.value ?& ARRAY['source_event_key','device_user_key','occurred_at','event_kind'])
+    OR (x.value-ARRAY['source_event_key','device_user_key','occurred_at','event_kind'])<>'{}'::jsonb) THEN
+   RAISE EXCEPTION 'Each biometric event must contain exactly the four allowlisted event fields.';
+  END IF;
+  IF EXISTS(SELECT 1 FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at timestamptz,event_kind text)
+   WHERE x.source_event_key IS NULL OR length(btrim(x.source_event_key))<>64 OR x.source_event_key !~ '^[0-9a-fA-F]{64}$'
+    OR x.device_user_key IS NULL OR length(btrim(x.device_user_key)) NOT BETWEEN 1 AND 200
+    OR x.occurred_at IS NULL OR x.event_kind NOT IN('entry','exit','unknown')) THEN
+   RAISE EXCEPTION 'Each event must contain a SHA-256 source fingerprint, device identity key, timestamp and event kind.';
+  END IF;
+  IF EXISTS(SELECT x.source_event_key FROM jsonb_to_recordset(p_events) AS x(source_event_key text)
+   GROUP BY x.source_event_key HAVING count(*)>1) THEN
+   RAISE EXCEPTION 'A batch cannot contain the same source event fingerprint more than once.';
+  END IF;
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_device_id::text,0));
  SELECT count(*) INTO v_duplicates FROM jsonb_to_recordset(p_events) AS x(source_event_key text)
  WHERE EXISTS(SELECT 1 FROM public.attendance_biometric_events e WHERE e.device_id=p_device_id AND e.source_event_key=x.source_event_key);
