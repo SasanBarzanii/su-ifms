@@ -275,7 +275,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
 DECLARE
  v_employee public.hr_employees%ROWTYPE; v_day date; v_schedule jsonb; v_mode jsonb; v_schedule_id uuid; v_shifts integer;
- v_run public.attendance_calculation_runs%ROWTYPE; v_decision text; v_expected_events integer; v_custom_events integer; v_actual_impacts integer;
+ v_run public.attendance_calculation_runs%ROWTYPE; v_decision text; v_expected_events integer; v_custom_events integer; v_pending_custom_events integer; v_actual_impacts integer;
  v_status text:='calculated'; v_reasons text[]:=ARRAY[]::text[]; v_impact_count integer; v_bad_impacts integer; v_unapproved_impacts integer;
  v_currency_count integer; v_currency varchar(3); v_total numeric; v_impact_ids uuid[]:=ARRAY[]::uuid[]; v_run_ids uuid[]:=ARRAY[]::uuid[];
  v_breakdown jsonb:='{}'::jsonb; v_version integer; v_supersedes uuid; v_period_id uuid; v_period_days integer;
@@ -338,9 +338,15 @@ BEGIN
    v_reasons:=array_append(v_reasons,'The daily Attendance calculation requires review or configuration on '||v_day::text||'.');CONTINUE;
   END IF;
   v_expected_events:=CASE v_run.classification WHEN 'full_day_absence' THEN 1 WHEN 'partial_absence' THEN 1 WHEN 'late' THEN 1 WHEN 'early_departure' THEN 1 WHEN 'late_and_early_departure' THEN 2 ELSE 0 END;
-  SELECT count(*) INTO v_custom_events FROM public.attendance_financial_other_events e
-  JOIN public.attendance_financial_other_event_decisions d ON d.other_event_id=e.id AND d.decision='approved'
+  SELECT count(*) FILTER(WHERE d.decision='approved'),count(*) FILTER(WHERE d.decision IS NULL)
+  INTO v_custom_events,v_pending_custom_events
+  FROM public.attendance_financial_other_events e
+  LEFT JOIN public.attendance_financial_other_event_decisions d ON d.other_event_id=e.id
   WHERE e.calculation_run_id=v_run.id;
+  IF v_pending_custom_events>0 THEN
+   v_status:=CASE WHEN v_status='needs_configuration' THEN v_status ELSE 'needs_review' END;
+   v_reasons:=array_append(v_reasons,'One or more additional attendance events are awaiting independent approval on '||v_day::text||'.');
+  END IF;
   v_expected_events:=v_expected_events+v_custom_events;
   SELECT count(*) INTO v_actual_impacts FROM public.attendance_financial_impacts i WHERE i.calculation_run_id=v_run.id;
   IF v_actual_impacts<v_expected_events THEN
