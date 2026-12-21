@@ -350,8 +350,11 @@ BEGIN
   v_expected_events:=v_expected_events+v_custom_events;
   SELECT count(*) INTO v_actual_impacts FROM public.attendance_financial_impacts i WHERE i.calculation_run_id=v_run.id;
   IF v_actual_impacts<v_expected_events THEN
-   v_status:=CASE WHEN v_status='needs_configuration' THEN v_status ELSE 'needs_configuration' END;
+   v_status:='needs_configuration';
    v_reasons:=array_append(v_reasons,'One or more attendance financial events have no calculated policy impact for '||v_day::text||'.');
+  ELSIF v_actual_impacts>v_expected_events THEN
+   v_status:=CASE WHEN v_status='needs_configuration' THEN v_status ELSE 'needs_review' END;
+   v_reasons:=array_append(v_reasons,'Unexpected or superseded financial impacts exist for '||v_day::text||'; the period cannot include them automatically.');
   END IF;
  END LOOP;
  SELECT count(*),count(*) FILTER(WHERE i.impact_status<>'calculated' OR i.proposed_amount IS NULL OR i.currency_code IS NULL),
