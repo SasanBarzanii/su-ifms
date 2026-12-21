@@ -20,7 +20,7 @@ BEGIN
   OR position('schedule work-date window' in def)=0 THEN
   RAISE EXCEPTION 'Calculation evidence must be tied to approved register records or accepted employee biometric events within the schedule date window';
  END IF;
- IF NOT has_table_privilege('authenticated','public.attendance_calculation_runs','INSERT')=false THEN
+ IF has_table_privilege('authenticated','public.attendance_calculation_runs','INSERT') THEN
   RAISE EXCEPTION 'Calculation runs must not permit direct authenticated inserts';
  END IF;
  SELECT pg_get_functiondef('public.attendance_calculation_event_options(uuid,date)'::regprocedure) INTO def;
