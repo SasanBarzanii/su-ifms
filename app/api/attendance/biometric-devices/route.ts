@@ -6,12 +6,14 @@ const timeZoneOk=(v:unknown)=>{if(typeof v!=="string"||!v.trim())return false;tr
 export async function GET(){
  try{
   if(!(await requirePermission("attendance","manage_devices"))&&!(await requirePermission("attendance","approve_devices")))return NextResponse.json({error:"Attendance and HR view permissions are required."},{status:403});
-  const s=await createClient(),[d,a]=await Promise.all([
+  const s=await createClient(),[d,a,runs]=await Promise.all([
    s.from("attendance_biometric_devices").select("id,device_code,display_name,vendor_name,adapter_key,connection_type,endpoint_url,timezone_name,credential_reference,connection_options,created_by,created_at").order("created_at",{ascending:false}).limit(1000),
-   s.from("attendance_biometric_device_decisions").select("device_id,decision,decision_note,decided_by,decided_at").limit(1000)
+   s.from("attendance_biometric_device_decisions").select("device_id,decision,decision_note,decided_by,decided_at").limit(1000),
+   s.from("attendance_biometric_sync_runs").select("id,device_id,status,started_at,finished_at,received_count,stored_count,duplicate_count,rejected_count,error_summary").order("created_at",{ascending:false}).limit(3000)
   ]);
-  if(d.error||a.error)throw d.error||a.error;const decisions=new Map((a.data??[]).map(x=>[x.device_id,x]));
-  return NextResponse.json({success:true,devices:(d.data??[]).map(x=>({...x,status:decisions.get(x.id)?.decision??"pending"}))},{headers:{"Cache-Control":"no-store"}});
+  if(d.error||a.error||runs.error)throw d.error||a.error||runs.error;const decisions=new Map((a.data??[]).map(x=>[x.device_id,x])),latest=new Map<string,typeof runs.data[number]>();
+  for(const run of runs.data??[])if(!latest.has(run.device_id))latest.set(run.device_id,run);
+  return NextResponse.json({success:true,devices:(d.data??[]).map(x=>({...x,status:decisions.get(x.id)?.decision??"pending",last_sync:latest.get(x.id)??null}))},{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Biometric device lookup failed.");return NextResponse.json({error:"Unable to retrieve biometric devices."},{status:500});}
 }
 export async function POST(request:Request){
