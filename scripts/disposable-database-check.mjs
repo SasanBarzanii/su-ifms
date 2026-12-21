@@ -196,6 +196,9 @@ try {
     "financial_reports_security.sql",
     "general_ledger_rpc_bounds_security.sql",
     "expenses_workflow_security.sql",
+    "attendance_scheduling_security.sql",
+    "attendance_register_security.sql",
+    "attendance_holiday_calendars_security.sql",
   ];
   for (const name of testNames) {
     psql(dbContainer, readFileSync(path.join(tempTests, name), "utf8"));
