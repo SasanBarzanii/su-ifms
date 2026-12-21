@@ -207,8 +207,10 @@ BEGIN
    IF jsonb_typeof(v_shift)<>'object'
     OR COALESCE(v_shift->>'start_time','') !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
     OR COALESCE(v_shift->>'end_time','') !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
-    OR COALESCE(v_shift->>'end_day_offset','') !~ '^[01]
-    RAISE EXCEPTION 'Each shift requires valid start/end times, end_day_offset and explicit break_minutes (number or null).';
+    OR COALESCE(v_shift->>'end_day_offset','') !~ '^[01]$'
+    OR NULLIF(btrim(v_shift->>'shift_type'),'') IS NULL
+    OR NOT(v_shift ? 'break_minutes') THEN
+    RAISE EXCEPTION 'Each shift requires a configured shift_type, valid start/end times, end_day_offset and explicit break_minutes (number or null).';
    END IF;
    IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_policy->'shift_types') x WHERE x->>'value'=v_shift->>'shift_type') THEN
     RAISE EXCEPTION 'Each shift type must match the approved Attendance policy.';
