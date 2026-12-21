@@ -246,10 +246,10 @@ REVOKE ALL ON FUNCTION public.attendance_resolved_schedule(uuid,date) FROM PUBLI
 GRANT EXECUTE ON FUNCTION public.attendance_resolved_schedule(uuid,date) TO authenticated;
 
 CREATE TRIGGER attendance_schedule_groups_audit AFTER INSERT ON public.attendance_schedule_groups
- FOR EACH ROW EXECUTE FUNCTION public.audit_hr_record();
+ FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
 CREATE TRIGGER attendance_schedule_group_members_audit AFTER INSERT ON public.attendance_schedule_group_members
- FOR EACH ROW EXECUTE FUNCTION public.audit_hr_record();
+ FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
 CREATE TRIGGER attendance_shared_schedule_assignments_audit AFTER INSERT ON public.attendance_shared_schedule_assignments
- FOR EACH ROW EXECUTE FUNCTION public.audit_hr_record();
+ FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
 CREATE TRIGGER attendance_shared_schedule_decisions_audit AFTER INSERT ON public.attendance_shared_schedule_assignment_decisions
- FOR EACH ROW EXECUTE FUNCTION public.audit_hr_record();
+ FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
