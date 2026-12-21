@@ -1,0 +1,126 @@
+"use client";
+
+import {useCallback,useEffect,useMemo,useState} from "react";
+
+type Option={value:string;label?:string;label_en?:string;label_ku?:string;label_ar?:string};
+type Policy={schedule_types?:Option[];time_zones?:Option[];allow_overnight_shifts?:boolean|null;allow_split_shifts?:boolean|null;allow_overlapping_schedule_assignments?:boolean|null};
+type Schedule={id:string;schedule_code:string;name:string;name_ku:string|null;name_ar:string|null;schedule_type:string;time_zone:string;effective_from:string;effective_to:string|null;weekly_pattern:unknown;status:string;created_by:string};
+type Assignment={id:string;employee_id:string;schedule_id:string;effective_from:string;effective_to:string|null;assignment_note:string|null;status:string;created_by:string};
+type Employee={id:string;employee_number:string;full_name:string};
+const emptyPattern=()=>JSON.stringify(Array.from({length:7},(_,i)=>({weekday:i+1,shifts:[]})),null,2);
+const dateNow=()=>new Date().toISOString().slice(0,10);
+const optionLabel=(o:Option,language:"EN"|"KU"|"AR")=>o["label_"+language.toLowerCase() as "label_en"|"label_ku"|"label_ar"]??o.label??o.value;
+
+export default function AttendanceSchedulingPanel({permissions,language}:{permissions:string[];language:"EN"|"KU"|"AR"}){
+ const rtl=language!=="EN";
+ const words={
+  EN:{title:"Attendance & Scheduling",intro:"Configure approved work schedules and employee assignments. Attendance capture and correction workflows are the next delivery.",schedules:"Work schedules",assignments:"Employee assignments",code:"Schedule code",name:"Schedule name",type:"Schedule type",zone:"Time zone",from:"Effective from",to:"Effective to (optional)",pattern:"Weekly pattern (JSON)",patternHint:"All seven ISO weekdays must be present. Use an empty shifts array for a non-working day. Each shift requires start_time, end_time, end_day_offset (0 or 1), and break_minutes (number or null).",create:"Create schedule draft",employee:"Employee",schedule:"Approved schedule",note:"Assignment note",assign:"Create assignment draft",save:"Save draft",approve:"Approve",reject:"Reject",pending:"Pending",approved:"Approved",rejected:"Rejected",noSchedules:"No work schedules recorded.",noAssignments:"No employee schedule assignments recorded.",loading:"Loading Attendance records…",refresh:"Refresh",policyMissing:"Attendance policy is not configured. Create and approve attendance.options in Settings & Users → Institutional Configuration before creating schedules.",needPolicy:"Configure schedule types and time zones before creating schedules.",employeeAccess:"Employee assignment requires both Attendance assignment permission and HR employee-register view permission.",error:"Unable to load Attendance records.",saved:"Draft saved.",decisionSaved:"Decision recorded.",failed:"Unable to complete the request.",scheduleInfo:"Schedules retain their approved policy version and cannot be silently edited. Create a new version for a change.",noPermission:"You do not have permission to view Attendance & Scheduling.",empty:"No records yet."},
+  KU:{title:"ئامادەبوون و خشتەی کار",intro:"خشتەکانی کاری پەسەندکراو و دابەشکردنی کارمەندان ڕێکبخە. تۆمارکردن و ڕاستکردنەوەی ئامادەبوون لە قۆناغی داهاتوودایە.",schedules:"خشتەکانی کار",assignments:"دابەشکردنی کارمەندان",code:"کۆدی خشتە",name:"ناوی خشتە",type:"جۆری خشتە",zone:"ناوچەی کاتی",from:"کاریگەرە لە",to:"کاریگەرە تا (ئارەزوومەندانە)",pattern:"شێوازی هەفتانە (JSON)",patternHint:"هەموو حەوت ڕۆژی ISO دەبێت هەبن. بۆ ڕۆژی پشوودار shifts بەتاڵ بهێڵەرەوە. هەر شیفتێک پێویستی بە start_time و end_time و end_day_offset و break_minutes هەیە.",create:"دروستکردنی ڕەشنووسی خشتە",employee:"کارمەند",schedule:"خشتەی پەسەندکراو",note:"تێبینی دابەشکردن",assign:"دروستکردنی ڕەشنووسی دابەشکردن",save:"پاشەکەوتی ڕەشنووس",approve:"پەسەندکردن",reject:"ڕەتکردنەوە",pending:"چاوەڕوان",approved:"پەسەندکراو",rejected:"ڕەتکراوەتەوە",noSchedules:"هیچ خشتەیەکی کار تۆمار نەکراوە.",noAssignments:"هیچ دابەشکردنێکی خشتەی کار تۆمار نەکراوە.",loading:"تۆمارەکانی ئامادەبوون بار دەکرێن…",refresh:"نوێکردنەوە",policyMissing:"سیاسەتی ئامادەبوون ڕێکنەخراوە. پێش دروستکردنی خشتە، attendance.options لە ڕێکخستنی دامەزراوەیی دروست و پەسەند بکە.",needPolicy:"پێش دروستکردنی خشتە، جۆری خشتە و ناوچەی کاتی ڕێکبخە.",employeeAccess:"دابەشکردنی کارمەند پێویستی بە مۆڵەتی دابەشکردنی Attendance و مۆڵەتی بینینی تۆماری HR هەیە.",error:"بارکردنی تۆمارەکانی ئامادەبوون سەرکەوتوو نەبوو.",saved:"ڕەشنووس پاشەکەوت کرا.",decisionSaved:"بڕیار تۆمار کرا.",failed:"تەواوکردنی داواکارییەکە سەرکەوتوو نەبوو.",scheduleInfo:"خشتەکان وەشانی سیاسەتی پەسەندکراوی خۆیان دەپارێزن و بە نهێنی دەستکاری ناکرێن. بۆ گۆڕانکاری وەشانێکی نوێ دروست بکە.",noPermission:"مۆڵەتی بینینی ئامادەبوون و خشتەی کار نییە.",empty:"هێشتا هیچ تۆمارێک نییە."},
+  AR:{title:"الحضور والجدولة",intro:"قم بإعداد جداول العمل المعتمدة وتعيينات الموظفين. تسجيل الحضور والتصحيحات ضمن التسليم التالي.",schedules:"جداول العمل",assignments:"تعيينات الموظفين",code:"رمز الجدول",name:"اسم الجدول",type:"نوع الجدول",zone:"المنطقة الزمنية",from:"ساري من",to:"ساري حتى (اختياري)",pattern:"النمط الأسبوعي (JSON)",patternHint:"يجب تضمين أيام ISO السبعة. اترك مصفوفة shifts فارغة ليوم غير عامل. يتطلب كل دوام start_time وend_time وend_day_offset وbreak_minutes.",create:"إنشاء مسودة جدول",employee:"الموظف",schedule:"الجدول المعتمد",note:"ملاحظة التعيين",assign:"إنشاء مسودة تعيين",save:"حفظ المسودة",approve:"موافقة",reject:"رفض",pending:"قيد الانتظار",approved:"معتمد",rejected:"مرفوض",noSchedules:"لا توجد جداول عمل مسجلة.",noAssignments:"لا توجد تعيينات جداول للموظفين.",loading:"جارٍ تحميل سجلات الحضور…",refresh:"تحديث",policyMissing:"لم تتم تهيئة سياسة الحضور. أنشئ واعتمد attendance.options في الإعدادات المؤسسية قبل إنشاء الجداول.",needPolicy:"قم بإعداد أنواع الجداول والمناطق الزمنية قبل إنشاء الجداول.",employeeAccess:"يتطلب تعيين الموظفين صلاحية تعيين الحضور وصلاحية عرض سجل الموظفين في الموارد البشرية.",error:"تعذر تحميل سجلات الحضور.",saved:"تم حفظ المسودة.",decisionSaved:"تم تسجيل القرار.",failed:"تعذر إكمال العملية.",scheduleInfo:"تحتفظ الجداول بإصدار السياسة المعتمد ولا يمكن تعديلها بصمت. أنشئ إصداراً جديداً عند التغيير.",noPermission:"ليست لديك صلاحية عرض الحضور والجدولة.",empty:"لا توجد سجلات بعد."}
+ } as const;
+ const t=words[language];
+ const [tab,setTab]=useState<"schedules"|"assignments">("schedules");
+ const [schedules,setSchedules]=useState<Schedule[]>([]);
+ const [assignments,setAssignments]=useState<Assignment[]>([]);
+ const [employees,setEmployees]=useState<Employee[]>([]);
+ const [policy,setPolicy]=useState<Policy>({});
+ const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
+ const [code,setCode]=useState(""),[name,setName]=useState(""),[scheduleType,setScheduleType]=useState(""),[zone,setZone]=useState(""),[from,setFrom]=useState(""),[to,setTo]=useState(""),[pattern,setPattern]=useState(emptyPattern());
+ const [employeeId,setEmployeeId]=useState(""),[scheduleId,setScheduleId]=useState(""),[assignmentFrom,setAssignmentFrom]=useState(""),[assignmentTo,setAssignmentTo]=useState(""),[assignmentNote,setAssignmentNote]=useState("");
+ const canView=permissions.includes("attendance.view"),canManageSchedules=permissions.includes("attendance.manage_schedules"),canApproveSchedules=permissions.includes("attendance.approve_schedules"),canManageAssignments=permissions.includes("attendance.manage_assignments"),canApproveAssignments=permissions.includes("attendance.approve_assignments"),canAssignWithEmployeeAccess=canManageAssignments&&permissions.includes("hr.view");
+ const scheduleOptions=policy.schedule_types??[],zoneOptions=policy.time_zones??[];
+ const load=useCallback(async()=>{
+  setLoading(true);setError("");
+  try{
+   const [a,b,c]=await Promise.all([
+    fetch("/api/attendance/schedules",{cache:"no-store"}),
+    fetch("/api/attendance/assignments",{cache:"no-store"}),
+    fetch("/api/attendance/policy-options?date="+dateNow(),{cache:"no-store"})
+   ]);
+   const [x,y,z]=await Promise.all([a.json(),b.json(),c.json()]);
+   if(!a.ok||!b.ok||!c.ok)throw new Error(x.error||y.error||z.error||t.error);
+   setSchedules(x.schedules??[]);setAssignments(y.assignments??[]);setPolicy(z.policyOptions??{});
+   if(canAssignWithEmployeeAccess){
+    const er=await fetch("/api/attendance/employee-options",{cache:"no-store"}),ed=await er.json();
+    if(!er.ok)throw new Error(ed.error||t.employeeAccess);
+    setEmployees(ed.employees??[]);
+   }
+  }catch(e){setError(e instanceof Error?e.message:t.error);}
+  finally{setLoading(false);}
+ },[canAssignWithEmployeeAccess,t.error,t.employeeAccess]);
+ useEffect(()=>{const id=window.setTimeout(()=>void load(),0);return()=>window.clearTimeout(id);},[load]);
+ const approvedSchedules=useMemo(()=>schedules.filter(s=>s.status==="approved"),[schedules]);
+ async function submitSchedule(e:React.FormEvent<HTMLFormElement>){
+  e.preventDefault();setBusy(true);setError("");setNotice("");
+  let weekly_pattern:unknown;
+  try{weekly_pattern=JSON.parse(pattern);}catch{setError("Weekly pattern must be valid JSON.");setBusy(false);return;}
+  try{
+   const r=await fetch("/api/attendance/schedules",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({schedule_code:code,name,schedule_type:scheduleType,time_zone:zone,effective_from:from,effective_to:to||null,weekly_pattern})});
+   const d=await r.json();if(!r.ok)throw new Error(d.error||t.failed);
+   setCode("");setName("");setScheduleType("");setZone("");setFrom("");setTo("");setPattern(emptyPattern());setNotice(t.saved);await load();
+  }catch(e){setError(e instanceof Error?e.message:t.failed);}finally{setBusy(false);}
+ }
+ async function submitAssignment(e:React.FormEvent<HTMLFormElement>){
+  e.preventDefault();setBusy(true);setError("");setNotice("");
+  try{
+   const r=await fetch("/api/attendance/assignments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({employee_id:employeeId,schedule_id:scheduleId,effective_from:assignmentFrom,effective_to:assignmentTo||null,assignment_note:assignmentNote||null})});
+   const d=await r.json();if(!r.ok)throw new Error(d.error||t.failed);
+   setEmployeeId("");setScheduleId("");setAssignmentFrom("");setAssignmentTo("");setAssignmentNote("");setNotice(t.saved);await load();
+  }catch(e){setError(e instanceof Error?e.message:t.failed);}finally{setBusy(false);}
+ }
+ async function decide(url:string,idField:"schedule_id"|"assignment_id",id:string,decision:"approved"|"rejected"){
+  setBusy(true);setError("");setNotice("");
+  try{const r=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({[idField]:id,decision})});const d=await r.json();if(!r.ok)throw new Error(d.error||t.failed);setNotice(t.decisionSaved);await load();}
+  catch(e){setError(e instanceof Error?e.message:t.failed);}finally{setBusy(false);}
+ }
+ if(!canView)return <p className="rounded-xl border bg-white p-8 text-center">{t.noPermission}</p>;
+ const input="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
+ const status=(s:string)=>s==="approved"?t.approved:s==="rejected"?t.rejected:t.pending;
+ return <section dir={rtl?"rtl":"ltr"} className="space-y-5">
+  <header><h3 className="text-xl font-bold text-[#10294b]">{t.title}</h3><p className="mt-1 text-sm text-slate-500">{t.intro}</p></header>
+  {notice&&<p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+  {error&&<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+  {scheduleOptions.length===0||zoneOptions.length===0?<div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{t.policyMissing}<pre className="mt-3 overflow-x-auto rounded-lg bg-white p-3 text-xs text-slate-700">{JSON.stringify({schedule_types:[],shift_types:[],attendance_statuses:[],holiday_types:[],weekdays:[],event_sources:[],rounding_methods:[],break_policies:[],time_zones:[],allow_overnight_shifts:null,allow_split_shifts:null,allow_overlapping_schedule_assignments:null,manual_attendance_allowed:null,attendance_approval_required:null,grace_period_minutes:null,late_after_minutes:null,early_departure_after_minutes:null,minimum_rest_minutes:null,maximum_daily_minutes:null},null,2)}</pre></div>:null}
+  <div className="flex flex-wrap gap-2">
+   <button type="button" onClick={()=>setTab("schedules")} className={tab==="schedules"?"rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white":"rounded-lg border px-4 py-2 text-sm"}>{t.schedules}</button>
+   <button type="button" onClick={()=>setTab("assignments")} className={tab==="assignments"?"rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white":"rounded-lg border px-4 py-2 text-sm"}>{t.assignments}</button>
+   <button type="button" onClick={()=>void load()} disabled={loading||busy} className="rounded-lg border px-4 py-2 text-sm">{t.refresh}</button>
+  </div>
+  {tab==="schedules"?<>
+   {canManageSchedules&&<form onSubmit={submitSchedule} className="space-y-3 rounded-xl border bg-white p-5">
+    <h4 className="font-semibold text-[#10294b]">{t.create}</h4>
+    <div className="grid gap-3 sm:grid-cols-2">
+     <label className="text-xs font-medium text-slate-600">{t.code}<input required maxLength={50} value={code} onChange={e=>setCode(e.target.value)} className={input}/></label>
+     <label className="text-xs font-medium text-slate-600">{t.name}<input required maxLength={200} value={name} onChange={e=>setName(e.target.value)} className={input}/></label>
+     <label className="text-xs font-medium text-slate-600">{t.type}<select required value={scheduleType} onChange={e=>setScheduleType(e.target.value)} className={input}><option value="">—</option>{scheduleOptions.map(o=><option key={o.value} value={o.value}>{optionLabel(o,language)}</option>)}</select></label>
+     <label className="text-xs font-medium text-slate-600">{t.zone}<select required value={zone} onChange={e=>setZone(e.target.value)} className={input}><option value="">—</option>{zoneOptions.map(o=><option key={o.value} value={o.value}>{optionLabel(o,language)}</option>)}</select></label>
+     <label className="text-xs font-medium text-slate-600">{t.from}<input required type="date" value={from} onChange={e=>setFrom(e.target.value)} className={input}/></label>
+     <label className="text-xs font-medium text-slate-600">{t.to}<input type="date" min={from||undefined} value={to} onChange={e=>setTo(e.target.value)} className={input}/></label>
+    </div>
+    <label className="block text-xs font-medium text-slate-600">{t.pattern}<textarea required rows={12} value={pattern} onChange={e=>setPattern(e.target.value)} className={input+" font-mono text-xs"}/></label>
+    <p className="text-xs text-slate-500">{t.patternHint}</p>
+    <button disabled={busy||scheduleOptions.length===0||zoneOptions.length===0} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.save}</button>
+   </form>}
+   <p className="text-xs text-slate-500">{t.scheduleInfo}</p>
+   <div className="overflow-x-auto rounded-xl border bg-white">
+    {loading?<p className="p-8 text-center text-sm text-slate-500">{t.loading}</p>:schedules.length===0?<p className="p-8 text-center text-sm text-slate-500">{t.noSchedules}</p>:<table className="min-w-full text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">{t.code}</th><th className="p-3">{t.name}</th><th className="p-3">{t.type}</th><th className="p-3">{t.zone}</th><th className="p-3">{t.from}</th><th className="p-3">{t.to}</th><th className="p-3">Status</th><th className="p-3">Decision</th></tr></thead><tbody>{schedules.map(s=><tr key={s.id} className="border-t"><td className="p-3 font-semibold">{s.schedule_code}</td><td className="p-3">{language==="KU"?(s.name_ku||s.name):language==="AR"?(s.name_ar||s.name):s.name}</td><td className="p-3">{s.schedule_type}</td><td className="p-3">{s.time_zone}</td><td className="p-3">{s.effective_from}</td><td className="p-3">{s.effective_to||"—"}</td><td className="p-3">{status(s.status)}</td><td className="p-3">{s.status==="pending"&&canApproveSchedules?<div className="flex gap-2"><button disabled={busy} onClick={()=>void decide("/api/attendance/schedule-decisions","schedule_id",s.id,"approved")} className="rounded bg-emerald-700 px-2 py-1 text-xs text-white">{t.approve}</button><button disabled={busy} onClick={()=>void decide("/api/attendance/schedule-decisions","schedule_id",s.id,"rejected")} className="rounded bg-red-700 px-2 py-1 text-xs text-white">{t.reject}</button></div>:"—"}</td></tr>)}</tbody></table>}
+   </div>
+  </>:<>
+   {canManageAssignments&&!permissions.includes("hr.view")?<p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{t.employeeAccess}</p>:null}
+   {canAssignWithEmployeeAccess&&<form onSubmit={submitAssignment} className="space-y-3 rounded-xl border bg-white p-5">
+    <h4 className="font-semibold text-[#10294b]">{t.assign}</h4>
+    <div className="grid gap-3 sm:grid-cols-2">
+     <label className="text-xs font-medium text-slate-600">{t.employee}<select required value={employeeId} onChange={e=>setEmployeeId(e.target.value)} className={input}><option value="">—</option>{employees.map(e=><option key={e.id} value={e.id}>{e.employee_number} · {e.full_name}</option>)}</select></label>
+     <label className="text-xs font-medium text-slate-600">{t.schedule}<select required value={scheduleId} onChange={e=>setScheduleId(e.target.value)} className={input}><option value="">—</option>{approvedSchedules.map(s=><option key={s.id} value={s.id}>{s.schedule_code} · {s.name}</option>)}</select></label>
+     <label className="text-xs font-medium text-slate-600">{t.from}<input required type="date" value={assignmentFrom} onChange={e=>setAssignmentFrom(e.target.value)} className={input}/></label>
+     <label className="text-xs font-medium text-slate-600">{t.to}<input type="date" min={assignmentFrom||undefined} value={assignmentTo} onChange={e=>setAssignmentTo(e.target.value)} className={input}/></label>
+    </div>
+    <label className="block text-xs font-medium text-slate-600">{t.note}<input maxLength={2000} value={assignmentNote} onChange={e=>setAssignmentNote(e.target.value)} className={input}/></label>
+    <button disabled={busy||approvedSchedules.length===0||employees.length===0} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.save}</button>
+   </form>}
+   <div className="overflow-x-auto rounded-xl border bg-white">
+    {loading?<p className="p-8 text-center text-sm text-slate-500">{t.loading}</p>:assignments.length===0?<p className="p-8 text-center text-sm text-slate-500">{t.noAssignments}</p>:<table className="min-w-full text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">{t.employee}</th><th className="p-3">{t.schedule}</th><th className="p-3">{t.from}</th><th className="p-3">{t.to}</th><th className="p-3">Status</th><th className="p-3">Decision</th></tr></thead><tbody>{assignments.map(a=><tr key={a.id} className="border-t"><td className="p-3">{employees.find(e=>e.id===a.employee_id)?.full_name??a.employee_id}</td><td className="p-3">{schedules.find(s=>s.id===a.schedule_id)?.schedule_code??a.schedule_id}</td><td className="p-3">{a.effective_from}</td><td className="p-3">{a.effective_to||"—"}</td><td className="p-3">{status(a.status)}</td><td className="p-3">{a.status==="pending"&&canApproveAssignments?<div className="flex gap-2"><button disabled={busy} onClick={()=>void decide("/api/attendance/assignment-decisions","assignment_id",a.id,"approved")} className="rounded bg-emerald-700 px-2 py-1 text-xs text-white">{t.approve}</button><button disabled={busy} onClick={()=>void decide("/api/attendance/assignment-decisions","assignment_id",a.id,"rejected")} className="rounded bg-red-700 px-2 py-1 text-xs text-white">{t.reject}</button></div>:"—"}</td></tr>)}</tbody></table>}
+   </div>
+  </>}
+ </section>;
+}
