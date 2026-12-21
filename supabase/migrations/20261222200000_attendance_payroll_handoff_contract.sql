@@ -12,6 +12,8 @@ CREATE TABLE public.attendance_payroll_handoff_batches(
  contract_version text NOT NULL DEFAULT '1.0' CHECK(contract_version='1.0'),
  idempotency_key uuid NOT NULL,
  period_ids uuid[] NOT NULL CHECK(cardinality(period_ids) BETWEEN 1 AND 100),
+ handoff_action text NOT NULL DEFAULT 'initial' CHECK(handoff_action IN('initial','replacement')),
+ supersedes_batch_ids uuid[] NOT NULL DEFAULT ARRAY[]::uuid[],
  requested_impact_ids uuid[] NOT NULL CHECK(cardinality(requested_impact_ids) BETWEEN 1 AND 500),
  period_count integer NOT NULL CHECK(period_count BETWEEN 1 AND 100),
  item_count integer NOT NULL CHECK(item_count BETWEEN 1 AND 500),
@@ -89,7 +91,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
 DECLARE
  v_period_ids uuid[];v_impact_ids uuid[];v_existing public.attendance_payroll_handoff_batches%ROWTYPE;
- v_batch public.attendance_payroll_handoff_batches%ROWTYPE;v_count integer;v_total integer;v_reference text;v_hash text;v_payload jsonb;
+ v_batch public.attendance_payroll_handoff_batches%ROWTYPE;v_count integer;v_total integer;v_reference text;v_hash text;v_payload jsonb;v_action text;v_supersedes uuid[];v_replacements jsonb;v_pending_replacements integer;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('attendance','export_financial_impacts')
   OR NOT public.has_permission('attendance','view') OR NOT public.has_permission('hr','view') THEN
@@ -109,7 +111,7 @@ BEGIN
    RAISE EXCEPTION 'The idempotency key was already used for a different set of Attendance periods.';
   END IF;
   RETURN jsonb_build_object('batch_id',v_existing.id,'batch_reference',v_existing.batch_reference,'contract_version',v_existing.contract_version,
-   'period_count',v_existing.period_count,'item_count',v_existing.item_count,'payload_hash',v_existing.payload_hash,'reused',true);
+   'handoff_action',v_existing.handoff_action,'supersedes_batch_ids',to_jsonb(v_existing.supersedes_batch_ids),'period_count',v_existing.period_count,'item_count',v_existing.item_count,'payload_hash',v_existing.payload_hash,'reused',true);
  END IF;
  IF NOT FOUND THEN
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('attendance-financial-period:'||p.employee_id::text,0))
@@ -128,6 +130,29 @@ BEGIN
     AND newer.version>p.version
   );
  IF v_count>0 THEN RAISE EXCEPTION 'Every exported period must be the latest independently approved calculated version.'; END IF;
+ WITH prior AS (
+  SELECT DISTINCT ON (p.id) p.id AS current_period_id,older.id AS prior_period_id,older.version AS prior_period_version,
+   b.id AS previous_batch_id,a.outcome AS previous_outcome
+  FROM public.attendance_financial_impact_periods p
+  JOIN public.attendance_financial_impact_periods older
+   ON older.employee_id=p.employee_id AND older.period_start=p.period_start AND older.period_end=p.period_end AND older.version<p.version
+  JOIN public.attendance_payroll_handoff_items hi ON hi.period_id=older.id
+  JOIN public.attendance_payroll_handoff_batches b ON b.id=hi.batch_id
+  LEFT JOIN public.attendance_payroll_handoff_acknowledgements a ON a.batch_id=b.id
+  WHERE p.id=ANY(v_period_ids)
+  ORDER BY p.id,older.version DESC,b.created_at DESC
+ )
+ SELECT array_agg(DISTINCT previous_batch_id ORDER BY previous_batch_id),
+  COALESCE(jsonb_agg(jsonb_build_object('period_id',current_period_id,'prior_period_id',prior_period_id,
+   'prior_period_version',prior_period_version,'supersedes_batch_id',previous_batch_id,'previous_outcome',previous_outcome)
+   ORDER BY current_period_id),'[]'::jsonb),
+  count(*) FILTER(WHERE previous_outcome IS NULL)
+ INTO v_supersedes,v_replacements,v_pending_replacements FROM prior;
+ IF COALESCE(v_pending_replacements,0)>0 THEN
+  RAISE EXCEPTION 'A prior Payroll handoff for a superseded period has no acknowledgement; reconcile it before exporting a replacement.';
+ END IF;
+ v_supersedes:=COALESCE(v_supersedes,ARRAY[]::uuid[]);
+ v_action:=CASE WHEN cardinality(v_supersedes)>0 THEN 'replacement' ELSE 'initial' END;
  SELECT COALESCE(sum(cardinality(p.impact_ids)),0)::integer INTO v_total
  FROM public.attendance_financial_impact_periods p WHERE p.id=ANY(v_period_ids);
  SELECT array_agg(x ORDER BY x) INTO v_impact_ids
@@ -149,8 +174,8 @@ BEGIN
  v_reference:='SU-IFMS-ATT-'||to_char(clock_timestamp(),'YYYYMMDD')||'-'||upper(replace(gen_random_uuid()::text,'-',''));
  SELECT jsonb_build_object(
   'schema','su-ifms.attendance.payroll-handoff','contract_version','1.0','batch_reference',v_reference,
-  'consumer_system','PAYROLL','period_count',cardinality(v_period_ids),'period_ids',to_jsonb(v_period_ids),
-  'item_count',cardinality(v_impact_ids),
+  'consumer_system','PAYROLL','handoff_action',v_action,'supersedes_batch_ids',to_jsonb(v_supersedes),'replacements',v_replacements,
+  'period_count',cardinality(v_period_ids),'period_ids',to_jsonb(v_period_ids),'item_count',cardinality(v_impact_ids),
   'items',COALESCE(jsonb_agg(jsonb_build_object(
    'source_system','SU-IFMS','source_table','attendance_financial_impacts','source_id',i.id,
    'period_id',p.id,'period_version',p.version,'period_start',p.period_start,'period_end',p.period_end,
@@ -175,8 +200,8 @@ BEGIN
  JOIN public.hr_employees e ON e.id=i.employee_id
  WHERE i.id=ANY(v_impact_ids);
  v_hash:=md5(v_payload::text);
- INSERT INTO public.attendance_payroll_handoff_batches(batch_reference,idempotency_key,period_ids,requested_impact_ids,period_count,item_count,payload_hash,payload,created_by)
- VALUES(v_reference,p_idempotency_key,v_period_ids,v_impact_ids,cardinality(v_period_ids),cardinality(v_impact_ids),v_hash,v_payload,auth.uid())
+ INSERT INTO public.attendance_payroll_handoff_batches(batch_reference,idempotency_key,period_ids,handoff_action,supersedes_batch_ids,requested_impact_ids,period_count,item_count,payload_hash,payload,created_by)
+ VALUES(v_reference,p_idempotency_key,v_period_ids,v_action,v_supersedes,v_impact_ids,cardinality(v_period_ids),cardinality(v_impact_ids),v_hash,v_payload,auth.uid())
  RETURNING * INTO v_batch;
  INSERT INTO public.attendance_payroll_handoff_items(
   batch_id,period_id,period_version,period_start,period_end,period_decision_id,period_approved_by,period_approved_at,period_approval_note,
@@ -203,7 +228,7 @@ BEGIN
  GET DIAGNOSTICS v_count=ROW_COUNT;
  IF v_count<>cardinality(v_impact_ids) THEN RAISE EXCEPTION 'The complete approved Attendance period set could not be exported.'; END IF;
  RETURN jsonb_build_object('batch_id',v_batch.id,'batch_reference',v_batch.batch_reference,'contract_version',v_batch.contract_version,
-  'period_count',v_batch.period_count,'item_count',v_batch.item_count,'payload_hash',v_batch.payload_hash,'reused',false);
+  'handoff_action',v_batch.handoff_action,'supersedes_batch_ids',to_jsonb(v_batch.supersedes_batch_ids),'period_count',v_batch.period_count,'item_count',v_batch.item_count,'payload_hash',v_batch.payload_hash,'reused',false);
 END $$;
 ALTER FUNCTION public.attendance_prepare_payroll_handoff(uuid[],uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.attendance_prepare_payroll_handoff(uuid[],uuid) FROM PUBLIC,anon,service_role;
