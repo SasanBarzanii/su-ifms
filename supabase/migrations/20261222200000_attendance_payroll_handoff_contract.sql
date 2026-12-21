@@ -165,8 +165,11 @@ BEGIN
  FROM unnest(v_impact_ids) q(id)
  LEFT JOIN public.attendance_financial_impacts i ON i.id=q.id
  LEFT JOIN public.attendance_financial_impact_decisions d ON d.impact_id=i.id AND d.decision='approved'
- WHERE i.id IS NULL OR d.id IS NULL OR i.impact_status<>'calculated'
-  OR i.proposed_amount IS NULL OR i.proposed_amount<0 OR i.currency_code IS NULL OR i.policy_version_id IS NULL;
+ LEFT JOIN public.attendance_financial_impact_periods p ON i.id=ANY(p.impact_ids) AND p.id=ANY(v_period_ids)
+ WHERE i.id IS NULL OR d.id IS NULL OR p.id IS NULL OR i.impact_status<>'calculated'
+  OR i.proposed_amount IS NULL OR i.proposed_amount<0 OR i.currency_code IS NULL OR i.currency_code IS DISTINCT FROM p.currency_code
+  OR i.employee_id IS DISTINCT FROM p.employee_id OR i.attendance_date NOT BETWEEN p.period_start AND p.period_end
+  OR i.policy_version_id IS NULL;
  IF v_count>0 THEN RAISE EXCEPTION 'Every period item must have an independent approval and a fully calculated amount and currency.'; END IF;
  IF EXISTS(SELECT 1 FROM public.attendance_payroll_handoff_items x WHERE x.impact_id=ANY(v_impact_ids)) THEN
   RAISE EXCEPTION 'One or more Attendance impacts have already been included in a Payroll handoff.';
