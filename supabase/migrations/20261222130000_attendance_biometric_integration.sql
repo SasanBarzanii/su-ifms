@@ -319,7 +319,7 @@ BEGIN
     OR (x.value-ARRAY['source_event_key','device_user_key','occurred_at','event_kind'])<>'{}'::jsonb) THEN
    RAISE EXCEPTION 'Each biometric event must contain exactly the four allowlisted event fields.';
   END IF;
-  IF EXISTS(SELECT 1 FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at timestamptz,event_kind text)
+  IF EXISTS(SELECT 1 FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at text,event_kind text)
    WHERE x.source_event_key IS NULL OR length(btrim(x.source_event_key))<>64 OR x.source_event_key !~ '^[0-9a-fA-F]{64}$'
     OR x.device_user_key IS NULL OR length(btrim(x.device_user_key)) NOT BETWEEN 1 AND 200
     OR x.occurred_at IS NULL OR x.event_kind NOT IN('entry','exit','unknown')) THEN
@@ -337,7 +337,7 @@ BEGIN
   p_started_at,p_finished_at,v_received,v_received-v_duplicates,v_duplicates,0,p_error_summary,auth.uid())
  RETURNING id INTO v_run_id;
  INSERT INTO public.attendance_biometric_events(sync_run_id,device_id,source_event_key,device_user_key,occurred_at,event_kind,event_status)
- SELECT v_run_id,p_device_id,x.source_event_key,x.device_user_key,x.occurred_at,x.event_kind,'unmapped'
+ SELECT v_run_id,p_device_id,x.source_event_key,x.device_user_key,x.occurred_at::timestamptz,x.event_kind,'unmapped'
  FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at timestamptz,event_kind text)
  ON CONFLICT(device_id,source_event_key) DO NOTHING;
  GET DIAGNOSTICS v_stored=ROW_COUNT;
