@@ -19,6 +19,10 @@ BEGIN
  IF has_table_privilege('authenticated','public.attendance_biometric_sync_runs','INSERT') OR has_table_privilege('authenticated','public.attendance_biometric_events','INSERT') THEN
   RAISE EXCEPTION 'Biometric event intake must be restricted to the atomic batch RPC';
  END IF;
+ IF has_table_privilege('authenticated','public.attendance_biometric_sync_runs','INSERT')
+  OR has_table_privilege('authenticated','public.attendance_biometric_events','INSERT') THEN
+  RAISE EXCEPTION 'Biometric event intake must be available only through the atomic sanitized RPC';
+ END IF;
  IF NOT has_function_privilege('authenticated','public.attendance_ingest_biometric_batch(uuid,text,timestamp with time zone,timestamp with time zone,jsonb,text)','EXECUTE') THEN
   RAISE EXCEPTION 'Authenticated importers need the permission-checked batch intake function';
  END IF;
