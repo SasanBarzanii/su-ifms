@@ -54,11 +54,16 @@ BEGIN
  IF NOT FOUND OR v_employee.archived_at IS NOT NULL OR v_employee.appointment_date>p_attendance_date OR (v_employee.separation_date IS NOT NULL AND v_employee.separation_date<p_attendance_date) THEN
   RETURN jsonb_build_object('status','not_assigned','reason','Employee is not employed on the requested date.');
  END IF;
- WITH employee_org AS (
+ WITH latest_employee_org AS (
   SELECT DISTINCT ON (a.employee_id) a.organisational_unit_id
   FROM public.hr_employee_assignments a
   WHERE a.employee_id=p_employee_id AND a.effective_from<=p_attendance_date
   ORDER BY a.employee_id,a.effective_from DESC,a.created_at DESC
+ ), employee_org AS (
+  SELECT l.organisational_unit_id FROM latest_employee_org l
+  JOIN public.hr_organisational_units u ON u.id=l.organisational_unit_id
+  WHERE u.is_active AND u.effective_from<=p_attendance_date
+   AND (u.effective_to IS NULL OR u.effective_to>=p_attendance_date)
  ), candidates AS (
   SELECT 1 AS priority,'individual'::text AS scope,a.id AS assignment_id,a.schedule_id
   FROM public.attendance_schedule_assignments a
