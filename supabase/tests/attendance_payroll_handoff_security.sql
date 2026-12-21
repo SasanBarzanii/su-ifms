@@ -30,7 +30,8 @@ BEGIN
   OR position('attendance_financial_impact_period_decisions' in def)=0
   OR position('period_status' in def)=0 OR position('newer.version>p.version' in def)=0
   OR position('source_record_id' in def)=0 OR position('source_event_ids' in def)=0
-  OR position('period_approval' in def)=0 OR position('md5(v_payload::text)' in def)=0 THEN
+  OR position('period_approval' in def)=0 OR position('md5(v_payload::text)' in def)=0
+  OR position('attendance-financial-period:' in def)=0 THEN
   RAISE EXCEPTION 'Handoff must export only complete latest approved periods, retain evidence references and prevent duplicate application';
  END IF;
  IF position('base_amount',def)>0 OR position('payroll.' in lower(def))>0 THEN
