@@ -364,7 +364,7 @@ BEGIN
    WHERE event_kind='entry' AND next_kind='exit' AND (occurred_at AT TIME ZONE v_timezone)::date=p_attendance_date
   )
   SELECT COALESCE(jsonb_agg(jsonb_build_object('check_in_at',occurred_at,'check_out_at',next_at) ORDER BY occurred_at),'[]'::jsonb),
-   COALESCE(array_agg(id||next_id),ARRAY[]::uuid[])
+   COALESCE(array_agg(id)||array_agg(next_id),ARRAY[]::uuid[])
   INTO v_sessions,v_event_ids FROM pairs;
   SELECT count(*) INTO v_event_count FROM public.attendance_biometric_events e
   JOIN public.attendance_biometric_event_decisions d ON d.event_id=e.id AND d.decision='accepted'
@@ -398,8 +398,8 @@ BEGIN
     END IF;
     v_actual_start:=(v_session->>'check_in_at')::timestamptz;
     v_actual_end:=(v_session->>'check_out_at')::timestamptz;
-    v_expected_start:=((p_attendance_date::text||' '||v_shift->>'start_time')::timestamp) AT TIME ZONE v_timezone;
-    v_expected_end:=(((p_attendance_date+COALESCE((v_shift->>'end_day_offset')::integer,0))::text||' '||v_shift->>'end_time')::timestamp) AT TIME ZONE v_timezone;
+    v_expected_start:=((p_attendance_date::text||' '||(v_shift->>'start_time'))::timestamp) AT TIME ZONE v_timezone;
+    v_expected_end:=(((p_attendance_date+COALESCE((v_shift->>'end_day_offset')::integer,0))::text||' '||(v_shift->>'end_time'))::timestamp) AT TIME ZONE v_timezone;
     v_rule:=v_rules->'late_arrival';
     IF v_rule IS NULL OR jsonb_typeof(v_rule->'enabled') IS DISTINCT FROM 'boolean' THEN
      v_result:=jsonb_build_object('status','needs_configuration','reason','Late-arrival rule configuration is incomplete.'); EXIT;
