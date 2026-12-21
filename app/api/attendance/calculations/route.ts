@@ -10,7 +10,7 @@ export async function GET(request:Request){
   const url=new URL(request.url),employee_id=url.searchParams.get("employee_id"),date=url.searchParams.get("date"),s=await createClient();
   const [e,r,d]=await Promise.all([
    s.from("hr_employees").select("id,employee_number,full_name").is("archived_at",null).order("employee_number").limit(5000),
-   s.from("attendance_calculation_runs").select("id,employee_id,attendance_date,source_mode,schedule_assignment_scope,classification,metrics,reason,evidence_complete,created_by,created_at").order("created_at",{ascending:false}).limit(200),
+   s.from("attendance_calculation_runs").select("id,employee_id,attendance_date,source_mode,schedule_assignment_scope,source_record_id,classification,metrics,reason,evidence_complete,created_by,created_at").order("created_at",{ascending:false}).limit(200),
    s.from("attendance_calculation_decisions").select("calculation_run_id,decision,decision_note,decided_by,decided_at").limit(500)
   ]);
   if(e.error||r.error||d.error)throw e.error||r.error||d.error;
@@ -40,6 +40,7 @@ export async function POST(request:Request){
    (b.sessions!==undefined&&(!Array.isArray(b.sessions)||b.sessions.length>64))||
    (b.biometric_event_ids!==undefined&&(!Array.isArray(b.biometric_event_ids)||b.biometric_event_ids.length>128||b.biometric_event_ids.some(x=>!uuid(x)))))
    return NextResponse.json({error:"Enter a valid employee, date, source and bounded evidence set."},{status:400});
+  if(b.source_mode==="manual"&&Array.isArray(b.sessions)&&b.sessions.length>0)return NextResponse.json({error:"Manual calculations use the approved Attendance Register record; do not submit session data."},{status:400});
   const sessions=(b.sessions??[]) as unknown[];
   if(sessions.some(item=>!item||typeof item!=="object"||Array.isArray(item)||Object.keys(item as Record<string,unknown>).some(k=>!["check_in_at","check_out_at"].includes(k))||
    !timeOk((item as Record<string,unknown>).check_in_at)||!timeOk((item as Record<string,unknown>).check_out_at)))
