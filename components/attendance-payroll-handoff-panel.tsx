@@ -22,11 +22,10 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
   eligible:"Eligible approved impacts",employee:"Employee",date:"Date",event:"Event",amount:"Amount",select:"Select",prepare:"Prepare export batch",selected:"Selected",none:"No approved impacts are ready for export.",batches:"Export batches",reference:"Batch reference",count:"Records",version:"Contract version",checksum:"Payload checksum",created:"Created",status:"Status",copy:"Copy JSON",ack:"Payroll acknowledgement",noAck:"No acknowledgement yet",accepted:"Accepted",rejected:"Rejected",external:"External reference",recordAck:"Record acknowledgement",copied:"JSON copied.",saved:"Export batch prepared.",failed:"The operation could not be completed.",already:"This impact was already exported."
  };
  const load=useCallback(async()=>{
-  setLoading(true);setError("");
-  try{const r=await fetch("/api/attendance/financial-handoffs",{cache:"no-store"}),j=await r.json();if(!r.ok)throw new Error(j.error||w.failed);setEligible(j.eligibleImpacts??[]);setItems(j.items??[]);setBatches(j.batches??[]);setEmployees(j.employees??[]);}
+  try{const r=await fetch("/api/attendance/financial-handoffs",{cache:"no-store"}),j=await r.json();if(!r.ok)throw new Error(j.error||w.failed);setEligible(j.eligibleImpacts??[]);setItems(j.items??[]);setBatches(j.batches??[]);setEmployees(j.employees??[]);setError("");}
   catch(e){setError(e instanceof Error?e.message:w.failed);}finally{setLoading(false);}
  },[w.failed]);
- useEffect(()=>{if(canView)void load();else setLoading(false);},[canView,load]);
+ useEffect(()=>{if(canView)void load();},[canView,load]);
  async function prepare(){
   setBusy(true);setError("");setNotice("");
   try{const r=await fetch("/api/attendance/financial-handoffs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"prepare",impact_ids:selected,idempotency_key:crypto.randomUUID()})}),j=await r.json();if(!r.ok)throw new Error(j.error||w.failed);setSelected([]);setNotice(w.saved);await load();}
