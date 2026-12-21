@@ -1,5 +1,5 @@
 "use client";
-import {useCallback,useEffect,useState} from "react";
+import {useCallback,useEffect,useState,type FormEvent} from "react";
 type Scope="employee"|"group"|"department"|"employee_rank"|"employee_category"|"university";
 type Target={id:string;name:string;employee_number?:string;group_code?:string;unit_code?:string};
 type Policy={id:string;scope_type:Scope;employee_id:string|null;group_id:string|null;organisational_unit_id:string|null;selector_value:string|null;rules:Record<string,{enabled:boolean;[key:string]:unknown}>;effective_from:string;effective_to:string|null;policy_note:string|null;created_by:string;status:string;decision?:{decision:string;decision_note:string|null;decided_by:string}|null};
@@ -44,7 +44,7 @@ export default function AttendanceCalculationsPanel({permissions,language}:{perm
   try{const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),j=await r.json();if(!r.ok)throw new Error(j.error||t.failed);setMessage(success);await load();}
   catch(e){setError(e instanceof Error?e.message:t.failed);}finally{setBusy(false);}
  };
- const savePolicy=(e:React.FormEvent)=>{
+ const savePolicy=(e:FormEvent)=>{
   e.preventDefault();
   if(!from||(to&&to<from)||(scope==="employee"||scope==="group"||scope==="department")&&!target||(["employee_rank","employee_category"].includes(scope)&&!selector.trim())||
    late&&(!lateGrace.trim()||!lateMin.trim())||early&&(!earlyGrace.trim()||!earlyMin.trim())||partial&&!partialMin.trim()){setError(t.required);return;}
