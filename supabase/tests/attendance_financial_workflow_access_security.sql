@@ -16,7 +16,7 @@ BEGIN
   END IF;
  END LOOP;
  SELECT pg_get_functiondef('private.require_attendance_financial_workflow_access()'::regprocedure) INTO def;
- IF position('attendance',' in def)=0 OR position('hr' in def)=0
+ IF position('attendance' in def)=0 OR position('hr' in def)=0
   OR position('TG_TABLE_NAME' in def)=0 OR position('auth.uid()' in def)=0 THEN
   RAISE EXCEPTION 'Financial workflow access guard must enforce authenticated Attendance and conditional HR visibility';
  END IF;
