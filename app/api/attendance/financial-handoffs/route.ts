@@ -1,0 +1,41 @@
+import {NextResponse} from "next/server";
+import {createClient} from "@/src/lib/supabase-server";
+import {requirePermission} from "@/src/lib/authorization";
+const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+const forbidden=(e:unknown)=>!!e&&typeof e==="object"&&"code" in e&&(e as {code:string}).code==="42501";
+const invalid=(e:unknown)=>!!e&&typeof e==="object"&&"code" in e&&["P0001","23514","22P02","23505"].includes((e as {code:string}).code);
+export async function GET(){
+ try{
+  if(!(await requirePermission("attendance","view"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance and HR view permissions are required."},{status:403});
+  const s=await createClient();
+  const [impacts,decisions,items,batches,acks,employees]=await Promise.all([
+   s.from("attendance_financial_impacts").select("id,calculation_run_id,employee_id,attendance_date,event_type,proposed_amount,currency_code,impact_status,policy_version_id,created_at").order("attendance_date",{ascending:false}).limit(5000),
+   s.from("attendance_financial_impact_decisions").select("id,impact_id,decision,decided_by,decided_at").eq("decision","approved").limit(5000),
+   s.from("attendance_payroll_handoff_items").select("id,batch_id,impact_id,calculation_run_id,employee_id,employee_number,attendance_date,event_type,quantity,quantity_unit,proposed_amount,currency_code,classification_value_id,policy_version_id,impact_decision_id,impact_approved_by,impact_approved_at,source_snapshot,created_at").order("created_at",{ascending:false}).limit(5000),
+   s.from("attendance_payroll_handoff_batches").select("id,batch_reference,consumer_system,contract_version,item_count,payload_hash,created_by,created_at").order("created_at",{ascending:false}).limit(500),
+   s.from("attendance_payroll_handoff_acknowledgements").select("id,batch_id,outcome,external_reference,acknowledged_by,acknowledged_at").limit(500),
+   s.from("hr_employees").select("id,employee_number,full_name").is("archived_at",null).limit(5000)
+  ]);
+  const error=impacts.error||decisions.error||items.error||batches.error||acks.error||employees.error;if(error)throw error;
+  const approved=new Map((decisions.data??[]).map(x=>[x.impact_id,x]));
+  const exported=new Set((items.data??[]).map(x=>x.impact_id));
+  return NextResponse.json({success:true,employees:employees.data??[],eligibleImpacts:(impacts.data??[]).filter(x=>x.impact_status==="calculated"&&x.proposed_amount!==null&&x.currency_code!==null&&approved.has(x.id)&&!exported.has(x.id)).map(x=>({...x,approval:approved.get(x.id)})),items:items.data??[],batches:(batches.data??[]).map(x=>({...x,acknowledgement:(acks.data??[]).find(a=>a.batch_id===x.id)??null})),acknowledgements:acks.data??[]},{headers:{"Cache-Control":"no-store"}});
+ }catch{console.error("Attendance Payroll handoff lookup failed.");return NextResponse.json({error:"Unable to retrieve Attendance Payroll handoffs."},{status:500});}
+}
+export async function POST(request:Request){
+ try{
+  let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
+  const s=await createClient();let result:unknown,error:unknown;
+  if(b.action==="prepare"){
+   if(!(await requirePermission("attendance","export_financial_impacts"))||!(await requirePermission("attendance","view"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance financial export and HR view permissions are required."},{status:403});
+   if(!uuid(b.idempotency_key)||!Array.isArray(b.impact_ids)||b.impact_ids.length<1||b.impact_ids.length>500||!b.impact_ids.every(uuid)||new Set(b.impact_ids).size!==b.impact_ids.length)return NextResponse.json({error:"Select between one and 500 unique approved Attendance impacts."},{status:400});
+   ({data:result,error}=await s.rpc("attendance_prepare_payroll_handoff",{p_impact_ids:b.impact_ids,p_idempotency_key:b.idempotency_key}));
+  }else if(b.action==="acknowledge"){
+   if(!(await requirePermission("attendance","acknowledge_financial_handoff"))||!(await requirePermission("attendance","view"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance handoff acknowledgement and HR view permissions are required."},{status:403});
+   if(!uuid(b.batch_id)||!["accepted","rejected"].includes(String(b.outcome))||typeof b.external_reference!=="string"||!b.external_reference.trim()||b.external_reference.length>300||(b.response_payload!==undefined&&(b.response_payload===null||typeof b.response_payload!=="object"||Array.isArray(b.response_payload)||JSON.stringify(b.response_payload).length>10000)))return NextResponse.json({error:"Enter a valid batch acknowledgement and external reference."},{status:400});
+   ({data:result,error}=await s.rpc("attendance_acknowledge_payroll_handoff",{p_batch_id:b.batch_id,p_outcome:b.outcome,p_external_reference:b.external_reference.trim(),p_response_payload:b.response_payload??{}}));
+  }else return NextResponse.json({error:"Unsupported Payroll handoff action."},{status:400});
+  if(error){if(forbidden(error))return NextResponse.json({error:"You are not authorized to perform this Payroll handoff action."},{status:403});if(invalid(error))return NextResponse.json({error:(error as {message?:string}).message??"The Payroll handoff request is invalid."},{status:409});throw error;}
+  return NextResponse.json({success:true,result},{status:201});
+ }catch{console.error("Attendance Payroll handoff action failed.");return NextResponse.json({error:"Unable to complete the Attendance Payroll handoff action."},{status:500});}
+}

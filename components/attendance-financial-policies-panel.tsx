@@ -1,5 +1,6 @@
 "use client";
 import {useCallback,useEffect,useState,type FormEvent} from "react";
+import AttendancePayrollHandoffPanel from "./attendance-payroll-handoff-panel";
 type Value={id:string;classification_type:string;classification_code:string;label:string;label_ku:string|null;label_ar:string|null;decision:{decision:string}|null};
 type Employee={id:string;employee_number:string;full_name:string;archived_at?:string|null;appointment_date?:string|null;separation_date?:string|null};
 type Assignment={id:string;employee_id:string;classification_value_id:string;effective_from:string;effective_to:string|null;decision:{decision:string}|null};
@@ -110,5 +111,6 @@ export default function AttendanceFinancialPoliciesPanel({permissions,language}:
      {i.breakdown&&Object.keys(i.breakdown).length?<details className="mt-1"><summary className="cursor-pointer text-[10px] text-[#10294b]">{w.breakdown}</summary><pre className="mt-1 max-w-xs overflow-auto whitespace-pre-wrap break-all rounded bg-slate-50 p-2 text-[10px]">{JSON.stringify(i.breakdown,null,2)}</pre></details>:null}
     </td><td className="p-2">{i.decision?.decision??w.pending}{!i.decision&&canApproveImpact&&i.impact_status==="calculated"?<div className="mt-1 flex gap-1"><button disabled={busy} onClick={()=>void post({action:"decide_impact",impact_id:i.id,decision:"approved"},w.saved)} className="rounded bg-emerald-700 px-2 py-1 text-white">{w.approve}</button><button disabled={busy} onClick={()=>void post({action:"decide_impact",impact_id:i.id,decision:"rejected"},w.saved)} className="rounded bg-red-700 px-2 py-1 text-white">{w.reject}</button></div>:null}</td></tr>):<tr><td colSpan={5} className="p-3 text-center text-slate-500">{w.empty}</td></tr>}</tbody></table></div>
   </div>:null}
+ <AttendancePayrollHandoffPanel permissions={permissions} language={language}/>
  </section>;
 }

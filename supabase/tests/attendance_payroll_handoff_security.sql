@@ -1,0 +1,46 @@
+\set ON_ERROR_STOP on
+BEGIN;
+DO $attendance_payroll_handoff$
+DECLARE def text; t text;
+BEGIN
+ FOREACH t IN ARRAY ARRAY['attendance_payroll_handoff_batches','attendance_payroll_handoff_items','attendance_payroll_handoff_acknowledgements'] LOOP
+  IF NOT EXISTS(SELECT 1 FROM pg_class WHERE oid=format('public.%I',t)::regclass AND relrowsecurity AND relforcerowsecurity) THEN
+   RAISE EXCEPTION 'Payroll handoff table % must enforce RLS',t;
+  END IF;
+  IF has_table_privilege('authenticated',format('public.%I',t),'INSERT')
+   OR has_table_privilege('authenticated',format('public.%I',t),'UPDATE')
+   OR has_table_privilege('authenticated',format('public.%I',t),'DELETE')
+   OR has_table_privilege('anon',format('public.%I',t),'SELECT') THEN
+   RAISE EXCEPTION 'Payroll handoff tables must not expose direct writes or anonymous reads';
+  END IF;
+ END LOOP;
+ IF NOT has_function_privilege('authenticated','public.attendance_prepare_payroll_handoff(uuid[],uuid)','EXECUTE')
+  OR has_function_privilege('anon','public.attendance_prepare_payroll_handoff(uuid[],uuid)','EXECUTE')
+  OR has_function_privilege('service_role','public.attendance_prepare_payroll_handoff(uuid[],uuid)','EXECUTE')
+  OR NOT has_function_privilege('authenticated','public.attendance_acknowledge_payroll_handoff(uuid,text,text,jsonb)','EXECUTE')
+  OR has_function_privilege('anon','public.attendance_acknowledge_payroll_handoff(uuid,text,text,jsonb)','EXECUTE') THEN
+  RAISE EXCEPTION 'Only authenticated, explicitly permissioned application calls may use handoff RPCs';
+ END IF;
+ SELECT pg_get_functiondef('public.attendance_prepare_payroll_handoff(uuid[],uuid)'::regprocedure) INTO def;
+ IF position('export_financial_impacts' in def)=0 OR position('impact_status<>' in def)=0
+  OR position('d.decision=''approved''' in def)=0 OR position('idempotency_key' in def)=0
+  OR position('already been included' in def)=0 OR position('policy_version_id' in def)=0 THEN
+  RAISE EXCEPTION 'Handoff must export only approved, fully calculated impacts and prevent duplicate application';
+ END IF;
+ IF position('base_amount',def)>0 OR position('payroll.' in lower(def))>0 THEN
+  RAISE EXCEPTION 'Attendance handoff must not export salary base values or access Payroll tables';
+ END IF;
+ SELECT pg_get_functiondef('public.attendance_acknowledge_payroll_handoff(uuid,text,text,jsonb)'::regprocedure) INTO def;
+ IF position('acknowledge_financial_handoff' in def)=0 OR position('external_reference' in def)=0
+  OR position('already has a different acknowledgement' in def)=0 THEN
+  RAISE EXCEPTION 'Handoff acknowledgement must be permissioned, referenced and immutable';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.attendance_payroll_handoff_items'::regclass AND contype='u'
+  AND pg_get_constraintdef(oid) LIKE '%impact_id%') THEN
+  RAISE EXCEPTION 'Each Attendance financial impact must be exportable only once';
+ END IF;
+ SELECT pg_get_functiondef('private.prevent_attendance_financial_history_mutation()'::regprocedure) INTO def;
+ IF position('append-only' in def)=0 THEN RAISE EXCEPTION 'Handoff history must use append-only protection'; END IF;
+END
+$attendance_payroll_handoff$;
+ROLLBACK;
