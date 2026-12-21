@@ -41,13 +41,17 @@ BEGIN
   CROSS JOIN LATERAL jsonb_array_elements(day.value->'shifts') shift(value)
   WHERE w.id=NEW.schedule_id AND (day.value->>'weekday')::integer=extract(isodow FROM NEW.attendance_date)::integer;
   IF NEW.classification='full_day_absence' THEN
-   IF v_status->>'classification' IS DISTINCT FROM 'full_day_absence'
-    OR jsonb_array_length(v_record.sessions)>0
-    OR v_expected_shift_count=0 THEN
-    RAISE EXCEPTION 'Full-day absence requires an approved full-day absence status, no recorded sessions and at least one scheduled shift.';
+   IF v_expected_shift_count=0 THEN
+    NEW.classification:='non_working_day';
+    NEW.reason:='The approved employee schedule defines no shifts for this date; absence is not applicable.';
+   ELSIF v_status->>'classification' IS DISTINCT FROM 'full_day_absence' OR jsonb_array_length(v_record.sessions)>0 THEN
+    RAISE EXCEPTION 'Full-day absence requires an approved full-day absence status and no recorded sessions.';
    END IF;
   ELSIF NEW.classification='partial_absence' THEN
-   IF v_status->>'classification' IS DISTINCT FROM 'partial_absence'
+   IF v_expected_shift_count=0 THEN
+    NEW.classification:='non_working_day';
+    NEW.reason:='The approved employee schedule defines no shifts for this date; absence is not applicable.';
+   ELSIF v_status->>'classification' IS DISTINCT FROM 'partial_absence'
     OR jsonb_array_length(v_record.sessions)=0
     OR jsonb_array_length(v_record.sessions)>=v_expected_shift_count
     OR NOT NEW.evidence_complete THEN
