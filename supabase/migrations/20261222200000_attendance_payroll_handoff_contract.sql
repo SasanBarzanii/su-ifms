@@ -192,7 +192,8 @@ BEGIN
   WHERE p.id=ANY(v_period_ids) AND p.period_status='no_impact'
    AND NOT EXISTS(
     SELECT 1 FROM public.attendance_financial_impact_periods older
-    JOIN public.attendance_payroll_handoff_batches b ON older.id=ANY(b.period_ids)
+    JOIN public.attendance_payroll_handoff_periods hp ON hp.period_id=older.id
+     JOIN public.attendance_payroll_handoff_batches b ON b.id=hp.batch_id
     WHERE older.employee_id=p.employee_id AND older.period_start=p.period_start
      AND older.period_end=p.period_end AND older.version<p.version
    )
