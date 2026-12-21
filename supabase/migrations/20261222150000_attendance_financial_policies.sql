@@ -276,7 +276,7 @@ REVOKE ALL ON FUNCTION private.validate_attendance_financial_rule(jsonb) FROM PU
 CREATE OR REPLACE FUNCTION private.validate_attendance_financial_policy()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
-DECLARE v_item jsonb; k text; v_next integer; v_value public.attendance_financial_classification_values%ROWTYPE;
+DECLARE v_item jsonb; k text; v_next integer; v_value public.attendance_financial_classification_values%ROWTYPE; v_code text;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('attendance','manage_financial_policies') OR NEW.created_by<>auth.uid() THEN
   RAISE EXCEPTION 'Attendance financial policy management permission is required.' USING ERRCODE='42501';
@@ -284,9 +284,7 @@ BEGIN
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(NEW.policy_code,0));
  SELECT COALESCE(max(version),0)+1 INTO v_next FROM public.attendance_financial_policy_versions WHERE policy_code=NEW.policy_code;
  NEW.version:=v_next;
- SELECT v.* INTO v_value FROM public.attendance_financial_classification_values v
- JOIN public.attendance_financial_classification_value_decisions d ON d.classification_value_id=v.id AND d.decision='approved'
- WHERE v.id=NEW.classification_value_id;
+ SELECT v.* INTO v_value FROM public.attendance_financial_classification_values v JOIN public.attendance_financial_classification_value_decisions d ON d.classification_value_id=v.id AND d.decision='approved' WHERE v.id=NEW.classification_value_id;
  IF NOT FOUND THEN RAISE EXCEPTION 'Financial policy must reference an approved employee classification value.'; END IF;
  IF jsonb_typeof(NEW.rules)<>'object' THEN RAISE EXCEPTION 'Financial policy rules must be a JSON object.'; END IF;
  FOREACH k IN ARRAY ARRAY['full_day_absence','partial_absence','lateness','early_departure'] LOOP
@@ -295,15 +293,18 @@ BEGIN
  END LOOP;
  IF jsonb_typeof(NEW.rules->'other_events') IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'Financial policy requires an other_events array.'; END IF;
  FOR v_item IN SELECT value FROM jsonb_array_elements(NEW.rules->'other_events') LOOP
-  IF jsonb_typeof(v_item) IS DISTINCT FROM 'object' OR COALESCE(v_item->>'event_code','') !~ '^[a-z][a-z0-9_]{1,79}
-   RAISE EXCEPTION 'Each additional event requires an event_code and rule object.';
+  v_code:=COALESCE(v_item->>'event_code','');
+  IF jsonb_typeof(v_item) IS DISTINCT FROM 'object' OR length(v_code) NOT BETWEEN 2 AND 80 OR substring(v_code,1,1)<'a' OR substring(v_code,1,1)>'z' OR v_code<>lower(v_code) OR v_code ~ '[^a-z0-9_]' OR v_code IN('full_day_absence','partial_absence','lateness','early_departure') OR NULLIF(btrim(v_item->>'event_label'),'') IS NULL OR jsonb_typeof(v_item->'rule') IS DISTINCT FROM 'object' THEN
+   RAISE EXCEPTION 'Each additional event requires a valid event code, label and rule object.';
   END IF;
   PERFORM private.validate_attendance_financial_rule(v_item->'rule');
  END LOOP;
  IF EXISTS(SELECT 1 FROM jsonb_array_elements(NEW.rules->'other_events') x(value) GROUP BY x.value->>'event_code' HAVING count(*)>1) THEN RAISE EXCEPTION 'Additional financial event codes must be unique within a policy version.'; END IF;
  RETURN NEW;
-END $;
+END $$;
 ALTER FUNCTION private.validate_attendance_financial_policy() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_financial_policy() FROM PUBLIC,anon,authenticated,service_role;
+
 REVOKE ALL ON FUNCTION private.validate_attendance_financial_policy() FROM PUBLIC,anon,authenticated,service_role;
 CREATE TRIGGER attendance_financial_policy_validate BEFORE INSERT ON public.attendance_financial_policy_versions
  FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_policy();
