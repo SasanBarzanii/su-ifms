@@ -15,7 +15,7 @@ export async function GET(request:Request){
    if(error)throw error;if(!data)return NextResponse.json({error:"Handoff batch not found."},{status:404});
    return NextResponse.json({success:true,batch:data},{headers:{"Cache-Control":"no-store"}});
   }
-  const [periods,decisions,items,batches,acks,employees]=await Promise.all([
+  const [periods,decisions,items,batches,handoffPeriods,acks,employees]=await Promise.all([
    s.from("attendance_financial_impact_periods").select("id,employee_id,period_start,period_end,version,period_status,total_amount,currency_code,impact_ids,calculation_run_ids,breakdown,reason,created_at").order("created_at",{ascending:false}).limit(2000),
    s.from("attendance_financial_impact_period_decisions").select("id,period_id,decision,decided_by,decided_at,decision_note").eq("decision","approved").limit(2000),
    s.from("attendance_payroll_handoff_items").select("id,batch_id,period_id,period_start,period_end,impact_id,employee_id,employee_number,attendance_date,event_type,proposed_amount,currency_code,source_record_id,source_event_ids,source_mode,created_at").order("created_at",{ascending:false}).order("impact_id",{ascending:true}).limit(5000),
@@ -23,17 +23,28 @@ export async function GET(request:Request){
    s.from("attendance_payroll_handoff_acknowledgements").select("id,batch_id,outcome,external_reference,acknowledged_by,acknowledged_at").limit(500),
    s.from("hr_employees").select("id,employee_number,full_name").limit(10000)
   ]);
-  const error=periods.error||decisions.error||items.error||batches.error||acks.error||employees.error;if(error)throw error;
+  const error=periods.error||decisions.error||items.error||batches.error||handoffPeriods.error||acks.error||employees.error;if(error)throw error;
   const approved=new Map((decisions.data??[]).map(x=>[x.period_id,x]));
   const exported=new Set((items.data??[]).map(x=>x.impact_id));
+  const priorHandoffs=new Map((handoffPeriods.data??[]).map(x=>[x.period_id,x]));
+  const ackMap=new Map((acks.data??[]).map(x=>[x.batch_id,x]));
   const latest=new Map<string,NonNullable<typeof periods.data>[number]>();
   for(const p of periods.data??[]){
    const key=[p.employee_id,p.period_start,p.period_end].join(":");
    const current=latest.get(key);if(!current||p.version>current.version)latest.set(key,p);
   }
-  const eligiblePeriods=Array.from(latest.values()).filter(p=>
-   p.period_status==="calculated"&&approved.has(p.id)&&Array.isArray(p.impact_ids)&&p.impact_ids.length>0&&p.impact_ids.every((id:string)=>!exported.has(id))
-  ).map(p=>({...p,impact_count:p.impact_ids.length,approval:approved.get(p.id)}));
+  const eligiblePeriods=Array.from(latest.values()).filter(p=>{
+   if(!approved.has(p.id)||!Array.isArray(p.impact_ids))return false;
+   const priorVersions=(periods.data??[]).filter(q=>q.employee_id===p.employee_id&&q.period_start===p.period_start&&q.period_end===p.period_end&&q.version<p.version);
+   const previous=priorVersions.map(q=>priorHandoffs.get(q.id)).filter(Boolean);
+   if(previous.some(h=>!ackMap.has(h!.batch_id)))return false;
+   if(p.period_status==="no_impact")return previous.length>0&&p.impact_ids.length===0;
+   if(p.period_status==="calculated"&&p.impact_ids.length>0){
+    if(previous.length>0)return true;
+    return p.impact_ids.every((id:string)=>!exported.has(id));
+   }
+   return false;
+  }).map(p=>({...p,approval:approved.get(p.id)}));
   return NextResponse.json({
    success:true,employees:employees.data??[],eligiblePeriods,items:items.data??[],
    batches:(batches.data??[]).map(x=>({...x,acknowledgement:(acks.data??[]).find(a=>a.batch_id===x.id)??null})),
