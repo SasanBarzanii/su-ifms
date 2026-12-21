@@ -34,7 +34,8 @@ BEGIN
   OR position('decision IS DISTINCT FROM' in def)=0
   OR position('more than one currency' in def)=0
   OR position('jsonb_build_object(''items'',v_breakdown)' in def)=0
-  OR position('overlapping financial impact period' in def)=0 THEN
+  OR position('overlapping financial impact period' in def)=0
+  OR position('attendance-financial-period:' in def)=0 THEN
   RAISE EXCEPTION 'Period aggregation must require approved daily evidence, approved financial impacts, non-overlapping periods and one currency';
  END IF;
  SELECT pg_get_functiondef('private.validate_attendance_financial_impact_period_decision()'::regprocedure) INTO def;
