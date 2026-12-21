@@ -6,12 +6,14 @@ export async function GET(){
  try{
   if(!(await requirePermission("attendance","view")))return NextResponse.json({error:"You do not have permission to view schedule groups."},{status:403});
   const s=await createClient();
-  const [g,m]=await Promise.all([
+  const [g,m,d]=await Promise.all([
    s.from("attendance_schedule_groups").select("id,group_code,name,name_ku,name_ar,is_active,created_at").order("name").limit(1000),
-   s.from("attendance_schedule_group_members").select("id,group_id,employee_id,effective_from,effective_to,created_at").order("created_at",{ascending:false}).limit(5000)
+   s.from("attendance_schedule_group_members").select("id,group_id,employee_id,effective_from,effective_to,created_at").order("created_at",{ascending:false}).limit(5000),
+   s.from("attendance_schedule_group_member_decisions").select("membership_id,decision,decision_note,decided_by,decided_at").limit(5000)
   ]);
-  if(g.error||m.error)throw g.error||m.error;
-  return NextResponse.json({success:true,groups:g.data??[],memberships:m.data??[]},{headers:{"Cache-Control":"no-store"}});
+  if(g.error||m.error||d.error)throw g.error||m.error||d.error;
+  const decisions=new Map((d.data??[]).map(x=>[x.membership_id,x]));
+  return NextResponse.json({success:true,groups:g.data??[],memberships:(m.data??[]).map(x=>({...x,status:decisions.get(x.id)?.decision??"pending",decision:decisions.get(x.id)??null}))},{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Attendance schedule groups query failed.");return NextResponse.json({error:"Unable to retrieve schedule groups."},{status:500});}
 }
 export async function POST(request:Request){
