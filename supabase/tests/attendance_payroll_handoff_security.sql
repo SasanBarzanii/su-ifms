@@ -31,7 +31,8 @@ BEGIN
   OR position('period_status' in def)=0 OR position('newer.version>p.version' in def)=0
   OR position('source_record_id' in def)=0 OR position('source_event_ids' in def)=0
   OR position('period_approval' in def)=0 OR position('COALESCE(cardinality(p.impact_ids),0)=0' in def)=0
-  OR position('p.impact_count<>cardinality(p.impact_ids)' in def)=0 OR position('p.currency_code IS NULL' in def)=0
+  OR position('p.total_amount IS NULL' in def)=0 OR position('p.currency_code IS NULL' in def)=0
+  OR position('period_summary' in def)=0
   OR position('md5(v_payload::text)' in def)=0
   OR position('attendance-financial-period:' in def)=0 OR position('supersedes_batch_ids' in def)=0
   OR position('handoff_action' in def)=0 OR position('previous_outcome' in def)=0
