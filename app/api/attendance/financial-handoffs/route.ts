@@ -10,9 +10,10 @@ export async function GET(request:Request){
   const s=await createClient();
   const batchId=new URL(request.url).searchParams.get("batch_id");
   if(batchId){
+   if(!(await requirePermission("attendance","export_financial_impacts")))return NextResponse.json({error:"Attendance financial export permission is required to retrieve a Payroll payload."},{status:403});
    if(!uuid(batchId))return NextResponse.json({error:"Invalid handoff batch ID."},{status:400});
-   const {data,error}=await s.from("attendance_payroll_handoff_batches").select("id,batch_reference,consumer_system,contract_version,payload_hash,payload,created_at").eq("id",batchId).maybeSingle();
-   if(error)throw error;if(!data)return NextResponse.json({error:"Handoff batch not found."},{status:404});
+   const {data,error}=await s.from("attendance_payroll_handoff_payloads").select("batch_id,payload,payload_hash,created_at").eq("batch_id",batchId).maybeSingle();
+   if(error)throw error;if(!data)return NextResponse.json({error:"Handoff payload not found."},{status:404});
    return NextResponse.json({success:true,batch:data},{headers:{"Cache-Control":"no-store"}});
   }
   const [periods,decisions,items,batches,handoffPeriods,acks,employees]=await Promise.all([
