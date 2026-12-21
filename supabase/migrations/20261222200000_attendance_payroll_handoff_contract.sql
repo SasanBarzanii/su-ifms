@@ -253,6 +253,7 @@ BEGIN
  END IF;
  SELECT * INTO v_batch FROM public.attendance_payroll_handoff_batches WHERE id=p_batch_id FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'The Attendance Payroll handoff batch was not found.'; END IF;
+ IF v_batch.created_by=auth.uid() THEN RAISE EXCEPTION 'The person who prepared a Payroll handoff cannot acknowledge the same batch.'; END IF;
  SELECT * INTO v_existing FROM public.attendance_payroll_handoff_acknowledgements WHERE batch_id=p_batch_id;
  IF FOUND THEN
   IF v_existing.outcome=p_outcome AND v_existing.external_reference=btrim(p_external_reference) AND v_existing.response_payload=p_response_payload THEN
