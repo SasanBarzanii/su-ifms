@@ -3,7 +3,7 @@ BEGIN;
 DO $attendance_payroll_handoff$
 DECLARE def text; t text;
 BEGIN
- FOREACH t IN ARRAY ARRAY['attendance_payroll_handoff_batches','attendance_payroll_handoff_items','attendance_payroll_handoff_acknowledgements'] LOOP
+ FOREACH t IN ARRAY ARRAY['attendance_payroll_handoff_batches','attendance_payroll_handoff_periods','attendance_payroll_handoff_items','attendance_payroll_handoff_acknowledgements'] LOOP
   IF NOT EXISTS(SELECT 1 FROM pg_class WHERE oid=format('public.%I',t)::regclass AND relrowsecurity AND relforcerowsecurity) THEN
    RAISE EXCEPTION 'Payroll handoff table % must enforce RLS',t;
   END IF;
@@ -39,7 +39,8 @@ BEGIN
   OR position('attendance-financial-period:' in def)=0 OR position('supersedes_batch_ids' in def)=0
   OR position('handoff_action' in def)=0 OR position('previous_outcome' in def)=0
   OR position('has no acknowledgement' in def)=0 OR position('no_impact' in def)=0
-  OR position('previously exported period' in def)=0 THEN
+  OR position('previously exported period' in def)=0 OR position('v_total=0' in def)=0
+  OR position('attendance_payroll_handoff_periods' in def)=0 OR position('periods' in def)=0 THEN
   RAISE EXCEPTION 'Handoff must export only complete latest approved periods, retain evidence references and prevent duplicate application';
  END IF;
  IF position('base_amount',def)>0 OR position('payroll.' in lower(def))>0 THEN
@@ -48,6 +49,14 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_items'::regclass
   AND attname='proposed_amount' AND atttypid='numeric'::regtype AND atttypmod=24*65536+8+4) THEN
   RAISE EXCEPTION 'Handoff item amount precision must preserve Attendance financial impact precision';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.attendance_payroll_handoff_periods'::regclass AND contype='u'
+  AND pg_get_constraintdef(oid)='UNIQUE (period_id)') THEN
+  RAISE EXCEPTION 'Each exact Attendance period version must be handed off at most once';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.attendance_payroll_handoff_periods'::regclass
+  AND tgname='attendance_payroll_handoff_periods_append_only' AND tgenabled='O') THEN
+  RAISE EXCEPTION 'The immutable period-to-batch handoff registry must be append-only';
  END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_batches'::regclass
   AND attname='handoff_action' AND attnotnull)
