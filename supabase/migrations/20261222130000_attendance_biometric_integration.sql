@@ -132,7 +132,8 @@ BEGIN
   RAISE EXCEPTION 'Biometric device management permission is required.' USING ERRCODE='42501';
  END IF;
  IF NEW.connection_type='network' AND NEW.endpoint_url IS NULL THEN RAISE EXCEPTION 'Network devices require a connection endpoint.'; END IF;
- IF NEW.credential_reference IS NOT NULL AND NEW.credential_reference !~ '^vault:[A-Za-z0-9/_-]{1,180} IF NEW.timezone_name IS NULL THEN RAISE EXCEPTION 'Configure the device timezone before registration.'; END IF;
+ IF NEW.credential_reference IS NOT NULL AND NEW.credential_reference !~ '^vault:[A-Za-z0-9/_-]{1,180}$' THEN RAISE EXCEPTION 'Credential references must point to an external vault path.'; END IF;
+ IF NEW.timezone_name IS NULL THEN RAISE EXCEPTION 'Configure the device timezone before registration.'; END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name=NEW.timezone_name) THEN RAISE EXCEPTION 'The device timezone must be a valid IANA timezone.'; END IF;
  IF NEW.endpoint_url IS NOT NULL AND NEW.endpoint_url ~* '^https?://[^/]*@' THEN RAISE EXCEPTION 'Connection credentials must not be embedded in the endpoint URL.'; END IF;
  IF NEW.connection_options::text ~* '(password|secret|token|credential|api[_-]?key|private[_-]?key)' THEN RAISE EXCEPTION 'Connection secrets must be stored outside the database and referenced through a vault reference.'; END IF;
