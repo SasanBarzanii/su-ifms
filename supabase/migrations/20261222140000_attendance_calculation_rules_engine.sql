@@ -301,7 +301,8 @@ BEGIN
   v_source_record_id:=v_manual_record.id;
   v_sessions:=v_manual_record.sessions;
   SELECT s.value_text::jsonb INTO v_manual_policy FROM public.institutional_policy_settings s
-  WHERE s.id=(SELECT r.policy_setting_id FROM public.attendance_daily_records r WHERE r.id=v_manual_record.id);
+  JOIN public.attendance_daily_records r ON r.policy_setting_id=s.id
+  WHERE r.id=v_manual_record.id;
   SELECT value INTO v_manual_status FROM jsonb_array_elements(v_manual_policy->'attendance_statuses')
   WHERE value->>'value'=v_manual_record.attendance_status;
   IF v_manual_status->>'classification'='full_day_absence' THEN
@@ -310,6 +311,9 @@ BEGIN
    END IF;
    v_classification:='full_day_absence';v_reason:='Full-day absence is based on an approved manual Attendance Register status.';EXIT calc_block;
   ELSIF v_manual_status->>'classification'='partial_absence' THEN
+   IF jsonb_array_length(v_sessions)=0 OR jsonb_array_length(v_sessions)>=v_expected_count THEN
+    v_classification:='needs_review';v_reason:='The approved partial-absence status does not match the recorded session evidence.';EXIT calc_block;
+   END IF;
    IF v_absence->>'partial_session_condition' IS DISTINCT FROM 'one_or_more_required_shifts_missing' THEN
     v_classification:='needs_configuration';v_reason:='Partial-session absence is not configured for approved manual statuses.';EXIT calc_block;
    END IF;
@@ -330,6 +334,7 @@ BEGIN
    FROM public.attendance_biometric_events e
    JOIN public.attendance_biometric_event_decisions d ON d.event_id=e.id AND d.decision='accepted'
    WHERE e.id=ANY(p_biometric_event_ids) AND e.employee_id=p_employee_id AND e.event_status='mapped'
+    AND (e.occurred_at AT TIME ZONE v_schedule.time_zone)::date IN(p_attendance_date,p_attendance_date+1)
   )
   SELECT count(*),COALESCE(jsonb_agg(to_jsonb(id) ORDER BY rn),'[]'::jsonb)
   INTO v_event_count,v_event_ids FROM selected;
@@ -342,6 +347,7 @@ BEGIN
    FROM public.attendance_biometric_events e
    JOIN public.attendance_biometric_event_decisions d ON d.event_id=e.id AND d.decision='accepted'
    WHERE e.id=ANY(p_biometric_event_ids) AND e.employee_id=p_employee_id AND e.event_status='mapped'
+    AND (e.occurred_at AT TIME ZONE v_schedule.time_zone)::date IN(p_attendance_date,p_attendance_date+1)
   )
   SELECT COALESCE(jsonb_agg(jsonb_build_object('check_in_at',a.occurred_at,'check_out_at',b.occurred_at) ORDER BY a.rn),'[]'::jsonb)
   INTO v_sessions FROM selected a JOIN selected b ON b.rn=a.rn+1
@@ -363,6 +369,9 @@ BEGIN
   v_classification:='full_day_absence';v_reason:='No valid biometric sessions were recorded after evidence completeness was confirmed.';EXIT calc_block;
  END IF;
  IF v_session_count<v_expected_count THEN
+  IF p_source_mode='manual' THEN
+   v_classification:='needs_review';v_reason:='A manual register status must explicitly classify partial absence; fewer sessions alone are not absence.';EXIT calc_block;
+  END IF;
   IF NOT p_evidence_complete THEN v_classification:='needs_review';v_reason:='Some expected shifts have no matching attendance session and evidence is incomplete.';EXIT calc_block; END IF;
   IF v_absence->>'partial_session_condition' IS NULL THEN v_classification:='needs_configuration';v_reason:='Partial-session absence conditions are not configured.';EXIT calc_block; END IF;
   v_classification:='partial_absence';v_reason:='One or more required shifts have no complete session after evidence completeness was confirmed.';EXIT calc_block;
@@ -425,9 +434,7 @@ BEGIN
  END IF;
  IF p_employee_id IS NULL OR p_attendance_date IS NULL THEN RAISE EXCEPTION 'Employee and attendance date are required.'; END IF;
  v_mode:=public.attendance_effective_operating_mode(p_employee_id,p_attendance_date);
- IF v_mode->>'status'<>'configured' OR v_mode->>'operating_mode'<>'biometric' THEN
-  RETURN;
- END IF;
+ IF v_mode->>'status'<>'configured' OR v_mode->>'operating_mode'<>'biometric' THEN RETURN; END IF;
  v_schedule_resolution:=public.attendance_resolved_schedule(p_employee_id,p_attendance_date);
  IF v_schedule_resolution->>'status'<>'assigned' THEN RETURN; END IF;
  SELECT s.time_zone INTO v_schedule_timezone FROM public.attendance_work_schedules s
@@ -456,6 +463,7 @@ GRANT EXECUTE ON FUNCTION public.attendance_calculation_event_options(uuid,date)
    FROM public.attendance_biometric_events e
    JOIN public.attendance_biometric_event_decisions d ON d.event_id=e.id AND d.decision='accepted'
    WHERE e.id=ANY(p_biometric_event_ids) AND e.employee_id=p_employee_id AND e.event_status='mapped'
+    AND (e.occurred_at AT TIME ZONE v_schedule.time_zone)::date IN(p_attendance_date,p_attendance_date+1)
   )
   SELECT count(*),COALESCE(jsonb_agg(to_jsonb(id) ORDER BY rn),'[]'::jsonb)
   INTO v_event_count,v_event_ids FROM selected;
@@ -468,6 +476,7 @@ GRANT EXECUTE ON FUNCTION public.attendance_calculation_event_options(uuid,date)
    FROM public.attendance_biometric_events e
    JOIN public.attendance_biometric_event_decisions d ON d.event_id=e.id AND d.decision='accepted'
    WHERE e.id=ANY(p_biometric_event_ids) AND e.employee_id=p_employee_id AND e.event_status='mapped'
+    AND (e.occurred_at AT TIME ZONE v_schedule.time_zone)::date IN(p_attendance_date,p_attendance_date+1)
   )
   SELECT COALESCE(jsonb_agg(jsonb_build_object('check_in_at',a.occurred_at,'check_out_at',b.occurred_at) ORDER BY a.rn),'[]'::jsonb)
   INTO v_sessions FROM selected a JOIN selected b ON b.rn=a.rn+1
@@ -571,6 +580,7 @@ GRANT EXECUTE ON FUNCTION public.attendance_calculation_event_options(uuid,date)
    FROM public.attendance_biometric_events e
    JOIN public.attendance_biometric_event_decisions d ON d.event_id=e.id AND d.decision='accepted'
    WHERE e.id=ANY(p_biometric_event_ids) AND e.employee_id=p_employee_id AND e.event_status='mapped'
+    AND (e.occurred_at AT TIME ZONE v_schedule.time_zone)::date IN(p_attendance_date,p_attendance_date+1)
   )
   SELECT count(*),COALESCE(jsonb_agg(to_jsonb(id) ORDER BY rn),'[]'::jsonb)
   INTO v_event_count,v_event_ids FROM selected;
@@ -583,6 +593,7 @@ GRANT EXECUTE ON FUNCTION public.attendance_calculation_event_options(uuid,date)
    FROM public.attendance_biometric_events e
    JOIN public.attendance_biometric_event_decisions d ON d.event_id=e.id AND d.decision='accepted'
    WHERE e.id=ANY(p_biometric_event_ids) AND e.employee_id=p_employee_id AND e.event_status='mapped'
+    AND (e.occurred_at AT TIME ZONE v_schedule.time_zone)::date IN(p_attendance_date,p_attendance_date+1)
   )
   SELECT COALESCE(jsonb_agg(jsonb_build_object('check_in_at',a.occurred_at,'check_out_at',b.occurred_at) ORDER BY a.rn),'[]'::jsonb)
   INTO v_sessions FROM selected a JOIN selected b ON b.rn=a.rn+1
