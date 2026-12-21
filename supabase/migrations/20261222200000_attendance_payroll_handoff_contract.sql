@@ -374,8 +374,9 @@ BEGIN
  END IF;
  SELECT md5(COALESCE(string_agg(jsonb_build_object(
   'source_system','SU-IFMS','source_table','attendance_financial_impacts','source_id',i.id,
-  'period_id',p.id,'period_version',p.version,'period_start',p.period_start,'period_end',p.period_end,
-  'period_approval',jsonb_build_object('decision','approved','decision_id',pd.id,'decided_by',pd.decided_by,'decided_at',pd.decided_at,'note',pd.decision_note),
+  'period',jsonb_build_object('source_table','attendance_financial_impact_periods','source_id',p.id,
+   'version',p.version,'start',p.period_start,'end',p.period_end,
+   'approval',jsonb_build_object('decision','approved','decision_id',pd.id,'decided_by',pd.decided_by,'decided_at',pd.decided_at,'note',pd.decision_note)),
   'calculation_run_id',i.calculation_run_id,'employee_id',i.employee_id,'employee_number',e.employee_number,
   'attendance_date',i.attendance_date,'event_type',i.event_type,'quantity',i.quantity,'quantity_unit',i.quantity_unit,
   'proposed_amount',i.proposed_amount,'currency_code',i.currency_code,
