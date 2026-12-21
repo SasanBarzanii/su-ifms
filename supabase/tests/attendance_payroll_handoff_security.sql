@@ -74,7 +74,8 @@ BEGIN
  END IF;
  SELECT pg_get_functiondef('public.attendance_acknowledge_payroll_handoff(uuid,text,text,jsonb)'::regprocedure) INTO def;
  IF position('acknowledge_financial_handoff' in def)=0 OR position('external_reference' in def)=0
-  OR position('already has a different acknowledgement' in def)=0 THEN
+  OR position('already has a different acknowledgement' in def)=0
+  OR position('created_by=auth.uid()' in def)=0 THEN
   RAISE EXCEPTION 'Handoff acknowledgement must be permissioned, referenced and immutable';
  END IF;
  SELECT pg_get_functiondef('private.prevent_attendance_financial_history_mutation()'::regprocedure) INTO def;
