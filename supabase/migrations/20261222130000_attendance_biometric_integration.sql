@@ -106,8 +106,8 @@ GRANT SELECT,INSERT ON public.attendance_biometric_devices,public.attendance_bio
  public.attendance_biometric_employee_mappings,public.attendance_biometric_mapping_decisions,
  public.attendance_biometric_event_decisions TO authenticated;
 GRANT SELECT ON public.attendance_biometric_sync_runs,public.attendance_biometric_events TO authenticated;
-DROP POLICY attendance_biometric_sync_runs_insert ON public.attendance_biometric_sync_runs;
-DROP POLICY attendance_biometric_events_insert ON public.attendance_biometric_events;
+DROP POLICY IF EXISTS attendance_biometric_sync_runs_insert ON public.attendance_biometric_sync_runs;
+DROP POLICY IF EXISTS attendance_biometric_events_insert ON public.attendance_biometric_events;
 
 CREATE POLICY attendance_biometric_devices_select ON public.attendance_biometric_devices FOR SELECT TO authenticated USING(public.has_permission('attendance','manage_devices') OR public.has_permission('attendance','approve_devices') OR public.has_permission('attendance','manage_device_mappings') OR public.has_permission('attendance','approve_device_mappings') OR public.has_permission('attendance','import_device_events') OR public.has_permission('attendance','review_device_events'));
 CREATE POLICY attendance_biometric_devices_insert ON public.attendance_biometric_devices FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','manage_devices') AND created_by=auth.uid());
