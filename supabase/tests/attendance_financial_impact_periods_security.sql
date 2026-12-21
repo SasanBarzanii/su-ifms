@@ -3,6 +3,10 @@ BEGIN;
 DO $attendance_financial_impact_periods$
 DECLARE def text;
 BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.attendance_financial_impact_periods'::regclass AND tgname='attendance_financial_impact_periods_audit' AND tgfoid='private.audit_attendance_record()'::regprocedure)
+  OR NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.attendance_financial_impact_period_decisions'::regclass AND tgname='attendance_financial_impact_period_decisions_audit' AND tgfoid='private.audit_attendance_record()'::regprocedure) THEN
+  RAISE EXCEPTION 'Financial impact period records and decisions must use the Attendance audit recorder';
+ END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_class WHERE oid='public.attendance_financial_impact_periods'::regclass AND relrowsecurity AND relforcerowsecurity)
   OR NOT EXISTS(SELECT 1 FROM pg_class WHERE oid='public.attendance_financial_impact_period_decisions'::regclass AND relrowsecurity AND relforcerowsecurity) THEN
   RAISE EXCEPTION 'Financial impact period records and decisions must enforce RLS';
