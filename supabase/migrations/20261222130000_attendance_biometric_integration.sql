@@ -20,7 +20,6 @@ CREATE TABLE public.attendance_biometric_devices(
  timezone_name text CHECK(timezone_name IS NULL OR length(timezone_name)<=100),
  credential_reference text CHECK(credential_reference IS NULL OR (length(credential_reference)<=200 AND credential_reference !~* '(password|secret|token)=')),
  connection_options jsonb NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(connection_options)='object' AND pg_catalog.octet_length(connection_options::text)<=4096),
- is_enabled boolean NOT NULL DEFAULT false,
  created_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
  created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -129,7 +128,6 @@ BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('attendance','manage_devices') OR NEW.created_by<>auth.uid() THEN
   RAISE EXCEPTION 'Biometric device management permission is required.' USING ERRCODE='42501';
  END IF;
- IF NEW.is_enabled THEN RAISE EXCEPTION 'A device cannot be enabled until independently approved.'; END IF;
  IF NEW.connection_type='network' AND NEW.endpoint_url IS NULL THEN RAISE EXCEPTION 'Network devices require a connection endpoint.'; END IF;
  IF NEW.connection_type<>'network' AND NEW.endpoint_url IS NOT NULL THEN RAISE EXCEPTION 'Only network devices may have an endpoint URL.'; END IF;
  RETURN NEW;
@@ -150,7 +148,6 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'Biometric device was not found.'; END IF;
  IF v_device.created_by=NEW.decided_by THEN RAISE EXCEPTION 'A device creator cannot approve their own registration.'; END IF;
  IF NEW.decision='approved' THEN
-  UPDATE public.attendance_biometric_devices SET is_enabled=true WHERE id=v_device.id;
  END IF;
  RETURN NEW;
 END $$;
@@ -167,7 +164,7 @@ BEGIN
   OR NOT public.has_permission('hr','view') OR NEW.created_by<>auth.uid() THEN
   RAISE EXCEPTION 'Biometric mapping management and HR access are required.' USING ERRCODE='42501';
  END IF;
- IF NOT EXISTS(SELECT 1 FROM public.attendance_biometric_devices d JOIN public.attendance_biometric_device_decisions dd ON dd.device_id=d.id AND dd.decision='approved' WHERE d.id=NEW.device_id AND d.is_enabled) THEN
+ IF NOT EXISTS(SELECT 1 FROM public.attendance_biometric_devices d JOIN public.attendance_biometric_device_decisions dd ON dd.device_id=d.id AND dd.decision='approved' WHERE d.id=NEW.device_id) THEN
   RAISE EXCEPTION 'Only an approved, enabled device can receive employee mappings.';
  END IF;
  SELECT * INTO v_employee FROM public.hr_employees WHERE id=NEW.employee_id AND archived_at IS NULL FOR UPDATE;
@@ -215,9 +212,9 @@ BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('attendance','import_device_events') OR NOT public.has_permission('hr','view') THEN
   RAISE EXCEPTION 'Biometric event import and HR access are required.' USING ERRCODE='42501';
  END IF;
- SELECT * INTO v_device FROM public.attendance_biometric_devices d
+ SELECT d.* INTO v_device FROM public.attendance_biometric_devices d
  JOIN public.attendance_biometric_device_decisions dd ON dd.device_id=d.id AND dd.decision='approved'
- WHERE d.id=NEW.device_id AND d.is_enabled AND dd.decision='approved';
+ WHERE d.id=NEW.device_id AND dd.decision='approved';
  IF NOT FOUND THEN RAISE EXCEPTION 'Only approved, enabled devices may submit events.'; END IF;
  SELECT count(*) INTO v_matches FROM public.attendance_biometric_employee_mappings m
  JOIN public.attendance_biometric_mapping_decisions md ON md.mapping_id=m.id AND md.decision='approved'
