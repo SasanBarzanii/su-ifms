@@ -1,5 +1,5 @@
 "use client";
-import {useCallback,useEffect,useState,type FormEvent} from "react";
+import {useCallback,useEffect,useState,type FormEvent,type ReactNode} from "react";
 type Scope="employee"|"group"|"department"|"employee_rank"|"employee_category"|"university";
 type Target={id:string;name:string;employee_number?:string};
 type Policy={id:string;scope_type:Scope;employee_id:string|null;group_id:string|null;organisational_unit_id:string|null;selector_value:string|null;event_type:string;calculation_method:string|null;fixed_amount:string|null;percentage:string|null;base_amount:string|null;rate_amount:string|null;rate_unit:string|null;formula:unknown;currency_code:string|null;rounding_scale:number|null;rounding_method:string|null;effective_from:string;effective_to:string|null;policy_note:string|null;status:string;decision?:{decision:string;approval_reference:string|null;decision_note:string|null}|null};
@@ -130,4 +130,4 @@ export default function AttendanceFinancialPoliciesPanel({permissions,language}:
   {loading?<p className="text-xs text-slate-500">Loading…</p>:null}
  </section>;
 }
-function Field({label,children}:{label:string;children:React.ReactNode}){return <label className="block space-y-1 text-sm"><span>{label}</span>{children}</label>}
+function Field({label,children}:{label:string;children:ReactNode}){return <label className="block space-y-1 text-sm"><span>{label}</span>{children}</label>}
