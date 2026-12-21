@@ -188,6 +188,7 @@ try {
     "tuition_fee_schedule_approval_security.sql",
     "settings_users_admin_security.sql",
     "institutional_policy_settings_security.sql",
+    "institutional_policy_import_security.sql",
     "procurement_creation_audit.sql",
     "purchase_order_draft_status_hardening.sql",
     "r1_accounting_privileges.sql",
