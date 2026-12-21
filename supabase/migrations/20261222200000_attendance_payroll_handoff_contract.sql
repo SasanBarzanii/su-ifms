@@ -167,7 +167,7 @@ BEGIN
    )
  ) THEN RAISE EXCEPTION 'A no-impact period can be handed off only to replace a previously exported period.'; END IF;
  WITH prior AS (
-  SELECT DISTINCT ON (p.id) p.id AS current_period_id,older.id AS prior_period_id,older.version AS prior_period_version,
+  SELECT p.id AS current_period_id,older.id AS prior_period_id,older.version AS prior_period_version,
    b.id AS previous_batch_id,a.outcome AS previous_outcome
   FROM public.attendance_financial_impact_periods p
   JOIN public.attendance_financial_impact_periods older
