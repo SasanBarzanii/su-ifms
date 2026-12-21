@@ -59,6 +59,14 @@ BEGIN
  IF position('archived_at IS NOT NULL' in def)>0 THEN
   RAISE EXCEPTION 'Historical operating-mode resolution must remain available for archived employees within employment dates';
  END IF;
+ SELECT pg_get_functiondef('public.attendance_resolved_schedule(uuid,date)'::regprocedure) INTO def;
+ IF position('attendance_schedule_group_member_decisions' in def)=0
+  OR position('md.decision=''approved''' in def)=0
+  OR position('u.is_active' in def)=0
+  OR position('u.effective_from' in def)=0
+  OR position('u.effective_to' in def)=0 THEN
+  RAISE EXCEPTION 'Historical schedule resolution must require approved group membership and an effective HR organisational unit';
+ END IF;
 END
 $attendance_financial_impact_periods$;
 ROLLBACK;
