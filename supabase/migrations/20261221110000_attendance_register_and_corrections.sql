@@ -344,14 +344,38 @@ CREATE TRIGGER attendance_daily_corrections_append_only BEFORE UPDATE OR DELETE 
 CREATE TRIGGER attendance_daily_correction_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_daily_record_correction_decisions
  FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();
 
+CREATE OR REPLACE FUNCTION private.audit_attendance_record()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $
+BEGIN
+ INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description)
+ VALUES(auth.uid(),TG_OP,'attendance',TG_TABLE_NAME,NEW.id,TG_OP||' operation on '||TG_TABLE_NAME);
+ RETURN NEW;
+END $;
+ALTER FUNCTION private.audit_attendance_record() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.audit_attendance_record() FROM PUBLIC,anon,authenticated,service_role;
+
+DROP TRIGGER IF EXISTS attendance_schedules_audit ON public.attendance_work_schedules;
+DROP TRIGGER IF EXISTS attendance_schedule_decisions_audit ON public.attendance_work_schedule_decisions;
+DROP TRIGGER IF EXISTS attendance_assignments_audit ON public.attendance_schedule_assignments;
+DROP TRIGGER IF EXISTS attendance_assignment_decisions_audit ON public.attendance_schedule_assignment_decisions;
+CREATE TRIGGER attendance_schedules_audit AFTER INSERT ON public.attendance_work_schedules
+ FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
+CREATE TRIGGER attendance_schedule_decisions_audit AFTER INSERT ON public.attendance_work_schedule_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
+CREATE TRIGGER attendance_assignments_audit AFTER INSERT ON public.attendance_schedule_assignments
+ FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
+CREATE TRIGGER attendance_assignment_decisions_audit AFTER INSERT ON public.attendance_schedule_assignment_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
+
 CREATE TRIGGER attendance_daily_records_audit AFTER INSERT ON public.attendance_daily_records
- FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
+ FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
 CREATE TRIGGER attendance_daily_decisions_audit AFTER INSERT ON public.attendance_daily_record_decisions
- FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
+ FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
 CREATE TRIGGER attendance_daily_corrections_audit AFTER INSERT ON public.attendance_daily_record_correction_requests
- FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
+ FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
 CREATE TRIGGER attendance_daily_correction_decisions_audit AFTER INSERT ON public.attendance_daily_record_correction_decisions
- FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
+ FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
 
 CREATE VIEW public.attendance_effective_daily_records WITH (security_invoker=true) AS
 SELECT r.id,r.employee_id,r.attendance_date,r.version,r.schedule_assignment_id,
