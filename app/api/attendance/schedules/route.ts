@@ -9,7 +9,7 @@ export async function GET(){
   if(!(await requirePermission("attendance","view")))return NextResponse.json({error:"You do not have permission to view schedules."},{status:403});
   const s=await createClient();
   const [a,b]=await Promise.all([
-   s.from("attendance_work_schedules").select("id,schedule_code,name,name_ku,name_ar,schedule_type,time_zone,effective_from,effective_to,weekly_pattern,policy_setting_id,created_by,created_at").order("created_at",{ascending:false}).limit(1000),
+   s.from("attendance_work_schedules").select("id,schedule_code,version,name,name_ku,name_ar,schedule_type,time_zone,effective_from,effective_to,weekly_pattern,policy_setting_id,created_by,created_at").order("created_at",{ascending:false}).limit(1000),
    s.from("attendance_work_schedule_decisions").select("schedule_id,decision,decision_note,decided_by,decided_at").limit(1000)
   ]);
   if(a.error||b.error)throw a.error||b.error;
