@@ -19,7 +19,7 @@ export async function GET(){
   const error=periods.error||decisions.error||items.error||batches.error||acks.error||employees.error;if(error)throw error;
   const approved=new Map((decisions.data??[]).map(x=>[x.period_id,x]));
   const exported=new Set((items.data??[]).map(x=>x.impact_id));
-  const latest=new Map<string,(typeof periods.data)[number]>();
+  const latest=new Map<string,NonNullable<typeof periods.data>[number]>();
   for(const p of periods.data??[]){
    const key=[p.employee_id,p.period_start,p.period_end].join(":");
    const current=latest.get(key);if(!current||p.version>current.version)latest.set(key,p);
