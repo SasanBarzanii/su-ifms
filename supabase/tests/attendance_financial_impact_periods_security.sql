@@ -48,7 +48,7 @@ BEGIN
   RAISE EXCEPTION 'Every configured financial event rule must define its rounding settings';
  END IF;
  SELECT pg_get_functiondef('private.round_attendance_financial_impact()'::regprocedure) INTO def;
- IF position('rounding_scale' in def)=0 OR position('half_up' in def)=0 OR position('ceiling' in def)=0 THEN
+ IF position('rounding_scale' in def)=0 OR position('half_up' in def)=0 OR position('ceiling' in def)=0 OR position('unrounded_amount' in def)=0 OR position('NEW.breakdown' in def)=0 THEN
   RAISE EXCEPTION 'Calculated financial impacts must apply their configured rounding rule';
  END IF;
  SELECT pg_get_functiondef('public.attendance_resolved_schedule(uuid,date)'::regprocedure) INTO def;
