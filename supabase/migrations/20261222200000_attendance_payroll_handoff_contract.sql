@@ -14,9 +14,9 @@ CREATE TABLE public.attendance_payroll_handoff_batches(
  period_ids uuid[] NOT NULL CHECK(cardinality(period_ids) BETWEEN 1 AND 100),
  handoff_action text NOT NULL DEFAULT 'initial' CHECK(handoff_action IN('initial','replacement')),
  supersedes_batch_ids uuid[] NOT NULL DEFAULT ARRAY[]::uuid[],
- requested_impact_ids uuid[] NOT NULL CHECK(cardinality(requested_impact_ids) BETWEEN 1 AND 500),
+ requested_impact_ids uuid[] NOT NULL CHECK(cardinality(requested_impact_ids) BETWEEN 0 AND 500),
  period_count integer NOT NULL CHECK(period_count BETWEEN 1 AND 100),
- item_count integer NOT NULL CHECK(item_count BETWEEN 1 AND 500),
+ item_count integer NOT NULL CHECK(item_count BETWEEN 0 AND 500),
  payload_hash text NOT NULL CHECK(payload_hash ~ '^[0-9a-f]{32}$'),
  payload jsonb NOT NULL CHECK(jsonb_typeof(payload)='object'),
  created_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
@@ -34,7 +34,7 @@ CREATE TABLE public.attendance_payroll_handoff_items(
  period_approved_by uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
  period_approved_at timestamptz NOT NULL,
  period_approval_note text,
- impact_id uuid NOT NULL UNIQUE REFERENCES public.attendance_financial_impacts(id) ON DELETE RESTRICT,
+ impact_id uuid NOT NULL REFERENCES public.attendance_financial_impacts(id) ON DELETE RESTRICT,
  calculation_run_id uuid NOT NULL REFERENCES public.attendance_calculation_runs(id) ON DELETE RESTRICT,
  employee_id uuid NOT NULL REFERENCES public.hr_employees(id) ON DELETE RESTRICT,
  employee_number text NOT NULL CHECK(length(btrim(employee_number)) BETWEEN 1 AND 80),
@@ -58,6 +58,7 @@ CREATE TABLE public.attendance_payroll_handoff_items(
  UNIQUE(batch_id,impact_id)
 );
 CREATE INDEX attendance_payroll_handoff_items_batch_idx ON public.attendance_payroll_handoff_items(batch_id,created_at);
+CREATE INDEX attendance_payroll_handoff_items_impact_idx ON public.attendance_payroll_handoff_items(impact_id,batch_id);
 CREATE INDEX attendance_payroll_handoff_items_period_idx ON public.attendance_payroll_handoff_items(period_id,period_version);
 CREATE TABLE public.attendance_payroll_handoff_acknowledgements(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -130,14 +131,23 @@ BEGIN
     AND newer.version>p.version
   );
  IF v_count>0 THEN RAISE EXCEPTION 'Every exported period must be the latest independently approved calculated version.'; END IF;
+ IF EXISTS(
+  SELECT 1 FROM public.attendance_financial_impact_periods p
+  WHERE p.id=ANY(v_period_ids) AND p.period_status='no_impact'
+   AND NOT EXISTS(
+    SELECT 1 FROM public.attendance_financial_impact_periods older
+    JOIN public.attendance_payroll_handoff_batches b ON older.id=ANY(b.period_ids)
+    WHERE older.employee_id=p.employee_id AND older.period_start=p.period_start AND older.period_end=p.period_end
+     AND older.version<p.version
+   )
+ ) THEN RAISE EXCEPTION 'A no-impact period can be handed off only to replace a previously exported period.'; END IF;
  WITH prior AS (
   SELECT DISTINCT ON (p.id) p.id AS current_period_id,older.id AS prior_period_id,older.version AS prior_period_version,
    b.id AS previous_batch_id,a.outcome AS previous_outcome
   FROM public.attendance_financial_impact_periods p
   JOIN public.attendance_financial_impact_periods older
    ON older.employee_id=p.employee_id AND older.period_start=p.period_start AND older.period_end=p.period_end AND older.version<p.version
-  JOIN public.attendance_payroll_handoff_items hi ON hi.period_id=older.id
-  JOIN public.attendance_payroll_handoff_batches b ON b.id=hi.batch_id
+  JOIN public.attendance_payroll_handoff_batches b ON older.id=ANY(b.period_ids)
   LEFT JOIN public.attendance_payroll_handoff_acknowledgements a ON a.batch_id=b.id
   WHERE p.id=ANY(v_period_ids)
   ORDER BY p.id,older.version DESC,b.created_at DESC
@@ -155,10 +165,10 @@ BEGIN
  v_action:=CASE WHEN cardinality(v_supersedes)>0 THEN 'replacement' ELSE 'initial' END;
  SELECT COALESCE(sum(cardinality(p.impact_ids)),0)::integer INTO v_total
  FROM public.attendance_financial_impact_periods p WHERE p.id=ANY(v_period_ids);
- SELECT array_agg(x ORDER BY x) INTO v_impact_ids
+ SELECT COALESCE(array_agg(x ORDER BY x),ARRAY[]::uuid[]) INTO v_impact_ids
  FROM (SELECT DISTINCT unnest(p.impact_ids) AS x FROM public.attendance_financial_impact_periods p WHERE p.id=ANY(v_period_ids)) q;
- IF v_total<1 OR v_total>500 OR cardinality(v_impact_ids)<>v_total THEN
-  RAISE EXCEPTION 'Selected periods must contain between one and 500 distinct approved financial impacts.';
+ IF v_total>500 OR cardinality(v_impact_ids)<>v_total OR (v_total=0 AND cardinality(v_supersedes)=0) THEN
+  RAISE EXCEPTION 'Selected periods must contain up to 500 distinct impacts; a zero-impact export is allowed only as a replacement.';
  END IF;
  PERFORM 1 FROM public.attendance_financial_impacts i WHERE i.id=ANY(v_impact_ids) ORDER BY i.id FOR UPDATE;
  SELECT count(*) INTO v_count
@@ -171,14 +181,23 @@ BEGIN
   OR i.employee_id IS DISTINCT FROM p.employee_id OR i.attendance_date NOT BETWEEN p.period_start AND p.period_end
   OR i.policy_version_id IS NULL;
  IF v_count>0 THEN RAISE EXCEPTION 'Every period item must have an independent approval and a fully calculated amount and currency.'; END IF;
- IF EXISTS(SELECT 1 FROM public.attendance_payroll_handoff_items x WHERE x.impact_id=ANY(v_impact_ids)) THEN
-  RAISE EXCEPTION 'One or more Attendance impacts have already been included in a Payroll handoff.';
+ IF EXISTS(SELECT 1 FROM public.attendance_payroll_handoff_items x WHERE x.impact_id=ANY(v_impact_ids) AND NOT(x.batch_id=ANY(v_supersedes))) THEN
+  RAISE EXCEPTION 'An Attendance impact was already handed off outside the superseded period batch.';
  END IF;
  v_reference:='SU-IFMS-ATT-'||to_char(clock_timestamp(),'YYYYMMDD')||'-'||upper(replace(gen_random_uuid()::text,'-',''));
  SELECT jsonb_build_object(
   'schema','su-ifms.attendance.payroll-handoff','contract_version','1.0','batch_reference',v_reference,
   'consumer_system','PAYROLL','handoff_action',v_action,'supersedes_batch_ids',to_jsonb(v_supersedes),'replacements',v_replacements,
   'period_count',cardinality(v_period_ids),'period_ids',to_jsonb(v_period_ids),'item_count',cardinality(v_impact_ids),
+  'periods',(SELECT COALESCE(jsonb_agg(jsonb_build_object(
+   'period_id',p.id,'employee_id',p.employee_id,'period_start',p.period_start,'period_end',p.period_end,
+   'period_version',p.version,'period_status',p.period_status,'total_amount',COALESCE(p.total_amount,0),
+   'currency_code',p.currency_code,'impact_count',p.impact_count,
+   'period_approval',jsonb_build_object('decision','approved','decision_id',pd.id,'decided_by',pd.decided_by,'decided_at',pd.decided_at)
+  ) ORDER BY p.employee_id,p.period_start),'[]'::jsonb)
+   FROM public.attendance_financial_impact_periods p
+   JOIN public.attendance_financial_impact_period_decisions pd ON pd.period_id=p.id AND pd.decision='approved'
+   WHERE p.id=ANY(v_period_ids)),
   'items',COALESCE(jsonb_agg(jsonb_build_object(
    'source_system','SU-IFMS','source_table','attendance_financial_impacts','source_id',i.id,
    'period_id',p.id,'period_version',p.version,'period_start',p.period_start,'period_end',p.period_end,
