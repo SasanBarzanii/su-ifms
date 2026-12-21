@@ -1,6 +1,5 @@
 "use client";
 import {useCallback,useEffect,useState} from "react";
-import {useLanguage} from "@/components/language-provider";
 
 type Language="EN"|"KU"|"AR";
 type Option={value:string;label?:string;label_en?:string;label_ku?:string;label_ar?:string};
@@ -129,6 +128,6 @@ export default function AttendanceHolidayCalendarsPanel({permissions,language}:{
    <h4 className="font-semibold text-[#10294b]">{t.assignments}</h4>
    {assignments.length===0?<p className="text-sm text-slate-500">{t.noAssignments}</p>:assignments.map(a=><div key={a.id} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{employees.find(e=>e.id===a.employee_id)?.employee_number??a.employee_id} · {calendarName(a.calendar_id)}</strong><span>{status(a.status)}</span></div><p className="text-slate-600">{a.effective_from} – {a.effective_to??"—"}</p>{a.status==="pending"&&canApproveAssignments?<div className="mt-2 flex gap-2"><button disabled={busy} onClick={()=>void decide("/api/attendance/calendar-assignment-decisions","assignment_id",a.id,"approved")} className="rounded bg-emerald-700 px-2 py-1 text-xs text-white">{t.approve}</button><button disabled={busy} onClick={()=>void decide("/api/attendance/calendar-assignment-decisions","assignment_id",a.id,"rejected")} className="rounded bg-red-700 px-2 py-1 text-xs text-white">{t.reject}</button></div>:null}</div>)}
   </div>
-  {(!canManage||!canApprove||!canAssign||!canApproveAssignments)?<p className="text-xs text-slate-500">{t.policyMissing}</p>:null}
+  {holidayFrom&&(typeof holidayPolicy.allow_overlapping_holidays!=="boolean"||typeof holidayPolicy.allow_overlapping_calendar_assignments!=="boolean")?<p className="text-xs text-amber-700">{t.policyMissing}</p>:null}
  </section>;
 }
