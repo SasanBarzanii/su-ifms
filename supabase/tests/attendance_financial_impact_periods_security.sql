@@ -28,7 +28,9 @@ BEGIN
   OR position('additional attendance events are awaiting' in def)=0
   OR position('No daily Attendance calculation exists' in def)=0
   OR position('absence is not inferred' in def)=0
+  OR position('attendance_calculation_decisions' in def)=0
   OR position('attendance_financial_impact_decisions' in def)=0
+  OR position('decision IS DISTINCT FROM' in def)=0
   OR position('more than one currency' in def)=0
   OR position('overlapping financial impact period' in def)=0 THEN
   RAISE EXCEPTION 'Period aggregation must require approved daily evidence, approved financial impacts, non-overlapping periods and one currency';
