@@ -78,7 +78,7 @@ CREATE TABLE public.attendance_biometric_events(
  event_kind text NOT NULL CHECK(event_kind IN('entry','exit','unknown')),
  mapping_id uuid REFERENCES public.attendance_biometric_employee_mappings(id) ON DELETE RESTRICT,
  employee_id uuid REFERENCES public.hr_employees(id) ON DELETE RESTRICT,
- event_status text NOT NULL CHECK(event_status IN('mapped','unmapped','ambiguous_mapping','mode_not_configured','mode_mismatch')),
+ event_status text NOT NULL CHECK(event_status IN('mapped','unmapped','ambiguous_mapping','mode_not_configured','mode_mismatch','timezone_not_configured')),
  received_at timestamptz NOT NULL DEFAULT now(),
  UNIQUE(device_id,source_event_key)
 );
@@ -106,17 +106,17 @@ GRANT SELECT,INSERT ON public.attendance_biometric_devices,public.attendance_bio
  public.attendance_biometric_employee_mappings,public.attendance_biometric_mapping_decisions,
  public.attendance_biometric_sync_runs,public.attendance_biometric_events,public.attendance_biometric_event_decisions TO authenticated;
 
-CREATE POLICY attendance_biometric_devices_select ON public.attendance_biometric_devices FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
+CREATE POLICY attendance_biometric_devices_select ON public.attendance_biometric_devices FOR SELECT TO authenticated USING(public.has_permission('attendance','manage_devices') OR public.has_permission('attendance','approve_devices'));
 CREATE POLICY attendance_biometric_devices_insert ON public.attendance_biometric_devices FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','manage_devices') AND created_by=auth.uid());
 CREATE POLICY attendance_biometric_device_decisions_select ON public.attendance_biometric_device_decisions FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
 CREATE POLICY attendance_biometric_device_decisions_insert ON public.attendance_biometric_device_decisions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_devices') AND decided_by=auth.uid());
-CREATE POLICY attendance_biometric_mappings_select ON public.attendance_biometric_employee_mappings FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
+CREATE POLICY attendance_biometric_mappings_select ON public.attendance_biometric_employee_mappings FOR SELECT TO authenticated USING(public.has_permission('attendance','manage_device_mappings') OR public.has_permission('attendance','approve_device_mappings'));
 CREATE POLICY attendance_biometric_mappings_insert ON public.attendance_biometric_employee_mappings FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','manage_device_mappings') AND public.has_permission('hr','view') AND created_by=auth.uid());
 CREATE POLICY attendance_biometric_mapping_decisions_select ON public.attendance_biometric_mapping_decisions FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
 CREATE POLICY attendance_biometric_mapping_decisions_insert ON public.attendance_biometric_mapping_decisions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_device_mappings') AND decided_by=auth.uid());
 CREATE POLICY attendance_biometric_sync_runs_select ON public.attendance_biometric_sync_runs FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
 CREATE POLICY attendance_biometric_sync_runs_insert ON public.attendance_biometric_sync_runs FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','import_device_events') AND initiated_by=auth.uid());
-CREATE POLICY attendance_biometric_events_select ON public.attendance_biometric_events FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
+CREATE POLICY attendance_biometric_events_select ON public.attendance_biometric_events FOR SELECT TO authenticated USING((public.has_permission('attendance','import_device_events') OR public.has_permission('attendance','review_device_events')) AND public.has_permission('hr','view'));
 CREATE POLICY attendance_biometric_events_insert ON public.attendance_biometric_events FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','import_device_events') AND public.has_permission('hr','view'));
 CREATE POLICY attendance_biometric_event_decisions_select ON public.attendance_biometric_event_decisions FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
 CREATE POLICY attendance_biometric_event_decisions_insert ON public.attendance_biometric_event_decisions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','review_device_events') AND decided_by=auth.uid());
@@ -129,6 +129,8 @@ BEGIN
   RAISE EXCEPTION 'Biometric device management permission is required.' USING ERRCODE='42501';
  END IF;
  IF NEW.connection_type='network' AND NEW.endpoint_url IS NULL THEN RAISE EXCEPTION 'Network devices require a connection endpoint.'; END IF;
+ IF NEW.endpoint_url IS NOT NULL AND NEW.endpoint_url ~* '^https?://[^/]*@' THEN RAISE EXCEPTION 'Connection credentials must not be embedded in the endpoint URL.'; END IF;
+ IF NEW.connection_options::text ~* '(password|secret|token|credential|api[_-]?key|private[_-]?key)' THEN RAISE EXCEPTION 'Connection secrets must be stored outside the database and referenced through a vault reference.'; END IF;
  IF NEW.connection_type<>'network' AND NEW.endpoint_url IS NOT NULL THEN RAISE EXCEPTION 'Only network devices may have an endpoint URL.'; END IF;
  RETURN NEW;
 END $$;
@@ -216,10 +218,13 @@ BEGIN
  JOIN public.attendance_biometric_device_decisions dd ON dd.device_id=d.id AND dd.decision='approved'
  WHERE d.id=NEW.device_id AND dd.decision='approved';
  IF NOT FOUND THEN RAISE EXCEPTION 'Only approved, enabled devices may submit events.'; END IF;
+ IF v_device.timezone_name IS NULL THEN
+  NEW.event_status:='timezone_not_configured'; NEW.mapping_id:=NULL; NEW.employee_id:=NULL; RETURN NEW;
+ END IF;
  SELECT count(*) INTO v_matches FROM public.attendance_biometric_employee_mappings m
  JOIN public.attendance_biometric_mapping_decisions md ON md.mapping_id=m.id AND md.decision='approved'
  WHERE m.device_id=NEW.device_id AND m.device_user_key=NEW.device_user_key
-  AND m.effective_from<=((NEW.occurred_at AT TIME ZONE COALESCE(v_device.timezone_name,'UTC'))::date)
+  AND m.effective_from<=((NEW.occurred_at AT TIME ZONE v_device.timezone_name)::date)
   AND (m.effective_to IS NULL OR m.effective_to>=((NEW.occurred_at AT TIME ZONE COALESCE(v_device.timezone_name,'UTC'))::date));
  IF v_matches=1 THEN
   SELECT m.* INTO v_mapping FROM public.attendance_biometric_employee_mappings m
