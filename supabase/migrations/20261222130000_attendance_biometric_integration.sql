@@ -1,0 +1,279 @@
+-- Vendor-neutral biometric device registry, employee mapping and immutable event intake.
+-- No biometric templates/images, credentials or raw vendor payloads are stored.
+INSERT INTO public.permissions(module,action,description) VALUES
+ ('attendance','manage_devices','Register and configure Attendance biometric devices'),
+ ('attendance','approve_devices','Approve or reject biometric device registrations'),
+ ('attendance','manage_device_mappings','Create biometric device employee identity mappings'),
+ ('attendance','approve_device_mappings','Approve or reject biometric device employee mappings'),
+ ('attendance','import_device_events','Import biometric attendance events'),
+ ('attendance','review_device_events','Review and accept or reject imported biometric events')
+ON CONFLICT(module,action) DO NOTHING;
+
+CREATE TABLE public.attendance_biometric_devices(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ device_code text NOT NULL UNIQUE CHECK(length(btrim(device_code)) BETWEEN 1 AND 80),
+ display_name text NOT NULL CHECK(length(btrim(display_name)) BETWEEN 1 AND 160),
+ vendor_name text CHECK(vendor_name IS NULL OR length(vendor_name)<=120),
+ adapter_key text NOT NULL CHECK(adapter_key IN('generic_pull','generic_push','file_import','api_connector')),
+ connection_type text NOT NULL CHECK(connection_type IN('network','file','manual_gateway')),
+ endpoint_url text CHECK(endpoint_url IS NULL OR endpoint_url ~ '^https?://'),
+ timezone_name text CHECK(timezone_name IS NULL OR length(timezone_name)<=100),
+ credential_reference text CHECK(credential_reference IS NULL OR (length(credential_reference)<=200 AND credential_reference !~* '(password|secret|token)=')),
+ connection_options jsonb NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(connection_options)='object' AND pg_catalog.octet_length(connection_options::text)<=4096),
+ is_enabled boolean NOT NULL DEFAULT false,
+ created_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
+ created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE public.attendance_biometric_device_decisions(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ device_id uuid NOT NULL UNIQUE REFERENCES public.attendance_biometric_devices(id) ON DELETE RESTRICT,
+ decision text NOT NULL CHECK(decision IN('approved','rejected')),
+ decision_note text CHECK(decision_note IS NULL OR length(decision_note)<=2000),
+ decided_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
+ decided_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE public.attendance_biometric_employee_mappings(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ device_id uuid NOT NULL REFERENCES public.attendance_biometric_devices(id) ON DELETE RESTRICT,
+ device_user_key text NOT NULL CHECK(length(btrim(device_user_key)) BETWEEN 1 AND 200),
+ employee_id uuid NOT NULL REFERENCES public.hr_employees(id) ON DELETE RESTRICT,
+ effective_from date NOT NULL,
+ effective_to date CHECK(effective_to IS NULL OR effective_to>=effective_from),
+ mapping_reason text CHECK(mapping_reason IS NULL OR length(mapping_reason)<=2000),
+ created_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
+ created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX attendance_biometric_mapping_lookup_idx ON public.attendance_biometric_employee_mappings(device_id,device_user_key,effective_from,effective_to);
+CREATE TABLE public.attendance_biometric_mapping_decisions(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ mapping_id uuid NOT NULL UNIQUE REFERENCES public.attendance_biometric_employee_mappings(id) ON DELETE RESTRICT,
+ decision text NOT NULL CHECK(decision IN('approved','rejected')),
+ decision_note text CHECK(decision_note IS NULL OR length(decision_note)<=2000),
+ decided_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
+ decided_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE public.attendance_biometric_sync_runs(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ device_id uuid NOT NULL REFERENCES public.attendance_biometric_devices(id) ON DELETE RESTRICT,
+ adapter_key text NOT NULL CHECK(adapter_key IN('generic_pull','generic_push','file_import','api_connector')),
+ status text NOT NULL CHECK(status IN('completed','partial','failed')),
+ started_at timestamptz NOT NULL,
+ finished_at timestamptz NOT NULL,
+ received_count integer NOT NULL DEFAULT 0 CHECK(received_count>=0),
+ stored_count integer NOT NULL DEFAULT 0 CHECK(stored_count>=0),
+ duplicate_count integer NOT NULL DEFAULT 0 CHECK(duplicate_count>=0),
+ rejected_count integer NOT NULL DEFAULT 0 CHECK(rejected_count>=0),
+ error_summary text CHECK(error_summary IS NULL OR length(error_summary)<=2000),
+ initiated_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ CHECK(finished_at>=started_at),
+ CHECK(stored_count+duplicate_count+rejected_count<=received_count)
+);
+CREATE TABLE public.attendance_biometric_events(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ sync_run_id uuid NOT NULL REFERENCES public.attendance_biometric_sync_runs(id) ON DELETE RESTRICT,
+ device_id uuid NOT NULL REFERENCES public.attendance_biometric_devices(id) ON DELETE RESTRICT,
+ source_event_key text NOT NULL CHECK(length(btrim(source_event_key)) BETWEEN 1 AND 200),
+ device_user_key text NOT NULL CHECK(length(btrim(device_user_key)) BETWEEN 1 AND 200),
+ occurred_at timestamptz NOT NULL,
+ event_kind text NOT NULL CHECK(event_kind IN('entry','exit','unknown')),
+ mapping_id uuid REFERENCES public.attendance_biometric_employee_mappings(id) ON DELETE RESTRICT,
+ employee_id uuid REFERENCES public.hr_employees(id) ON DELETE RESTRICT,
+ event_status text NOT NULL CHECK(event_status IN('mapped','unmapped','ambiguous_mapping','mode_not_configured','mode_mismatch')),
+ received_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(device_id,source_event_key)
+);
+CREATE INDEX attendance_biometric_events_employee_time_idx ON public.attendance_biometric_events(employee_id,occurred_at DESC);
+CREATE INDEX attendance_biometric_events_device_time_idx ON public.attendance_biometric_events(device_id,occurred_at DESC);
+CREATE TABLE public.attendance_biometric_event_decisions(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ event_id uuid NOT NULL UNIQUE REFERENCES public.attendance_biometric_events(id) ON DELETE RESTRICT,
+ decision text NOT NULL CHECK(decision IN('accepted','rejected')),
+ decision_note text CHECK(decision_note IS NULL OR length(decision_note)<=2000),
+ decided_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
+ decided_at timestamptz NOT NULL DEFAULT now()
+);
+
+DO $$
+DECLARE t text;
+BEGIN
+ FOREACH t IN ARRAY ARRAY['attendance_biometric_devices','attendance_biometric_device_decisions','attendance_biometric_employee_mappings','attendance_biometric_mapping_decisions','attendance_biometric_sync_runs','attendance_biometric_events','attendance_biometric_event_decisions'] LOOP
+  EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',t);
+  EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY',t);
+  EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC,anon,authenticated,service_role',t);
+ END LOOP;
+END $$;
+GRANT SELECT,INSERT ON public.attendance_biometric_devices,public.attendance_biometric_device_decisions,
+ public.attendance_biometric_employee_mappings,public.attendance_biometric_mapping_decisions,
+ public.attendance_biometric_sync_runs,public.attendance_biometric_events,public.attendance_biometric_event_decisions TO authenticated;
+
+CREATE POLICY attendance_biometric_devices_select ON public.attendance_biometric_devices FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
+CREATE POLICY attendance_biometric_devices_insert ON public.attendance_biometric_devices FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','manage_devices') AND created_by=auth.uid());
+CREATE POLICY attendance_biometric_device_decisions_select ON public.attendance_biometric_device_decisions FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
+CREATE POLICY attendance_biometric_device_decisions_insert ON public.attendance_biometric_device_decisions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_devices') AND decided_by=auth.uid());
+CREATE POLICY attendance_biometric_mappings_select ON public.attendance_biometric_employee_mappings FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
+CREATE POLICY attendance_biometric_mappings_insert ON public.attendance_biometric_employee_mappings FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','manage_device_mappings') AND public.has_permission('hr','view') AND created_by=auth.uid());
+CREATE POLICY attendance_biometric_mapping_decisions_select ON public.attendance_biometric_mapping_decisions FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
+CREATE POLICY attendance_biometric_mapping_decisions_insert ON public.attendance_biometric_mapping_decisions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_device_mappings') AND decided_by=auth.uid());
+CREATE POLICY attendance_biometric_sync_runs_select ON public.attendance_biometric_sync_runs FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
+CREATE POLICY attendance_biometric_sync_runs_insert ON public.attendance_biometric_sync_runs FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','import_device_events') AND initiated_by=auth.uid());
+CREATE POLICY attendance_biometric_events_select ON public.attendance_biometric_events FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
+CREATE POLICY attendance_biometric_events_insert ON public.attendance_biometric_events FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','import_device_events') AND public.has_permission('hr','view'));
+CREATE POLICY attendance_biometric_event_decisions_select ON public.attendance_biometric_event_decisions FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
+CREATE POLICY attendance_biometric_event_decisions_insert ON public.attendance_biometric_event_decisions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','review_device_events') AND decided_by=auth.uid());
+
+CREATE OR REPLACE FUNCTION private.validate_attendance_biometric_device()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','manage_devices') OR NEW.created_by<>auth.uid() THEN
+  RAISE EXCEPTION 'Biometric device management permission is required.' USING ERRCODE='42501';
+ END IF;
+ IF NEW.is_enabled THEN RAISE EXCEPTION 'A device cannot be enabled until independently approved.'; END IF;
+ IF NEW.connection_type='network' AND NEW.endpoint_url IS NULL THEN RAISE EXCEPTION 'Network devices require a connection endpoint.'; END IF;
+ IF NEW.connection_type<>'network' AND NEW.endpoint_url IS NOT NULL THEN RAISE EXCEPTION 'Only network devices may have an endpoint URL.'; END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION private.validate_attendance_biometric_device() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_biometric_device() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_biometric_device_validate BEFORE INSERT ON public.attendance_biometric_devices FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_device();
+
+CREATE OR REPLACE FUNCTION private.validate_attendance_biometric_device_decision()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_device public.attendance_biometric_devices%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_devices') OR NEW.decided_by<>auth.uid() THEN
+  RAISE EXCEPTION 'Biometric device approval permission is required.' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO v_device FROM public.attendance_biometric_devices WHERE id=NEW.device_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Biometric device was not found.'; END IF;
+ IF v_device.created_by=NEW.decided_by THEN RAISE EXCEPTION 'A device creator cannot approve their own registration.'; END IF;
+ IF NEW.decision='approved' THEN
+  UPDATE public.attendance_biometric_devices SET is_enabled=true WHERE id=v_device.id;
+ END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION private.validate_attendance_biometric_device_decision() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_biometric_device_decision() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_biometric_device_decision_validate BEFORE INSERT ON public.attendance_biometric_device_decisions FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_device_decision();
+
+CREATE OR REPLACE FUNCTION private.validate_attendance_biometric_mapping()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_employee public.hr_employees%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','manage_device_mappings')
+  OR NOT public.has_permission('hr','view') OR NEW.created_by<>auth.uid() THEN
+  RAISE EXCEPTION 'Biometric mapping management and HR access are required.' USING ERRCODE='42501';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.attendance_biometric_devices d JOIN public.attendance_biometric_device_decisions dd ON dd.device_id=d.id AND dd.decision='approved' WHERE d.id=NEW.device_id AND d.is_enabled) THEN
+  RAISE EXCEPTION 'Only an approved, enabled device can receive employee mappings.';
+ END IF;
+ SELECT * INTO v_employee FROM public.hr_employees WHERE id=NEW.employee_id AND archived_at IS NULL FOR UPDATE;
+ IF NOT FOUND OR v_employee.appointment_date>NEW.effective_from OR (v_employee.separation_date IS NOT NULL AND (NEW.effective_to IS NULL OR NEW.effective_to>v_employee.separation_date)) THEN
+  RAISE EXCEPTION 'Mapping dates must fall within the employee employment period.';
+ END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION private.validate_attendance_biometric_mapping() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_biometric_mapping() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_biometric_mapping_validate BEFORE INSERT ON public.attendance_biometric_employee_mappings FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_mapping();
+
+CREATE OR REPLACE FUNCTION private.validate_attendance_biometric_mapping_decision()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_mapping public.attendance_biometric_employee_mappings%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_device_mappings') OR NEW.decided_by<>auth.uid() THEN
+  RAISE EXCEPTION 'Biometric mapping approval permission is required.' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO v_mapping FROM public.attendance_biometric_employee_mappings WHERE id=NEW.mapping_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Biometric mapping was not found.'; END IF;
+ IF v_mapping.created_by=NEW.decided_by THEN RAISE EXCEPTION 'A mapping creator cannot approve their own mapping.'; END IF;
+ IF NEW.decision='approved' THEN
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(v_mapping.device_id::text||':'||v_mapping.device_user_key,0));
+  IF EXISTS(
+   SELECT 1 FROM public.attendance_biometric_employee_mappings m
+   JOIN public.attendance_biometric_mapping_decisions d ON d.mapping_id=m.id AND d.decision='approved'
+   WHERE m.id<>v_mapping.id AND m.device_id=v_mapping.device_id AND m.device_user_key=v_mapping.device_user_key
+    AND m.effective_from<=COALESCE(v_mapping.effective_to,'infinity'::date)
+    AND COALESCE(m.effective_to,'infinity'::date)>=v_mapping.effective_from
+  ) THEN RAISE EXCEPTION 'This device identity already has an overlapping approved employee mapping.'; END IF;
+ END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION private.validate_attendance_biometric_mapping_decision() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_biometric_mapping_decision() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_biometric_mapping_decision_validate BEFORE INSERT ON public.attendance_biometric_mapping_decisions FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_mapping_decision();
+
+CREATE OR REPLACE FUNCTION private.validate_attendance_biometric_event()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_device public.attendance_biometric_devices%ROWTYPE; v_matches integer; v_mapping public.attendance_biometric_employee_mappings%ROWTYPE; v_mode jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','import_device_events') OR NOT public.has_permission('hr','view') THEN
+  RAISE EXCEPTION 'Biometric event import and HR access are required.' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO v_device FROM public.attendance_biometric_devices d
+ JOIN public.attendance_biometric_device_decisions dd ON dd.device_id=d.id AND dd.decision='approved'
+ WHERE d.id=NEW.device_id AND d.is_enabled AND dd.decision='approved';
+ IF NOT FOUND THEN RAISE EXCEPTION 'Only approved, enabled devices may submit events.'; END IF;
+ SELECT count(*) INTO v_matches FROM public.attendance_biometric_employee_mappings m
+ JOIN public.attendance_biometric_mapping_decisions md ON md.mapping_id=m.id AND md.decision='approved'
+ WHERE m.device_id=NEW.device_id AND m.device_user_key=NEW.device_user_key
+  AND m.effective_from<=((NEW.occurred_at AT TIME ZONE COALESCE(v_device.timezone_name,'UTC'))::date)
+  AND (m.effective_to IS NULL OR m.effective_to>=((NEW.occurred_at AT TIME ZONE COALESCE(v_device.timezone_name,'UTC'))::date));
+ IF v_matches=1 THEN
+  SELECT m.* INTO v_mapping FROM public.attendance_biometric_employee_mappings m
+  JOIN public.attendance_biometric_mapping_decisions md ON md.mapping_id=m.id AND md.decision='approved'
+  WHERE m.device_id=NEW.device_id AND m.device_user_key=NEW.device_user_key
+   AND m.effective_from<=((NEW.occurred_at AT TIME ZONE COALESCE(v_device.timezone_name,'UTC'))::date)
+   AND (m.effective_to IS NULL OR m.effective_to>=((NEW.occurred_at AT TIME ZONE COALESCE(v_device.timezone_name,'UTC'))::date));
+  NEW.mapping_id:=v_mapping.id; NEW.employee_id:=v_mapping.employee_id;
+  v_mode:=public.attendance_effective_operating_mode(v_mapping.employee_id,(NEW.occurred_at AT TIME ZONE COALESCE(v_device.timezone_name,'UTC'))::date);
+  IF v_mode->>'status'<>'configured' THEN NEW.event_status:='mode_not_configured';
+  ELSIF v_mode->>'operating_mode'<>'biometric' THEN NEW.event_status:='mode_mismatch';
+  ELSE NEW.event_status:='mapped'; END IF;
+ ELSIF v_matches=0 THEN NEW.event_status:='unmapped'; NEW.mapping_id:=NULL; NEW.employee_id:=NULL;
+ ELSE NEW.event_status:='ambiguous_mapping'; NEW.mapping_id:=NULL; NEW.employee_id:=NULL;
+ END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION private.validate_attendance_biometric_event() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_biometric_event() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_biometric_event_validate BEFORE INSERT ON public.attendance_biometric_events FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_event();
+
+CREATE OR REPLACE FUNCTION private.validate_attendance_biometric_event_decision()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_event public.attendance_biometric_events%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','review_device_events') OR NEW.decided_by<>auth.uid() THEN
+  RAISE EXCEPTION 'Biometric event review permission is required.' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO v_event FROM public.attendance_biometric_events WHERE id=NEW.event_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Biometric event was not found.'; END IF;
+ IF v_event.event_status<>'mapped' AND NEW.decision='accepted' THEN
+  RAISE EXCEPTION 'Only events with an approved employee mapping and matching biometric mode may be accepted.';
+ END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION private.validate_attendance_biometric_event_decision() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_biometric_event_decision() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_biometric_event_decision_validate BEFORE INSERT ON public.attendance_biometric_event_decisions FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_event_decision();
+
+CREATE TRIGGER attendance_biometric_devices_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_devices FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();
+CREATE TRIGGER attendance_biometric_device_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_device_decisions FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();
+CREATE TRIGGER attendance_biometric_mappings_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_employee_mappings FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();
+CREATE TRIGGER attendance_biometric_mapping_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_mapping_decisions FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();
+CREATE TRIGGER attendance_biometric_sync_runs_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_sync_runs FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();
+CREATE TRIGGER attendance_biometric_events_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_events FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();
+CREATE TRIGGER attendance_biometric_event_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_event_decisions FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();
+CREATE TRIGGER attendance_biometric_devices_audit AFTER INSERT ON public.attendance_biometric_devices FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
+CREATE TRIGGER attendance_biometric_device_decisions_audit AFTER INSERT ON public.attendance_biometric_device_decisions FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
+CREATE TRIGGER attendance_biometric_mappings_audit AFTER INSERT ON public.attendance_biometric_employee_mappings FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
+CREATE TRIGGER attendance_biometric_mapping_decisions_audit AFTER INSERT ON public.attendance_biometric_mapping_decisions FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
+CREATE TRIGGER attendance_biometric_sync_runs_audit AFTER INSERT ON public.attendance_biometric_sync_runs FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
+CREATE TRIGGER attendance_biometric_events_audit AFTER INSERT ON public.attendance_biometric_events FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
+CREATE TRIGGER attendance_biometric_event_decisions_audit AFTER INSERT ON public.attendance_biometric_event_decisions FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
