@@ -8,7 +8,7 @@ type Membership={id:string;group_id:string;employee_id:string;effective_from:str
 type Shared={id:string;assignment_scope:"department"|"group";organisational_unit_id:string|null;group_id:string|null;schedule_id:string;effective_from:string;effective_to:string|null;status:string};
 export default function AttendanceSharedSchedulesPanel({permissions,language,schedules,employees}:{permissions:string[];language:"EN"|"KU"|"AR";schedules:Schedule[];employees:Employee[]}){
  const [groups,setGroups]=useState<Group[]>([]),[departments,setDepartments]=useState<Department[]>([]),[members,setMembers]=useState<Membership[]>([]),[assignments,setAssignments]=useState<Shared[]>([]);
- const [scope,setScope]=useState<"department"|"group">("department"),[target,setTarget]=useState(""),[schedule,setSchedule]=useState(""),[from,setFrom]=useState(""),[to,setTo]=useState(""),[note,setNote]=useState("");
+ const [scope,setScope]=useState<"department"|"group">("department"),[target,setTarget]=useState(""),[schedule,setSchedule]=useState(""),[from,setFrom]=useState(""),[to,setTo]=useState("");
  const [groupCode,setGroupCode]=useState(""),[groupName,setGroupName]=useState(""),[memberGroup,setMemberGroup]=useState(""),[memberEmployee,setMemberEmployee]=useState(""),[memberFrom,setMemberFrom]=useState(""),[memberTo,setMemberTo]=useState("");
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const canManage=permissions.includes("attendance.manage_assignments")&&permissions.includes("hr.view"),canRead=permissions.includes("attendance.view")&&permissions.includes("hr.view"),canApprove=permissions.includes("attendance.approve_assignments");
@@ -23,7 +23,7 @@ export default function AttendanceSharedSchedulesPanel({permissions,language,sch
    setGroups(json[0].groups??[]);setMembers(json[0].memberships??[]);setAssignments(json[1].assignments??[]);setDepartments(canManage?(json[2]?.departments??[]):[]);
   }catch(e){setError(e instanceof Error?e.message:"Unable to load shared assignments.");}
  },[canManage,canRead]);
- useEffect(()=>{void load();},[load]);
+ useEffect(()=>{const id=window.setTimeout(()=>void load(),0);return()=>window.clearTimeout(id);},[load]);
  async function send(url:string,body:Record<string,string|null>){
   setBusy(true);setError("");setNotice("");
   try{const r=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}),j=await r.json();if(!r.ok)throw new Error(j.error||"Unable to save.");setNotice("Saved. Approval may be required before this takes effect.");await load();}
