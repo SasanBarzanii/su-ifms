@@ -4,7 +4,7 @@ import {requirePermission} from "@/src/lib/authorization";
 const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 export async function POST(request:Request){
  try{
-  if(!(await requirePermission("attendance","approve_device_mappings")))return NextResponse.json({error:"Mapping approval permission is required."},{status:403});
+  if(!(await requirePermission("attendance","approve_device_mappings"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Mapping approval permission and HR access are required."},{status:403});
   let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   if(!uuid(b.mapping_id)||!["approved","rejected"].includes(String(b.decision))||(b.decision_note!==undefined&&b.decision_note!==null&&(typeof b.decision_note!=="string"||b.decision_note.length>2000)))return NextResponse.json({error:"Enter a valid mapping decision."},{status:400});
   const s=await createClient(),{data,error}=await s.from("attendance_biometric_mapping_decisions").insert({mapping_id:b.mapping_id,decision:b.decision,decision_note:typeof b.decision_note==="string"?b.decision_note.trim()||null:null}).select("id").single();
