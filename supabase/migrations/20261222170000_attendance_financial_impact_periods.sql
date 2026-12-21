@@ -304,15 +304,15 @@ BEGIN
    v_status:='needs_configuration';v_reasons:=array_append(v_reasons,'No unambiguous approved schedule is assigned on '||v_day::text||'.');CONTINUE;
   END IF;
   v_schedule_id:=(v_schedule->>'schedule_id')::uuid;
-  v_mode:=public.attendance_effective_operating_mode(p_employee_id,v_day);
-  IF v_mode->>'status'<>'configured' THEN
-   v_status:='needs_configuration';v_reasons:=array_append(v_reasons,'No unambiguous approved operating mode is configured on '||v_day::text||'.');CONTINUE;
-  END IF;
   SELECT count(*) INTO v_shifts FROM public.attendance_work_schedules s
   CROSS JOIN LATERAL jsonb_array_elements(s.weekly_pattern) wd(value)
   CROSS JOIN LATERAL jsonb_array_elements(wd.value->'shifts') sh(value)
   WHERE s.id=v_schedule_id AND (wd.value->>'weekday')::integer=extract(isodow FROM v_day)::integer;
   IF v_shifts=0 THEN CONTINUE; END IF;
+  v_mode:=public.attendance_effective_operating_mode(p_employee_id,v_day);
+  IF v_mode->>'status'<>'configured' THEN
+   v_status:='needs_configuration';v_reasons:=array_append(v_reasons,'No unambiguous approved operating mode is configured on '||v_day::text||'.');CONTINUE;
+  END IF;
   SELECT r.* INTO v_run FROM public.attendance_calculation_runs r
   WHERE r.employee_id=p_employee_id AND r.attendance_date=v_day
   ORDER BY r.created_at DESC,r.id DESC LIMIT 1;
