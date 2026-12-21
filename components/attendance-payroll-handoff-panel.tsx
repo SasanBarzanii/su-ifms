@@ -2,9 +2,9 @@
 import {useCallback,useEffect,useState} from "react";
 type Period={id:string;employee_id:string;period_start:string;period_end:string;version:number;period_status:string;total_amount:string|number;currency_code:string;impact_count:number;impact_ids:string[];approval:{decision:string;decided_by:string;decided_at:string}};
 type Employee={id:string;employee_number:string;full_name:string};
-type Item={id:string;batch_id:string;period_id:string;period_version:number;period_start:string;period_end:string;period_decision_id:string;period_approved_by:string;period_approved_at:string;period_approval_note:string|null;impact_id:string;calculation_run_id:string;employee_id:string;employee_number:string;attendance_date:string;event_type:string;quantity:number|null;quantity_unit:string|null;proposed_amount:string|number;currency_code:string;classification_value_id:string|null;policy_version_id:string;impact_decision_id:string;impact_approved_by:string;impact_approved_at:string;impact_approval_note:string|null;source_record_id:string|null;source_event_ids:unknown;source_mode:string;source_snapshot:Record<string,unknown>};
+type Item={id:string;batch_id:string;period_id:string;period_start:string;period_end:string;impact_id:string;employee_id:string;employee_number:string;attendance_date:string;event_type:string;proposed_amount:string|number;currency_code:string;source_record_id:string|null;source_event_ids:unknown;source_mode:string};
 type Ack={id:string;outcome:string;external_reference:string;acknowledged_at:string};
-type Batch={id:string;batch_reference:string;consumer_system:string;contract_version:string;period_ids:string[];handoff_action:string;supersedes_batch_ids:string[];period_count:number;item_count:number;payload_hash:string;payload:Record<string,unknown>;created_at:string;acknowledgement:Ack|null};
+type Batch={id:string;batch_reference:string;consumer_system:string;contract_version:string;period_ids:string[];handoff_action:string;supersedes_batch_ids:string[];period_count:number;item_count:number;payload_hash:string;created_at:string;acknowledgement:Ack|null};
 export default function AttendancePayrollHandoffPanel({permissions,language}:{permissions:string[];language:"EN"|"KU"|"AR"}){
  const rtl=language!=="EN",canView=permissions.includes("attendance.view")&&permissions.includes("hr.view");
  const canExport=permissions.includes("attendance.export_financial_impacts"),canAcknowledge=permissions.includes("attendance.acknowledge_financial_handoff");
@@ -43,8 +43,8 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
   catch(e){setError(e instanceof Error?e.message:w.failed);}finally{setBusy(false);}
  }
  async function copyBatch(batch:Batch){
-  try{await navigator.clipboard.writeText(JSON.stringify({payload:batch.payload,payload_hash:batch.payload_hash},null,2));setNotice(w.copied);setError("");}
-  catch{setError(w.failed);}
+  try{const r=await fetch("/api/attendance/financial-handoffs?batch_id="+encodeURIComponent(batch.id),{cache:"no-store"}),j=await r.json();if(!r.ok)throw new Error(j.error||w.failed);await navigator.clipboard.writeText(JSON.stringify({payload:j.batch.payload,payload_hash:j.batch.payload_hash},null,2));setNotice(w.copied);setError("");}
+  catch(e){setError(e instanceof Error?e.message:w.failed);}
  }
  async function acknowledge(batch:Batch,outcome:"accepted"|"rejected"){
   const external_reference=ackRefs[batch.id]??"";
