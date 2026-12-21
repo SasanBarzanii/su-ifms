@@ -52,12 +52,12 @@ BEGIN
   RAISE EXCEPTION 'Calculated financial impacts must apply their configured rounding rule';
  END IF;
  SELECT pg_get_functiondef('public.attendance_resolved_schedule(uuid,date)'::regprocedure) INTO def;
- IF position('archived_at IS NOT NULL' in def)>0 THEN
-  RAISE EXCEPTION 'Historical schedule resolution must remain available for archived employees within employment dates';
+ IF position('archived_at IS NOT NULL AND v_employee.separation_date IS NULL' in def)=0 THEN
+  RAISE EXCEPTION 'Archived employee history must require a recorded separation date when no current employment record is active';
  END IF;
  SELECT pg_get_functiondef('public.attendance_effective_operating_mode(uuid,date)'::regprocedure) INTO def;
- IF position('archived_at IS NOT NULL' in def)>0 THEN
-  RAISE EXCEPTION 'Historical operating-mode resolution must remain available for archived employees within employment dates';
+ IF position('archived_at IS NOT NULL AND v_employee.separation_date IS NULL' in def)=0 THEN
+  RAISE EXCEPTION 'Archived operating-mode history must require a recorded separation date';
  END IF;
  SELECT pg_get_functiondef('public.attendance_resolved_schedule(uuid,date)'::regprocedure) INTO def;
  IF position('attendance_schedule_group_member_decisions' in def)=0
