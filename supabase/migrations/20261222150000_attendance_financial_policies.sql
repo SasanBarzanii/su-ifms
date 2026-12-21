@@ -85,7 +85,23 @@ CREATE TABLE public.attendance_financial_other_events(
  calculation_run_id uuid NOT NULL REFERENCES public.attendance_calculation_runs(id) ON DELETE RESTRICT,
  employee_id uuid NOT NULL REFERENCES public.hr_employees(id) ON DELETE RESTRICT,
  attendance_date date NOT NULL,
- event_code text NOT NULL CHECK(event_code ~ '^[a-z][a-z0-9_]{1,79}
+ event_code text NOT NULL CHECK(length(event_code) BETWEEN 2 AND 80 AND substring(event_code,1,1) BETWEEN 'a' AND 'z' AND event_code=lower(event_code) AND event_code !~ '[^a-z0-9_]' AND event_code NOT IN('full_day_absence','partial_absence','lateness','early_departure')),
+ quantity numeric(18,6) NOT NULL CHECK(quantity>=0),
+ quantity_unit text NOT NULL CHECK(length(btrim(quantity_unit)) BETWEEN 1 AND 50),
+ event_reason text NOT NULL CHECK(length(btrim(event_reason)) BETWEEN 1 AND 2000),
+ created_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(calculation_run_id,event_code)
+);
+CREATE TABLE public.attendance_financial_other_event_decisions(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ other_event_id uuid NOT NULL UNIQUE REFERENCES public.attendance_financial_other_events(id) ON DELETE RESTRICT,
+ decision text NOT NULL CHECK(decision IN('approved','rejected')),
+ decision_note text CHECK(decision_note IS NULL OR length(decision_note)<=2000),
+ decided_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
+ decided_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE public.attendance_financial_impacts(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  calculation_run_id uuid NOT NULL REFERENCES public.attendance_calculation_runs(id) ON DELETE RESTRICT,
  employee_id uuid NOT NULL REFERENCES public.hr_employees(id) ON DELETE RESTRICT,
@@ -100,7 +116,7 @@ CREATE TABLE public.attendance_financial_other_events(
  base_amount numeric(24,6),
  proposed_amount numeric(24,6),
  currency_code varchar(3) REFERENCES public.currencies(currency_code) ON DELETE RESTRICT,
- impact_status text NOT NULL CHECK(impact_status IN('calculated','needs_configuration','ambiguous_policy','awaiting_payroll_base','needs_review','no_impact')),
+ impact_status text NOT NULL CHECK(impact_status IN('calculated','needs_configuration','ambiguous_policy','awaiting_payroll_base','needs_review','no_impact')) ,
  breakdown jsonb NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(breakdown)='object'),
  reason text CHECK(reason IS NULL OR length(reason)<=2000),
  created_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
@@ -116,62 +132,36 @@ CREATE TABLE public.attendance_financial_impact_decisions(
  decided_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
  decided_at timestamptz NOT NULL DEFAULT now()
 );
-
 DO $$
 DECLARE t text;
 BEGIN
- FOREACH t IN ARRAY ARRAY[
-  'attendance_financial_classification_values','attendance_financial_classification_value_decisions',
-  'attendance_employee_financial_classifications','attendance_employee_financial_classification_decisions',
-  'attendance_financial_policy_versions','attendance_financial_policy_decisions',
-  'attendance_financial_impacts','attendance_financial_impact_decisions'
- ] LOOP
+ FOREACH t IN ARRAY ARRAY['attendance_financial_classification_values','attendance_financial_classification_value_decisions','attendance_employee_financial_classifications','attendance_employee_financial_classification_decisions','attendance_financial_policy_versions','attendance_financial_policy_decisions','attendance_financial_other_events','attendance_financial_other_event_decisions','attendance_financial_impacts','attendance_financial_impact_decisions'] LOOP
   EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',t);
   EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY',t);
   EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC,anon,authenticated,service_role',t);
  END LOOP;
 END $$;
-GRANT SELECT,INSERT ON public.attendance_financial_classification_values,public.attendance_financial_classification_value_decisions,
- public.attendance_employee_financial_classifications,public.attendance_employee_financial_classification_decisions,
- public.attendance_financial_policy_versions,public.attendance_financial_policy_decisions,
- public.attendance_financial_impact_decisions TO authenticated;
+GRANT SELECT,INSERT ON public.attendance_financial_classification_values,public.attendance_financial_classification_value_decisions,public.attendance_employee_financial_classifications,public.attendance_employee_financial_classification_decisions,public.attendance_financial_policy_versions,public.attendance_financial_policy_decisions,public.attendance_financial_other_events,public.attendance_financial_other_event_decisions,public.attendance_financial_impact_decisions TO authenticated;
 GRANT SELECT ON public.attendance_financial_impacts TO authenticated;
-
-CREATE POLICY attendance_financial_classification_values_select ON public.attendance_financial_classification_values
- FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
-CREATE POLICY attendance_financial_classification_values_insert ON public.attendance_financial_classification_values
- FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','manage_financial_classifications') AND public.has_permission('hr','view') AND created_by=auth.uid());
-CREATE POLICY attendance_financial_classification_value_decisions_select ON public.attendance_financial_classification_value_decisions
- FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
-CREATE POLICY attendance_financial_classification_value_decisions_insert ON public.attendance_financial_classification_value_decisions
- FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_financial_classifications') AND decided_by=auth.uid());
-CREATE POLICY attendance_employee_financial_classifications_select ON public.attendance_employee_financial_classifications
- FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
-CREATE POLICY attendance_employee_financial_classifications_insert ON public.attendance_employee_financial_classifications
- FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','manage_financial_classifications') AND public.has_permission('hr','view') AND created_by=auth.uid());
-CREATE POLICY attendance_employee_financial_classification_decisions_select ON public.attendance_employee_financial_classification_decisions
- FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
-CREATE POLICY attendance_employee_financial_classification_decisions_insert ON public.attendance_employee_financial_classification_decisions
- FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_financial_classifications') AND decided_by=auth.uid());
-CREATE POLICY attendance_financial_policy_versions_select ON public.attendance_financial_policy_versions
- FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
-CREATE POLICY attendance_financial_policy_versions_insert ON public.attendance_financial_policy_versions
- FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','manage_financial_policies') AND created_by=auth.uid());
-CREATE POLICY attendance_financial_policy_decisions_select ON public.attendance_financial_policy_decisions
- FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
-CREATE POLICY attendance_financial_policy_decisions_insert ON public.attendance_financial_policy_decisions
- FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_financial_policies') AND decided_by=auth.uid());
-CREATE POLICY attendance_financial_impacts_select ON public.attendance_financial_impacts
- FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
-CREATE POLICY attendance_financial_impact_decisions_select ON public.attendance_financial_impact_decisions
- FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
-CREATE POLICY attendance_financial_impact_decisions_insert ON public.attendance_financial_impact_decisions
- FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_financial_impacts') AND public.has_permission('hr','view') AND decided_by=auth.uid());
-
-
--- One canonical definition of each validator and calculation function.
-
--- Canonical financial policy validators and calculation functions.
+CREATE POLICY attendance_financial_classification_values_select ON public.attendance_financial_classification_values FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
+CREATE POLICY attendance_financial_classification_values_insert ON public.attendance_financial_classification_values FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','manage_financial_classifications') AND public.has_permission('hr','view') AND created_by=auth.uid());
+CREATE POLICY attendance_financial_classification_value_decisions_select ON public.attendance_financial_classification_value_decisions FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
+CREATE POLICY attendance_financial_classification_value_decisions_insert ON public.attendance_financial_classification_value_decisions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_financial_classifications') AND decided_by=auth.uid());
+CREATE POLICY attendance_employee_financial_classifications_select ON public.attendance_employee_financial_classifications FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
+CREATE POLICY attendance_employee_financial_classifications_insert ON public.attendance_employee_financial_classifications FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','manage_financial_classifications') AND public.has_permission('hr','view') AND created_by=auth.uid());
+CREATE POLICY attendance_employee_financial_classification_decisions_select ON public.attendance_employee_financial_classification_decisions FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
+CREATE POLICY attendance_employee_financial_classification_decisions_insert ON public.attendance_employee_financial_classification_decisions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_financial_classifications') AND decided_by=auth.uid());
+CREATE POLICY attendance_financial_policy_versions_select ON public.attendance_financial_policy_versions FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
+CREATE POLICY attendance_financial_policy_versions_insert ON public.attendance_financial_policy_versions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','manage_financial_policies') AND created_by=auth.uid());
+CREATE POLICY attendance_financial_policy_decisions_select ON public.attendance_financial_policy_decisions FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
+CREATE POLICY attendance_financial_policy_decisions_insert ON public.attendance_financial_policy_decisions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_financial_policies') AND decided_by=auth.uid());
+CREATE POLICY attendance_financial_other_events_select ON public.attendance_financial_other_events FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
+CREATE POLICY attendance_financial_other_events_insert ON public.attendance_financial_other_events FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','manage_financial_events') AND public.has_permission('hr','view') AND created_by=auth.uid());
+CREATE POLICY attendance_financial_other_event_decisions_select ON public.attendance_financial_other_event_decisions FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
+CREATE POLICY attendance_financial_other_event_decisions_insert ON public.attendance_financial_other_event_decisions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_financial_events') AND decided_by=auth.uid());
+CREATE POLICY attendance_financial_impacts_select ON public.attendance_financial_impacts FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
+CREATE POLICY attendance_financial_impact_decisions_select ON public.attendance_financial_impact_decisions FOR SELECT TO authenticated USING(public.has_permission('attendance','view'));
+CREATE POLICY attendance_financial_impact_decisions_insert ON public.attendance_financial_impact_decisions FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_financial_impacts') AND public.has_permission('hr','view') AND decided_by=auth.uid());
 CREATE OR REPLACE FUNCTION private.validate_attendance_formula_node(p_node jsonb,p_depth integer DEFAULT 0)
 RETURNS void LANGUAGE plpgsql IMMUTABLE SET search_path=''
 AS $$
