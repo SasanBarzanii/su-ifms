@@ -34,7 +34,7 @@ export async function POST(request:Request){
    if(error){if(error.code==="42501")return NextResponse.json({error:"You cannot approve your own calculation or lack permission."},{status:403});if(error.code==="P0001"||error.code==="23514")return NextResponse.json({error:error.message},{status:400});throw error;}
    return NextResponse.json({success:true,id:data.id},{status:201});
   }
-  if(!(await requirePermission("attendance","calculate"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance calculation and HR access are required."},{status:403});
+  if(!(await requirePermission("attendance","calculate"))||!(await requirePermission("attendance","view"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance calculation, Attendance view and HR access are required."},{status:403});
   if(!uuid(b.employee_id)||!dateOk(b.attendance_date)||!["manual","biometric"].includes(String(b.source_mode))||
    (b.evidence_complete!==undefined&&typeof b.evidence_complete!=="boolean")||
    (b.sessions!==undefined&&(!Array.isArray(b.sessions)||b.sessions.length>64))||
