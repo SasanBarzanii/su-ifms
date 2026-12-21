@@ -129,6 +129,7 @@ BEGIN
   RAISE EXCEPTION 'Biometric device management permission is required.' USING ERRCODE='42501';
  END IF;
  IF NEW.connection_type='network' AND NEW.endpoint_url IS NULL THEN RAISE EXCEPTION 'Network devices require a connection endpoint.'; END IF;
+ IF NEW.timezone_name IS NOT NULL AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name=NEW.timezone_name) THEN RAISE EXCEPTION 'The device timezone must be a valid IANA timezone.'; END IF;
  IF NEW.endpoint_url IS NOT NULL AND NEW.endpoint_url ~* '^https?://[^/]*@' THEN RAISE EXCEPTION 'Connection credentials must not be embedded in the endpoint URL.'; END IF;
  IF NEW.connection_options::text ~* '(password|secret|token|credential|api[_-]?key|private[_-]?key)' THEN RAISE EXCEPTION 'Connection secrets must be stored outside the database and referenced through a vault reference.'; END IF;
  IF NEW.connection_type<>'network' AND NEW.endpoint_url IS NOT NULL THEN RAISE EXCEPTION 'Only network devices may have an endpoint URL.'; END IF;
@@ -249,13 +250,15 @@ CREATE TRIGGER attendance_biometric_event_validate BEFORE INSERT ON public.atten
 CREATE OR REPLACE FUNCTION private.validate_attendance_biometric_event_decision()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
-DECLARE v_event public.attendance_biometric_events%ROWTYPE;
+DECLARE v_event public.attendance_biometric_events%ROWTYPE; v_run public.attendance_biometric_sync_runs%ROWTYPE;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('attendance','review_device_events') OR NEW.decided_by<>auth.uid() THEN
   RAISE EXCEPTION 'Biometric event review permission is required.' USING ERRCODE='42501';
  END IF;
  SELECT * INTO v_event FROM public.attendance_biometric_events WHERE id=NEW.event_id FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'Biometric event was not found.'; END IF;
+ SELECT * INTO v_run FROM public.attendance_biometric_sync_runs WHERE id=v_event.sync_run_id;
+ IF v_run.initiated_by=NEW.decided_by THEN RAISE EXCEPTION 'The event importer cannot review their own biometric event.'; END IF;
  IF v_event.event_status<>'mapped' AND NEW.decision='accepted' THEN
   RAISE EXCEPTION 'Only events with an approved employee mapping and matching biometric mode may be accepted.';
  END IF;
@@ -307,7 +310,28 @@ BEGIN
  IF EXISTS(SELECT 1 FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at timestamptz,event_kind text)
   WHERE x.source_event_key IS NULL OR length(btrim(x.source_event_key)) NOT BETWEEN 1 AND 200
    OR x.device_user_key IS NULL OR length(btrim(x.device_user_key)) NOT BETWEEN 1 AND 200
-   OR x.occurred_at IS NULL OR x.event_kind NOT IN('entry','exit','unknown')) THEN
+   OR x.occurred_at IS NULL OR x.event_kind NOT IN('entry','exit','unknown') OR x.source_event_key !~ '^[0-9a-fA-F]{64}
+  RAISE EXCEPTION 'Each event must contain only a source fingerprint, device identity key, timestamp and event kind.';
+ END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_device_id::text,0));
+ SELECT count(*) INTO v_duplicates FROM jsonb_to_recordset(p_events) AS x(source_event_key text)
+ WHERE EXISTS(SELECT 1 FROM public.attendance_biometric_events e WHERE e.device_id=p_device_id AND e.source_event_key=x.source_event_key);
+ INSERT INTO public.attendance_biometric_sync_runs(device_id,adapter_key,status,started_at,finished_at,received_count,stored_count,duplicate_count,rejected_count,error_summary,initiated_by)
+ VALUES(p_device_id,p_adapter_key,CASE WHEN p_error_summary IS NULL THEN 'completed' ELSE 'partial' END,
+  p_started_at,p_finished_at,v_received,v_received-v_duplicates,v_duplicates,0,p_error_summary,auth.uid())
+ RETURNING id INTO v_run_id;
+ INSERT INTO public.attendance_biometric_events(sync_run_id,device_id,source_event_key,device_user_key,occurred_at,event_kind,event_status)
+ SELECT v_run_id,p_device_id,x.source_event_key,x.device_user_key,x.occurred_at,x.event_kind,'unmapped'
+ FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at timestamptz,event_kind text)
+ ON CONFLICT(device_id,source_event_key) DO NOTHING;
+ GET DIAGNOSTICS v_stored=ROW_COUNT;
+ IF v_stored<>v_received-v_duplicates THEN RAISE EXCEPTION 'Concurrent event de-duplication changed; retry the batch.'; END IF;
+ RETURN jsonb_build_object('sync_run_id',v_run_id,'received_count',v_received,'stored_count',v_stored,'duplicate_count',v_duplicates,'rejected_count',0);
+END $$;
+ALTER FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,timestamptz,jsonb,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,timestamptz,jsonb,text) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,timestamptz,jsonb,text) TO authenticated;
+) THEN
   RAISE EXCEPTION 'Each event must contain only a source fingerprint, device identity key, timestamp and event kind.';
  END IF;
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_device_id::text,0));
