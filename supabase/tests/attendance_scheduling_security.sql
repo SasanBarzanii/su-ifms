@@ -43,7 +43,7 @@ BEGIN
  END IF;
  SELECT pg_get_functiondef('private.validate_attendance_work_schedule()'::regprocedure) INTO def;
  IF position('weekly_pattern' in def)=0 OR position('policy_setting_id' in def)=0
-  OR position('allow_split_shifts' in def)=0 OR position('allow_overnight_shifts' in def)=0 THEN
+  OR position('allow_split_shifts' in def)=0 OR position('allow_overnight_shifts' in def)=0 OR position('shift_type' in def)=0 OR position('version' in def)=0 THEN
   RAISE EXCEPTION 'Schedule policy, period and weekly pattern validation are required';
  END IF;
  SELECT pg_get_functiondef('private.validate_attendance_schedule_decision()'::regprocedure) INTO def;
