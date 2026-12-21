@@ -291,7 +291,7 @@ BEGIN
  IF v_period_days>366 THEN RAISE EXCEPTION 'A financial impact period cannot exceed 366 days.'; END IF;
  SELECT * INTO v_employee FROM public.hr_employees WHERE id=p_employee_id;
  IF NOT FOUND THEN RAISE EXCEPTION 'The employee is not available in the HR register.'; END IF;
- PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_employee_id::text||':'||p_period_start::text||':'||p_period_end::text,0));
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('attendance-financial-period:'||p_employee_id::text,0));
  IF EXISTS(
   SELECT 1 FROM public.attendance_financial_impact_periods p
   WHERE p.employee_id=p_employee_id AND daterange(p.period_start,p.period_end,'[]')&&daterange(p_period_start,p_period_end,'[]')
