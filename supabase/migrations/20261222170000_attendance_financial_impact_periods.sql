@@ -30,7 +30,7 @@ BEGIN
  IF v_method NOT IN('fixed_amount','percentage','rate_based','formula_based') THEN RAISE EXCEPTION 'Financial calculation method is unsupported.'; END IF;
  IF v_currency IS NULL OR NOT EXISTS(SELECT 1 FROM public.currencies WHERE currency_code=v_currency) THEN RAISE EXCEPTION 'Select a registered currency for the financial rule.'; END IF;
  v_scale:=(p_rule->>'rounding_scale')::numeric;v_rounding:=p_rule->>'rounding_method';
- IF v_scale IS NULL OR v_scale<>trunc(v_scale) OR v_scale NOT BETWEEN 0 AND 8 OR v_rounding NOT IN('half_up','truncate','ceiling','floor') THEN
+ IF v_scale IS NULL OR v_scale<>trunc(v_scale) OR v_scale NOT BETWEEN 0 AND 8 OR v_rounding IS NULL OR v_rounding NOT IN('half_up','truncate','ceiling','floor') THEN
   RAISE EXCEPTION 'An explicit rounding scale and rounding method are required for every configured financial rule.';
  END IF;
  IF v_method='fixed_amount' AND (jsonb_typeof(p_rule->'fixed_amount')<>'number' OR (p_rule->>'fixed_amount')::numeric<0
@@ -56,8 +56,8 @@ AS $$
 DECLARE v_scale integer; v_method text; v_factor numeric;
 BEGIN
  IF NEW.impact_status='calculated' AND NEW.proposed_amount IS NOT NULL THEN
-  IF jsonb_typeof(NEW.rule_snapshot->'rounding_scale')<>'number'
-   OR jsonb_typeof(NEW.rule_snapshot->'rounding_method')<>'string' THEN
+  IF jsonb_typeof(NEW.rule_snapshot->'rounding_scale') IS DISTINCT FROM 'number'
+   OR jsonb_typeof(NEW.rule_snapshot->'rounding_method') IS DISTINCT FROM 'string' THEN
    RAISE EXCEPTION 'A calculated financial impact requires its approved rounding settings.';
   END IF;
   v_scale:=(NEW.rule_snapshot->>'rounding_scale')::integer;
@@ -233,7 +233,7 @@ BEGIN
  INTO v_impact_count,v_bad_impacts,v_unapproved_impacts,v_currency_count,v_currency,v_total,v_impact_ids,v_breakdown
  FROM public.attendance_financial_impacts i
  LEFT JOIN public.attendance_financial_impact_decisions d ON d.impact_id=i.id
- WHERE i.employee_id=p_employee_id AND i.attendance_date BETWEEN p_period_start AND p_period_end;
+ WHERE i.calculation_run_id=ANY(v_run_ids);
  IF v_bad_impacts>0 THEN
   v_status:=CASE WHEN v_status='needs_configuration' THEN v_status ELSE 'needs_configuration' END;
   v_reasons:=array_append(v_reasons,'One or more financial event impacts are incomplete or awaiting policy configuration.');
