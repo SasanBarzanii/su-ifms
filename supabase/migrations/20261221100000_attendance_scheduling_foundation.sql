@@ -164,7 +164,7 @@ CREATE OR REPLACE FUNCTION private.validate_attendance_work_schedule()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
 DECLARE v_policy jsonb; v_weekday jsonb; v_shift jsonb; v_seen integer[]:=ARRAY[]::integer[];
- v_day integer; v_start time; v_end time; v_offset integer; v_count integer; v_next_version integer;
+ v_day integer; v_start time; v_end time; v_offset integer; v_count integer; v_next_version integer; v_duration integer;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('attendance','manage_schedules') OR NEW.created_by<>auth.uid() THEN
   RAISE EXCEPTION 'You do not have permission to create work schedules.' USING ERRCODE='42501';
@@ -192,8 +192,401 @@ BEGIN
   RAISE EXCEPTION 'A schedule must explicitly describe all seven weekdays.';
  END IF;
  FOR v_weekday IN SELECT value FROM jsonb_array_elements(NEW.weekly_pattern) LOOP
-  IF jsonb_typeof(v_weekday)<>'object' OR (v_weekday->>'weekday') !~ '^[1-7]$'
-   OR jsonb_typeof(v_weekday->'shifts')<>'array' THEN
+  IF jsonb_typeof(v_weekday) IS DISTINCT FROM 'object' OR COALESCE(v_weekday->>'weekday','') !~ '^[1-7]
+   RAISE EXCEPTION 'Each weekday requires an ISO weekday number and a shifts array.';
+  END IF;
+  v_day:=(v_weekday->>'weekday')::integer;
+  IF v_day=ANY(v_seen) THEN RAISE EXCEPTION 'Each weekday may appear only once.'; END IF;
+  v_seen:=array_append(v_seen,v_day);
+  v_count:=jsonb_array_length(v_weekday->'shifts');
+  IF v_count>1 AND v_policy->'allow_split_shifts' IS DISTINCT FROM 'true'::jsonb THEN
+   RAISE EXCEPTION 'Split shifts require an explicit approved Attendance policy setting.';
+  END IF;
+  FOR v_shift IN SELECT value FROM jsonb_array_elements(v_weekday->'shifts') LOOP
+   IF jsonb_typeof(v_shift) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'Each shift must be a JSON object.';
+   END IF;
+   IF COALESCE(v_shift->>'start_time','') !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' THEN
+    RAISE EXCEPTION 'Each shift requires a valid start_time.';
+   END IF;
+   IF COALESCE(v_shift->>'end_time','') !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' THEN
+    RAISE EXCEPTION 'Each shift requires a valid end_time.';
+   END IF;
+   IF COALESCE(v_shift->>'end_day_offset','') NOT IN('0','1') THEN
+    RAISE EXCEPTION 'Each shift requires end_day_offset 0 or 1.';
+   END IF;
+   IF NULLIF(btrim(v_shift->>'shift_type'),'') IS NULL THEN
+    RAISE EXCEPTION 'Each shift requires a configured shift_type.';
+   END IF;
+   IF NOT(v_shift ? 'break_minutes') THEN
+    RAISE EXCEPTION 'Each shift requires an explicit break_minutes value or null.';
+   END IF;
+   IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_policy->'shift_types') x WHERE x->>'value'=v_shift->>'shift_type') THEN
+    RAISE EXCEPTION 'Each shift type must match the approved Attendance policy.';
+   END IF;
+   v_start:=(v_shift->>'start_time')::time;
+   v_end:=(v_shift->>'end_time')::time;
+   v_offset:=(v_shift->>'end_day_offset')::integer;
+   v_duration:=((extract(epoch FROM v_end)-extract(epoch FROM v_start))/60)::integer+(v_offset*1440);
+   IF (v_offset=0 AND v_end<=v_start) OR (v_offset=1 AND v_end>v_start) THEN
+    RAISE EXCEPTION 'Shift end time and end_day_offset do not describe a valid same-day or overnight interval.';
+   END IF;
+   IF v_offset=1 AND v_policy->'allow_overnight_shifts' IS DISTINCT FROM 'true'::jsonb THEN
+    RAISE EXCEPTION 'Overnight shifts require an explicit approved Attendance policy setting.';
+   END IF;
+   IF jsonb_typeof(v_shift->'break_minutes') NOT IN('number','null')
+    OR (jsonb_typeof(v_shift->'break_minutes')='number' AND ((v_shift->>'break_minutes')::numeric<0 OR trunc((v_shift->>'break_minutes')::numeric)<>(v_shift->>'break_minutes')::numeric OR (v_shift->>'break_minutes')::numeric>=v_duration)) THEN
+    RAISE EXCEPTION 'break_minutes must be a nonnegative whole number shorter than the shift, or null.';
+   END IF;
+  END LOOP;
+ END LOOP;
+ IF cardinality(v_seen)<>7 THEN RAISE EXCEPTION 'All seven weekdays must be explicitly defined.'; END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION private.validate_attendance_work_schedule() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_work_schedule() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_work_schedule_validate BEFORE INSERT ON public.attendance_work_schedules
+ FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_work_schedule();
+
+CREATE OR REPLACE FUNCTION private.validate_attendance_schedule_decision()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_schedule public.attendance_work_schedules%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_schedules') OR NEW.decided_by<>auth.uid() THEN
+  RAISE EXCEPTION 'You do not have permission to decide work schedules.' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO v_schedule FROM public.attendance_work_schedules WHERE id=NEW.schedule_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Work schedule not found.'; END IF;
+ IF v_schedule.created_by=NEW.decided_by THEN RAISE EXCEPTION 'The schedule creator cannot approve or reject their own schedule.'; END IF;
+ IF EXISTS(SELECT 1 FROM public.attendance_work_schedule_decisions d WHERE d.schedule_id=NEW.schedule_id) THEN
+  RAISE EXCEPTION 'This work schedule has already been decided.';
+ END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION private.validate_attendance_schedule_decision() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_schedule_decision() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_work_schedule_decision_validate BEFORE INSERT ON public.attendance_work_schedule_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_schedule_decision();
+
+CREATE OR REPLACE FUNCTION private.validate_attendance_schedule_assignment()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_schedule public.attendance_work_schedules%ROWTYPE; v_employee public.hr_employees%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','manage_assignments') OR NOT public.has_permission('hr','view') OR NEW.created_by<>auth.uid() THEN
+  RAISE EXCEPTION 'You do not have permission to create schedule assignments.' USING ERRCODE='42501';
+ END IF;
+ SELECT s.* INTO v_schedule FROM public.attendance_work_schedules s
+ JOIN public.attendance_work_schedule_decisions d ON d.schedule_id=s.id AND d.decision='approved'
+ WHERE s.id=NEW.schedule_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Only an approved work schedule can be assigned.'; END IF;
+ IF NEW.effective_from<v_schedule.effective_from OR
+  (v_schedule.effective_to IS NOT NULL AND (NEW.effective_to IS NULL OR NEW.effective_to>v_schedule.effective_to)) THEN
+  RAISE EXCEPTION 'Assignment dates must be within the approved schedule effective dates.';
+ END IF;
+ SELECT * INTO v_employee FROM public.hr_employees WHERE id=NEW.employee_id AND archived_at IS NULL FOR UPDATE;
+ IF NOT FOUND OR v_employee.appointment_date>NEW.effective_from OR
+  (v_employee.separation_date IS NOT NULL AND (NEW.effective_to IS NULL OR NEW.effective_to>v_employee.separation_date)) THEN
+  RAISE EXCEPTION 'Schedule assignment dates must fall within the employee employment period.';
+ END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION private.validate_attendance_schedule_assignment() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_schedule_assignment() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_schedule_assignment_validate BEFORE INSERT ON public.attendance_schedule_assignments
+ FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_schedule_assignment();
+
+CREATE OR REPLACE FUNCTION private.validate_attendance_schedule_assignment_decision()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_assignment public.attendance_schedule_assignments%ROWTYPE; v_policy jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_assignments') OR NEW.decided_by<>auth.uid() THEN
+  RAISE EXCEPTION 'You do not have permission to decide schedule assignments.' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO v_assignment FROM public.attendance_schedule_assignments WHERE id=NEW.assignment_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Schedule assignment not found.'; END IF;
+ IF v_assignment.created_by=NEW.decided_by THEN RAISE EXCEPTION 'The assignment creator cannot approve or reject their own assignment.'; END IF;
+ IF EXISTS(SELECT 1 FROM public.attendance_schedule_assignment_decisions d WHERE d.assignment_id=NEW.assignment_id) THEN
+  RAISE EXCEPTION 'This schedule assignment has already been decided.';
+ END IF;
+ IF NEW.decision='approved' THEN
+  PERFORM 1 FROM public.hr_employees e WHERE e.id=v_assignment.employee_id FOR UPDATE;
+  SELECT s.value_text::jsonb INTO v_policy FROM public.attendance_work_schedules w
+  JOIN public.institutional_policy_settings s ON s.id=w.policy_setting_id
+  WHERE w.id=v_assignment.schedule_id;
+  IF v_policy->'allow_overlapping_schedule_assignments' IS NULL OR jsonb_typeof(v_policy->'allow_overlapping_schedule_assignments')<>'boolean' THEN
+   RAISE EXCEPTION 'The approved Attendance policy must explicitly define whether overlapping schedule assignments are allowed.';
+  END IF;
+  IF v_policy->'allow_overlapping_schedule_assignments'='false'::jsonb AND EXISTS(
+   SELECT 1 FROM public.attendance_schedule_assignments a
+   JOIN public.attendance_schedule_assignment_decisions d ON d.assignment_id=a.id AND d.decision='approved'
+   WHERE a.employee_id=v_assignment.employee_id AND a.id<>v_assignment.id
+    AND a.effective_from<=COALESCE(v_assignment.effective_to,'infinity'::date)
+    AND COALESCE(a.effective_to,'infinity'::date)>=v_assignment.effective_from
+  ) THEN RAISE EXCEPTION 'The employee already has an approved schedule assignment during this period.'; END IF;
+ END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION private.validate_attendance_schedule_assignment_decision() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_schedule_assignment_decision() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_schedule_assignment_decision_validate BEFORE INSERT ON public.attendance_schedule_assignment_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_schedule_assignment_decision();
+
+CREATE OR REPLACE FUNCTION private.prevent_attendance_history_mutation()
+RETURNS trigger LANGUAGE plpgsql SET search_path=''
+AS $$ BEGIN RAISE EXCEPTION 'Attendance schedule and decision history is append-only.'; END $$;
+ALTER FUNCTION private.prevent_attendance_history_mutation() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.prevent_attendance_history_mutation() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_schedules_append_only BEFORE UPDATE OR DELETE ON public.attendance_work_schedules
+ FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_history_mutation();
+CREATE TRIGGER attendance_schedule_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_work_schedule_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_history_mutation();
+CREATE TRIGGER attendance_assignments_append_only BEFORE UPDATE OR DELETE ON public.attendance_schedule_assignments
+ FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_history_mutation();
+CREATE TRIGGER attendance_assignment_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_schedule_assignment_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_history_mutation();
+
+CREATE TRIGGER attendance_schedules_audit AFTER INSERT ON public.attendance_work_schedules
+ FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
+CREATE TRIGGER attendance_schedule_decisions_audit AFTER INSERT ON public.attendance_work_schedule_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
+CREATE TRIGGER attendance_assignments_audit AFTER INSERT ON public.attendance_schedule_assignments
+ FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
+CREATE TRIGGER attendance_assignment_decisions_audit AFTER INSERT ON public.attendance_schedule_assignment_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
+
+
+CREATE OR REPLACE FUNCTION public.attendance_policy_context(p_effective_from date,p_effective_to date DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_setting public.institutional_policy_settings%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR p_effective_from IS NULL OR
+  (p_effective_to IS NOT NULL AND p_effective_to<p_effective_from) OR NOT(
+   public.has_permission('attendance','view') OR
+   public.has_permission('attendance','manage_schedules') OR
+   public.has_permission('attendance','approve_schedules')
+  ) THEN
+  RAISE EXCEPTION 'Attendance policy access is not authorized.' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO v_setting FROM public.institutional_policy_settings s
+ WHERE s.setting_key='attendance.options' AND s.status IN('active','superseded')
+  AND s.value_type='json' AND s.effective_from<=p_effective_from
+  AND ((p_effective_to IS NULL AND s.effective_to IS NULL) OR
+       (p_effective_to IS NOT NULL AND (s.effective_to IS NULL OR s.effective_to>=p_effective_to)))
+ ORDER BY s.effective_from DESC,s.version DESC LIMIT 1;
+ IF NOT FOUND THEN RAISE EXCEPTION 'One approved Attendance policy version must cover the entire effective period.'; END IF;
+ RETURN jsonb_build_object('id',v_setting.id,'options',v_setting.value_text::jsonb);
+END $$;
+ALTER FUNCTION public.attendance_policy_context(date,date) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_policy_context(date,date) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_policy_context(date,date) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.attendance_employee_options()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_result jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','manage_assignments')
+  OR NOT public.has_permission('hr','view') THEN
+  RAISE EXCEPTION 'Attendance assignment employee access is not authorized.' USING ERRCODE='42501';
+ END IF;
+ SELECT COALESCE(jsonb_agg(jsonb_build_object(
+  'id',e.id,'employee_number',e.employee_number,'full_name',e.full_name
+ ) ORDER BY e.employee_number),'[]'::jsonb)
+ INTO v_result FROM public.hr_employees e
+ WHERE e.archived_at IS NULL;
+ RETURN v_result;
+END $$;
+ALTER FUNCTION public.attendance_employee_options() OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_employee_options() FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_employee_options() TO authenticated;
+
+    OR NULLIF(btrim(v_shift->>'shift_type'),'') IS NULL
+    OR NOT(v_shift ? 'break_minutes') THEN
+    RAISE EXCEPTION 'Each shift requires valid start/end times, end_day_offset and explicit break_minutes (number or null).';
+   END IF;
+   v_start:=(v_shift->>'start_time')::time;
+   v_end:=(v_shift->>'end_time')::time;
+   v_offset:=(v_shift->>'end_day_offset')::integer;
+   IF (v_offset=0 AND v_end<=v_start) OR (v_offset=1 AND v_end>v_start) THEN
+    RAISE EXCEPTION 'Shift end time and end_day_offset do not describe a valid same-day or overnight interval.';
+   END IF;
+   IF v_offset=1 AND v_policy->'allow_overnight_shifts' IS DISTINCT FROM 'true'::jsonb THEN
+    RAISE EXCEPTION 'Overnight shifts require an explicit approved Attendance policy setting.';
+   END IF;
+   IF jsonb_typeof(v_shift->'break_minutes') NOT IN('number','null')
+    OR (jsonb_typeof(v_shift->'break_minutes')='number' AND ((v_shift->>'break_minutes')::numeric<0 OR trunc((v_shift->>'break_minutes')::numeric)<>(v_shift->>'break_minutes')::numeric)) THEN
+    RAISE EXCEPTION 'break_minutes must be a nonnegative whole number or null.';
+   END IF;
+  END LOOP;
+ END LOOP;
+ IF cardinality(v_seen)<>7 THEN RAISE EXCEPTION 'All seven weekdays must be explicitly defined.'; END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION private.validate_attendance_work_schedule() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_work_schedule() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_work_schedule_validate BEFORE INSERT ON public.attendance_work_schedules
+ FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_work_schedule();
+
+CREATE OR REPLACE FUNCTION private.validate_attendance_schedule_decision()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_schedule public.attendance_work_schedules%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_schedules') OR NEW.decided_by<>auth.uid() THEN
+  RAISE EXCEPTION 'You do not have permission to decide work schedules.' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO v_schedule FROM public.attendance_work_schedules WHERE id=NEW.schedule_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Work schedule not found.'; END IF;
+ IF v_schedule.created_by=NEW.decided_by THEN RAISE EXCEPTION 'The schedule creator cannot approve or reject their own schedule.'; END IF;
+ IF EXISTS(SELECT 1 FROM public.attendance_work_schedule_decisions d WHERE d.schedule_id=NEW.schedule_id) THEN
+  RAISE EXCEPTION 'This work schedule has already been decided.';
+ END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION private.validate_attendance_schedule_decision() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_schedule_decision() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_work_schedule_decision_validate BEFORE INSERT ON public.attendance_work_schedule_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_schedule_decision();
+
+CREATE OR REPLACE FUNCTION private.validate_attendance_schedule_assignment()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_schedule public.attendance_work_schedules%ROWTYPE; v_employee public.hr_employees%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','manage_assignments') OR NEW.created_by<>auth.uid() THEN
+  RAISE EXCEPTION 'You do not have permission to create schedule assignments.' USING ERRCODE='42501';
+ END IF;
+ SELECT s.* INTO v_schedule FROM public.attendance_work_schedules s
+ JOIN public.attendance_work_schedule_decisions d ON d.schedule_id=s.id AND d.decision='approved'
+ WHERE s.id=NEW.schedule_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Only an approved work schedule can be assigned.'; END IF;
+ IF NEW.effective_from<v_schedule.effective_from OR
+  (v_schedule.effective_to IS NOT NULL AND (NEW.effective_to IS NULL OR NEW.effective_to>v_schedule.effective_to)) THEN
+  RAISE EXCEPTION 'Assignment dates must be within the approved schedule effective dates.';
+ END IF;
+ SELECT * INTO v_employee FROM public.hr_employees WHERE id=NEW.employee_id AND archived_at IS NULL FOR UPDATE;
+ IF NOT FOUND OR v_employee.appointment_date>NEW.effective_from OR
+  (v_employee.separation_date IS NOT NULL AND (NEW.effective_to IS NULL OR NEW.effective_to>v_employee.separation_date)) THEN
+  RAISE EXCEPTION 'Schedule assignment dates must fall within the employee employment period.';
+ END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION private.validate_attendance_schedule_assignment() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_schedule_assignment() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_schedule_assignment_validate BEFORE INSERT ON public.attendance_schedule_assignments
+ FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_schedule_assignment();
+
+CREATE OR REPLACE FUNCTION private.validate_attendance_schedule_assignment_decision()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_assignment public.attendance_schedule_assignments%ROWTYPE; v_policy jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_assignments') OR NEW.decided_by<>auth.uid() THEN
+  RAISE EXCEPTION 'You do not have permission to decide schedule assignments.' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO v_assignment FROM public.attendance_schedule_assignments WHERE id=NEW.assignment_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Schedule assignment not found.'; END IF;
+ IF v_assignment.created_by=NEW.decided_by THEN RAISE EXCEPTION 'The assignment creator cannot approve or reject their own assignment.'; END IF;
+ IF EXISTS(SELECT 1 FROM public.attendance_schedule_assignment_decisions d WHERE d.assignment_id=NEW.assignment_id) THEN
+  RAISE EXCEPTION 'This schedule assignment has already been decided.';
+ END IF;
+ IF NEW.decision='approved' THEN
+  SELECT s.value_text::jsonb INTO v_policy FROM public.attendance_work_schedules w
+  JOIN public.institutional_policy_settings s ON s.id=w.policy_setting_id
+  WHERE w.id=v_assignment.schedule_id;
+  IF v_policy->'allow_overlapping_schedule_assignments' IS NULL OR jsonb_typeof(v_policy->'allow_overlapping_schedule_assignments')<>'boolean' THEN
+   RAISE EXCEPTION 'The approved Attendance policy must explicitly define whether overlapping schedule assignments are allowed.';
+  END IF;
+  IF v_policy->'allow_overlapping_schedule_assignments'='false'::jsonb AND EXISTS(
+   SELECT 1 FROM public.attendance_schedule_assignments a
+   JOIN public.attendance_schedule_assignment_decisions d ON d.assignment_id=a.id AND d.decision='approved'
+   WHERE a.employee_id=v_assignment.employee_id AND a.id<>v_assignment.id
+    AND a.effective_from<=COALESCE(v_assignment.effective_to,'infinity'::date)
+    AND COALESCE(a.effective_to,'infinity'::date)>=v_assignment.effective_from
+  ) THEN RAISE EXCEPTION 'The employee already has an approved schedule assignment during this period.'; END IF;
+ END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION private.validate_attendance_schedule_assignment_decision() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_schedule_assignment_decision() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_schedule_assignment_decision_validate BEFORE INSERT ON public.attendance_schedule_assignment_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_schedule_assignment_decision();
+
+CREATE OR REPLACE FUNCTION private.prevent_attendance_history_mutation()
+RETURNS trigger LANGUAGE plpgsql SET search_path=''
+AS $$ BEGIN RAISE EXCEPTION 'Attendance schedule and decision history is append-only.'; END $$;
+ALTER FUNCTION private.prevent_attendance_history_mutation() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.prevent_attendance_history_mutation() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_schedules_append_only BEFORE UPDATE OR DELETE ON public.attendance_work_schedules
+ FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_history_mutation();
+CREATE TRIGGER attendance_schedule_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_work_schedule_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_history_mutation();
+CREATE TRIGGER attendance_assignments_append_only BEFORE UPDATE OR DELETE ON public.attendance_schedule_assignments
+ FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_history_mutation();
+CREATE TRIGGER attendance_assignment_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_schedule_assignment_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_history_mutation();
+
+CREATE TRIGGER attendance_schedules_audit AFTER INSERT ON public.attendance_work_schedules
+ FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
+CREATE TRIGGER attendance_schedule_decisions_audit AFTER INSERT ON public.attendance_work_schedule_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
+CREATE TRIGGER attendance_assignments_audit AFTER INSERT ON public.attendance_schedule_assignments
+ FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
+CREATE TRIGGER attendance_assignment_decisions_audit AFTER INSERT ON public.attendance_schedule_assignment_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
+
+
+CREATE OR REPLACE FUNCTION public.attendance_policy_context(p_effective_from date,p_effective_to date DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_setting public.institutional_policy_settings%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR p_effective_from IS NULL OR
+  (p_effective_to IS NOT NULL AND p_effective_to<p_effective_from) OR NOT(
+   public.has_permission('attendance','view') OR
+   public.has_permission('attendance','manage_schedules') OR
+   public.has_permission('attendance','approve_schedules')
+  ) THEN
+  RAISE EXCEPTION 'Attendance policy access is not authorized.' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO v_setting FROM public.institutional_policy_settings s
+ WHERE s.setting_key='attendance.options' AND s.status IN('active','superseded')
+  AND s.value_type='json' AND s.effective_from<=p_effective_from
+  AND ((p_effective_to IS NULL AND s.effective_to IS NULL) OR
+       (p_effective_to IS NOT NULL AND (s.effective_to IS NULL OR s.effective_to>=p_effective_to)))
+ ORDER BY s.effective_from DESC,s.version DESC LIMIT 1;
+ IF NOT FOUND THEN RAISE EXCEPTION 'One approved Attendance policy version must cover the entire effective period.'; END IF;
+ RETURN jsonb_build_object('id',v_setting.id,'options',v_setting.value_text::jsonb);
+END $$;
+ALTER FUNCTION public.attendance_policy_context(date,date) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_policy_context(date,date) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_policy_context(date,date) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.attendance_employee_options()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_result jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','manage_assignments')
+  OR NOT public.has_permission('hr','view') THEN
+  RAISE EXCEPTION 'Attendance assignment employee access is not authorized.' USING ERRCODE='42501';
+ END IF;
+ SELECT COALESCE(jsonb_agg(jsonb_build_object(
+  'id',e.id,'employee_number',e.employee_number,'full_name',e.full_name
+ ) ORDER BY e.employee_number),'[]'::jsonb)
+ INTO v_result FROM public.hr_employees e
+ WHERE e.archived_at IS NULL;
+ RETURN v_result;
+END $$;
+ALTER FUNCTION public.attendance_employee_options() OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_employee_options() FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_employee_options() TO authenticated;
+
+   OR jsonb_typeof(v_weekday->'shifts') IS DISTINCT FROM 'array' THEN
    RAISE EXCEPTION 'Each weekday requires an ISO weekday number and a shifts array.';
   END IF;
   v_day:=(v_weekday->>'weekday')::integer;
