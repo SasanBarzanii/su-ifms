@@ -1,5 +1,6 @@
 "use client";
 import {useCallback,useEffect,useState,type FormEvent} from "react";
+import AttendancePayrollHandoffPanel from "./attendance-payroll-handoff-panel";
 type Value={id:string;classification_type:string;classification_code:string;label:string;label_ku:string|null;label_ar:string|null;decision:{decision:string}|null};
 type Employee={id:string;employee_number:string;full_name:string;archived_at?:string|null;appointment_date?:string|null;separation_date?:string|null};
 type Assignment={id:string;employee_id:string;classification_value_id:string;effective_from:string;effective_to:string|null;decision:{decision:string}|null};
@@ -99,7 +100,7 @@ export default function AttendanceFinancialPoliciesPanel({permissions,language}:
     {p.reason?<p className="text-slate-600">{w.periodReason}: {p.reason}</p>:null}
     {p.breakdown?<details className="rounded bg-slate-50 p-2"><summary className="cursor-pointer">{w.breakdown}</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-[10px]">{JSON.stringify(p.breakdown,null,2)}</pre></details>:null}
     <p>{w.decision}: {p.decision?(p.decision.decision==="approved"?w.approved:w.rejected):w.pending}{p.decision?.decided_at?" · "+new Date(p.decision.decided_at).toLocaleString():""}</p>
-    {!p.decision&&p.period_status==="calculated"&&canApprovePeriod?<div className="flex gap-2 pt-1"><button disabled={busy} onClick={()=>decidePeriod(p.id,"approved")} className="rounded bg-emerald-700 px-3 py-1 text-white">{w.approve}</button><button disabled={busy} onClick={()=>decidePeriod(p.id,"rejected")} className="rounded bg-red-700 px-3 py-1 text-white">{w.reject}</button></div>:null}
+    {!p.decision&&["calculated","no_impact"].includes(p.period_status)&&canApprovePeriod?<div className="flex gap-2 pt-1"><button disabled={busy} onClick={()=>decidePeriod(p.id,"approved")} className="rounded bg-emerald-700 px-3 py-1 text-white">{w.approve}</button><button disabled={busy} onClick={()=>decidePeriod(p.id,"rejected")} className="rounded bg-red-700 px-3 py-1 text-white">{w.reject}</button></div>:null}
    </article>):<p className="text-xs text-slate-500">{w.periodEmpty}</p>}</div>
   </div>:null}
   {canCalculate?<div className="space-y-3 rounded-lg border p-3"><h5 className="text-sm font-semibold">{w.impacts}</h5><form onSubmit={e=>{e.preventDefault();void post({action:"calculate_impacts",calculation_run_id:runId},w.calculated);}} className="flex flex-wrap gap-2"><select required value={runId} onChange={e=>setRunId(e.target.value)} className="min-w-0 flex-1 rounded border p-2 text-sm"><option value="">— {w.run} —</option>{approvedRuns.map(r=><option key={r.id} value={r.id}>{employeeLabel(r.employee_id)} · {r.attendance_date} · {r.classification}</option>)}</select><button disabled={busy||!runId} className="rounded bg-[#10294b] px-3 py-2 text-sm text-white">{w.calculate}</button></form>
@@ -110,5 +111,6 @@ export default function AttendanceFinancialPoliciesPanel({permissions,language}:
      {i.breakdown&&Object.keys(i.breakdown).length?<details className="mt-1"><summary className="cursor-pointer text-[10px] text-[#10294b]">{w.breakdown}</summary><pre className="mt-1 max-w-xs overflow-auto whitespace-pre-wrap break-all rounded bg-slate-50 p-2 text-[10px]">{JSON.stringify(i.breakdown,null,2)}</pre></details>:null}
     </td><td className="p-2">{i.decision?.decision??w.pending}{!i.decision&&canApproveImpact&&i.impact_status==="calculated"?<div className="mt-1 flex gap-1"><button disabled={busy} onClick={()=>void post({action:"decide_impact",impact_id:i.id,decision:"approved"},w.saved)} className="rounded bg-emerald-700 px-2 py-1 text-white">{w.approve}</button><button disabled={busy} onClick={()=>void post({action:"decide_impact",impact_id:i.id,decision:"rejected"},w.saved)} className="rounded bg-red-700 px-2 py-1 text-white">{w.reject}</button></div>:null}</td></tr>):<tr><td colSpan={5} className="p-3 text-center text-slate-500">{w.empty}</td></tr>}</tbody></table></div>
   </div>:null}
+ <AttendancePayrollHandoffPanel permissions={permissions} language={language}/>
  </section>;
 }
