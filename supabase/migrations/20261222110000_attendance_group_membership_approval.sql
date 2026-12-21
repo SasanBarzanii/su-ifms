@@ -38,7 +38,7 @@ CREATE TRIGGER attendance_group_member_decision_validate BEFORE INSERT ON public
 CREATE TRIGGER attendance_group_member_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_schedule_group_member_decisions
  FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_shared_schedule_history_mutation();
 CREATE TRIGGER attendance_group_member_decisions_audit AFTER INSERT ON public.attendance_schedule_group_member_decisions
- FOR EACH ROW EXECUTE FUNCTION public.audit_hr_record();
+ FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
 
 -- Only independently approved group memberships participate in schedule resolution.
 CREATE OR REPLACE FUNCTION public.attendance_resolved_schedule(p_employee_id uuid,p_attendance_date date)
