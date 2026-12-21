@@ -26,7 +26,16 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
   try{const r=await fetch("/api/attendance/financial-handoffs",{cache:"no-store"}),j=await r.json();if(!r.ok)throw new Error(j.error||w.failed);setEligible(j.eligiblePeriods??[]);setItems(j.items??[]);setBatches(j.batches??[]);setEmployees(j.employees??[]);}
   catch(e){setError(e instanceof Error?e.message:w.failed);}finally{setLoading(false);}
  },[w.failed]);
- useEffect(()=>{if(canView)void load();else setLoading(false);},[canView,load]);
+ useEffect(()=>{
+  if(!canView)return;
+  let active=true;
+  fetch("/api/attendance/financial-handoffs",{cache:"no-store"})
+   .then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error||w.failed);return j;})
+   .then(j=>{if(active){setEligible(j.eligiblePeriods??[]);setItems(j.items??[]);setBatches(j.batches??[]);setEmployees(j.employees??[]);}})
+   .catch(e=>{if(active)setError(e instanceof Error?e.message:w.failed);})
+   .finally(()=>{if(active)setLoading(false);});
+  return()=>{active=false;};
+ },[canView,w.failed]);
  const employeeLabel=(id:string)=>{const e=employees.find(x=>x.id===id);return e?e.employee_number+" · "+e.full_name:id;};
  async function prepare(){
   setBusy(true);setError("");setNotice("");
@@ -51,7 +60,7 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
   {error?<p role="alert" className="rounded border border-red-200 bg-red-50 p-2 text-xs text-red-700">{error}</p>:null}
   {notice?<p role="status" className="rounded border border-emerald-200 bg-emerald-50 p-2 text-xs text-emerald-800">{notice}</p>:null}
   <div className="space-y-2"><h5 className="text-sm font-semibold">{w.eligible}</h5>
-   {eligible.length===0?<p className="text-xs text-slate-500">{w.none}</p>:<div className="overflow-x-auto"><table className="min-w-full text-left text-xs"><thead className="bg-slate-50"><tr><th className="p-2">{w.select}</th><th className="p-2">{w.employee}</th><th className="p-2">{w.period}</th><th className="p-2">{w.version}</th><th className="p-2">{w.items}</th><th className="p-2">{w.amount}</th></tr></thead><tbody>{eligible.map(x=><tr key={x.id} className="border-t"><td className="p-2"><input aria-label={w.select+" "+x.id} type="checkbox" checked={selected.includes(x.id)} disabled={!canExport||busy} onChange={e=>setSelected(old=>e.target.checked?[...old,x.id]:old.filter(id=>id!==x.id))}/></td><td className="p-2">{employeeLabel(x.employee_id)}</td><td className="p-2">{x.period_start} – {x.period_end}</td><td className="p-2">v{x.version}</td><td className="p-2">{x.impact_count}</td><td className="p-2">{String(x.total_amount)} {x.currency_code}</td></tr>)}</tbody></table></div>}
+   {eligible.length===0?<p className="text-xs text-slate-500">{w.none}</p>:<div className="overflow-x-auto"><table className="min-w-full text-left text-xs"><thead className="bg-slate-50"><tr><th className="p-2">{w.select}</th><th className="p-2">{w.employee}</th><th className="p-2">{w.period}</th><th className="p-2">{w.version}</th><th className="p-2">{w.items}</th><th className="p-2">{w.amount}</th></tr></thead><tbody>{eligible.map(x=><tr key={x.id} className="border-t"><td className="p-2"><input aria-label={w.select+" "+x.id} type="checkbox" checked={selected.includes(x.id)} disabled={!canExport||busy||(!selected.includes(x.id)&&selected.length>=100)} onChange={e=>setSelected(old=>e.target.checked?[...old,x.id]:old.filter(id=>id!==x.id))}/></td><td className="p-2">{employeeLabel(x.employee_id)}</td><td className="p-2">{x.period_start} – {x.period_end}</td><td className="p-2">v{x.version}</td><td className="p-2">{x.impact_count}</td><td className="p-2">{String(x.total_amount)} {x.currency_code}</td></tr>)}</tbody></table></div>}
    {canExport?<button type="button" disabled={busy||selected.length===0} onClick={()=>void prepare()} className="rounded-lg bg-[#10294b] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{w.prepare} ({selected.length})</button>:null}
   </div>
   <div className="space-y-2"><h5 className="text-sm font-semibold">{w.batches}</h5>
