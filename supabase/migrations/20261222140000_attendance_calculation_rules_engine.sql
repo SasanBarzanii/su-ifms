@@ -270,8 +270,7 @@ BEGIN
   END IF;
   IF v_leave.measurement_unit=v_leave_rules->>'measurement_unit'
    AND v_leave_rules->>'full_day_match_method'='equal_units_per_calendar_day'
-   AND v_leave.requested_units/((v_leave.end_date-v_leave.start_date)+1)=>(v_leave_rules->>'units_per_day')::numeric
-   AND v_leave.requested_units/((v_leave.end_date-v_leave.start_date)+1)<=(v_leave_rules->>'units_per_day')::numeric THEN
+   AND v_leave.requested_units/((v_leave.end_date-v_leave.start_date)+1)=(v_leave_rules->>'units_per_day')::numeric THEN
    v_classification:='approved_leave_exempt';v_reason:='An approved full-day leave request matches the configured leave measurement.';EXIT calc_block;
   ELSE
    v_classification:='partial_leave_requires_review';v_reason:='Approved leave does not match the configured full-day measurement exactly.';EXIT calc_block;
