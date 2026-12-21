@@ -99,8 +99,15 @@ BEGIN
   OR NOT public.has_permission('hr','view') OR NEW.created_by<>auth.uid() THEN
   RAISE EXCEPTION 'Attendance group membership and HR employee access are required.' USING ERRCODE='42501';
  END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(NEW.group_id::text||':'||NEW.employee_id::text,0));
  SELECT * INTO v_group FROM public.attendance_schedule_groups WHERE id=NEW.group_id AND is_active;
  IF NOT FOUND THEN RAISE EXCEPTION 'An active Attendance group is required.'; END IF;
+ IF EXISTS(SELECT 1 FROM public.attendance_schedule_group_members m
+  WHERE m.group_id=NEW.group_id AND m.employee_id=NEW.employee_id
+   AND m.effective_from<=COALESCE(NEW.effective_to,'infinity'::date)
+   AND COALESCE(m.effective_to,'infinity'::date)>=NEW.effective_from) THEN
+  RAISE EXCEPTION 'This employee already has an overlapping membership period in the selected group.';
+ END IF;
  SELECT * INTO v_employee FROM public.hr_employees WHERE id=NEW.employee_id AND archived_at IS NULL FOR UPDATE;
  IF NOT FOUND OR v_employee.appointment_date>NEW.effective_from OR
   (v_employee.separation_date IS NOT NULL AND (NEW.effective_to IS NULL OR NEW.effective_to>v_employee.separation_date)) THEN
