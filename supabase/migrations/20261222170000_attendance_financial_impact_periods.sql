@@ -227,7 +227,8 @@ BEGIN
  IF p_employee_id IS NULL OR p_effective_date IS NULL THEN RAISE EXCEPTION 'Employee and effective date are required.'; END IF;
  SELECT * INTO v_employee FROM public.hr_employees WHERE id=p_employee_id;
  IF NOT FOUND OR v_employee.appointment_date>p_effective_date
-  OR (v_employee.separation_date IS NOT NULL AND v_employee.separation_date<p_effective_date) THEN
+  OR (v_employee.separation_date IS NOT NULL AND v_employee.separation_date<p_effective_date)
+  OR (v_employee.archived_at IS NOT NULL AND v_employee.separation_date IS NULL) THEN
   RETURN jsonb_build_object('status','employee_not_active','reason','Employee is not employed on the requested date.');
  END IF;
  WITH latest_employee_org AS (
