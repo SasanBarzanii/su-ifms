@@ -22,3 +22,6 @@ Schedule and operating-mode resolution for historical dates remains available fo
 
 ## Payroll boundary
 The period summary is an auditable proposed impact only. It does not change salary, create Payroll records, or post accounting journals. A future Payroll handoff must use only the latest approved period version and must preserve source calculation, impact and policy references.
+
+## Access control
+All financial workflow writes require the Attendance view permission in addition to the action-specific permission. Operations that create or decide employee classifications, additional employee events, or financial impacts also require HR employee view access. The same requirements are enforced in the API, row-level policies and database triggers; action permissions alone do not bypass the visibility boundary.
