@@ -264,7 +264,7 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
 DECLARE v_schedule public.attendance_work_schedules%ROWTYPE; v_employee public.hr_employees%ROWTYPE;
 BEGIN
- IF auth.uid() IS NULL OR NOT public.has_permission('attendance','manage_assignments') OR NEW.created_by<>auth.uid() THEN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','manage_assignments') OR NOT public.has_permission('hr','view') OR NEW.created_by<>auth.uid() THEN
   RAISE EXCEPTION 'You do not have permission to create schedule assignments.' USING ERRCODE='42501';
  END IF;
  SELECT s.* INTO v_schedule FROM public.attendance_work_schedules s
