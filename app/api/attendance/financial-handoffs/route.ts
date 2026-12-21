@@ -9,7 +9,7 @@ export async function GET(){
   if(!(await requirePermission("attendance","view"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance and HR view permissions are required."},{status:403});
   const s=await createClient();
   const [periods,decisions,items,batches,acks,employees]=await Promise.all([
-   s.from("attendance_financial_impact_periods").select("id,employee_id,period_start,period_end,version,period_status,total_amount,currency_code,impact_count,impact_ids,created_at").order("created_at",{ascending:false}).limit(2000),
+   s.from("attendance_financial_impact_periods").select("id,employee_id,period_start,period_end,version,period_status,total_amount,currency_code,impact_ids,calculation_run_ids,breakdown,reason,created_at").order("created_at",{ascending:false}).limit(2000),
    s.from("attendance_financial_impact_period_decisions").select("id,period_id,decision,decided_by,decided_at,decision_note").eq("decision","approved").limit(2000),
    s.from("attendance_payroll_handoff_items").select("id,batch_id,period_id,period_version,period_start,period_end,period_decision_id,period_approved_by,period_approved_at,period_approval_note,impact_id,calculation_run_id,employee_id,employee_number,attendance_date,event_type,quantity,quantity_unit,proposed_amount,currency_code,classification_value_id,policy_version_id,impact_decision_id,impact_approved_by,impact_approved_at,impact_approval_note,source_record_id,source_event_ids,source_mode,source_snapshot,created_at").order("created_at",{ascending:false}).order("impact_id",{ascending:true}).limit(5000),
    s.from("attendance_payroll_handoff_batches").select("id,batch_reference,consumer_system,contract_version,period_ids,handoff_action,supersedes_batch_ids,period_count,item_count,payload_hash,payload,created_by,created_at").order("created_at",{ascending:false}).limit(10),
@@ -26,7 +26,7 @@ export async function GET(){
   }
   const eligiblePeriods=Array.from(latest.values()).filter(p=>
    p.period_status==="calculated"&&approved.has(p.id)&&Array.isArray(p.impact_ids)&&p.impact_ids.length>0&&p.impact_ids.every((id:string)=>!exported.has(id))
-  ).map(p=>({...p,approval:approved.get(p.id)}));
+  ).map(p=>({...p,impact_count:p.impact_ids.length,approval:approved.get(p.id)}));
   return NextResponse.json({
    success:true,employees:employees.data??[],eligiblePeriods,items:items.data??[],
    batches:(batches.data??[]).map(x=>({...x,acknowledgement:(acks.data??[]).find(a=>a.batch_id===x.id)??null})),
