@@ -53,7 +53,7 @@ BEGIN
  END IF;
  SELECT pg_get_functiondef('private.validate_attendance_schedule_assignment_decision()'::regprocedure) INTO def;
  IF position('allow_overlapping_schedule_assignments' in def)=0
-  OR position('v_assignment.created_by=NEW.decided_by' in def)=0 THEN
+  OR position('v_assignment.created_by=NEW.decided_by' in def)=0 OR position('FOR UPDATE' in def)=0 THEN
   RAISE EXCEPTION 'Assignment overlap policy and maker-checker approval are required';
  END IF;
  IF NOT has_function_privilege('authenticated','public.attendance_policy_options(date)','EXECUTE')
