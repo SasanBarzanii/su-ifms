@@ -6,7 +6,7 @@ type Option={value:string;label?:string;label_en?:string;label_ku?:string;label_
 type Policy={schedule_types?:Option[];time_zones?:Option[];attendance_statuses?:Option[];manual_attendance_allowed?:boolean|null;attendance_approval_required?:boolean|null;allow_overnight_shifts?:boolean|null;allow_split_shifts?:boolean|null;allow_overlapping_schedule_assignments?:boolean|null};
 type Schedule={id:string;schedule_code:string;version:number;name:string;name_ku:string|null;name_ar:string|null;schedule_type:string;time_zone:string;effective_from:string;effective_to:string|null;weekly_pattern:unknown;status:string;created_by:string};
 type Assignment={id:string;employee_id:string;schedule_id:string;effective_from:string;effective_to:string|null;assignment_note:string|null;status:string;created_by:string};
-type Employee={id:string;employee_number:string;full_name:string};
+type Employee={id:string;employee_number:string;full_name:string;appointment_date?:string;separation_date?:string|null};
 type AttendanceRecord={id:string;employee_id:string;attendance_date:string;version:number;schedule_assignment_id:string|null;attendance_status:string;sessions:{check_in_at:string;check_out_at:string}[];notes:string|null;approval_required:boolean;status:string;effective:{attendance_status:string;sessions:{check_in_at:string;check_out_at:string}[];notes:string|null}|null;corrections:{id:string;proposed_status:string;proposed_sessions:{check_in_at:string;check_out_at:string}[];proposed_notes:string|null;reason:string;decision:{decision:string;decision_note:string|null}|null}[]};
 const emptyPattern=()=>JSON.stringify(Array.from({length:7},(_,i)=>({weekday:i+1,shifts:[]})),null,2);
 const dateNow=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");};
@@ -33,7 +33,7 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
  const [correctionRecordId,setCorrectionRecordId]=useState(""),[correctionStatus,setCorrectionStatus]=useState(""),[correctionSessions,setCorrectionSessions]=useState("[]"),[correctionNotes,setCorrectionNotes]=useState(""),[correctionReason,setCorrectionReason]=useState("");
  const [code,setCode]=useState(""),[name,setName]=useState(""),[nameKu,setNameKu]=useState(""),[nameAr,setNameAr]=useState(""),[scheduleType,setScheduleType]=useState(""),[zone,setZone]=useState(""),[from,setFrom]=useState(""),[to,setTo]=useState(""),[pattern,setPattern]=useState(emptyPattern());
  const [employeeId,setEmployeeId]=useState(""),[scheduleId,setScheduleId]=useState(""),[assignmentFrom,setAssignmentFrom]=useState(""),[assignmentTo,setAssignmentTo]=useState(""),[assignmentNote,setAssignmentNote]=useState("");
- const canView=permissions.includes("attendance.view"),canManageSchedules=permissions.includes("attendance.manage_schedules"),canApproveSchedules=permissions.includes("attendance.approve_schedules"),canManageAssignments=permissions.includes("attendance.manage_assignments"),canApproveAssignments=permissions.includes("attendance.approve_assignments"),canRecord=permissions.includes("attendance.record"),canReview=permissions.includes("attendance.review"),canCorrect=permissions.includes("attendance.correct"),canApproveCorrections=permissions.includes("attendance.approve_corrections"),canAssignWithEmployeeAccess=canManageAssignments&&permissions.includes("hr.view"),canRecordWithEmployeeAccess=canRecord&&permissions.includes("hr.view");
+ const canView=permissions.includes("attendance.view"),canManageSchedules=permissions.includes("attendance.manage_schedules"),canApproveSchedules=permissions.includes("attendance.approve_schedules"),canManageAssignments=permissions.includes("attendance.manage_assignments"),canApproveAssignments=permissions.includes("attendance.approve_assignments"),canRecord=permissions.includes("attendance.record"),canReview=permissions.includes("attendance.review"),canCorrect=permissions.includes("attendance.correct"),canApproveCorrections=permissions.includes("attendance.approve_corrections"),canAssignWithEmployeeAccess=canManageAssignments&&permissions.includes("hr.view"),canRecordWithEmployeeAccess=canRecord&&permissions.includes("hr.view"),canViewEmployees=canView&&permissions.includes("hr.view");
  const scheduleOptions=policy.schedule_types??[],zoneOptions=policy.time_zones??[],recordStatusOptions=recordPolicy.attendance_statuses??[],recordAssignments=assignments.filter(a=>a.status==="approved"&&a.employee_id===recordEmployeeId&&a.effective_from<=recordDate&&(!a.effective_to||a.effective_to>=recordDate));
  const load=useCallback(async()=>{
   setLoading(true);setError("");
@@ -52,9 +52,14 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
     if(!er.ok)throw new Error(ed.error||t.employeeAccess);
     setEmployees(ed.employees??[]);
    }
+   if(canViewEmployees){
+    const er=await fetch("/api/attendance/employee-directory",{cache:"no-store"}),ed=await er.json();
+    if(!er.ok)throw new Error(ed.error||t.recordEmployeeAccess);
+    setRecordEmployees(ed.employees??[]);
+   }else setRecordEmployees([]);
   }catch(e){setError(e instanceof Error?e.message:t.error);}
   finally{setLoading(false);}
- },[canAssignWithEmployeeAccess,t.error,t.employeeAccess,from]);
+ },[canAssignWithEmployeeAccess,canViewEmployees,t.error,t.employeeAccess,t.recordEmployeeAccess,from]);
  useEffect(()=>{const id=window.setTimeout(()=>void load(),0);return()=>window.clearTimeout(id);},[load]);
  useEffect(()=>{
   if(!recordDate){setRecordPolicy({});setRecordEmployees([]);return;}
@@ -65,17 +70,12 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
     const policyData=await policyResponse.json();
     if(!policyResponse.ok)throw new Error(policyData.error||t.error);
     if(!cancelled)setRecordPolicy(policyData.policyOptions??{});
-    if(canRecordWithEmployeeAccess){
-     const employeeResponse=await fetch("/api/attendance/record-employee-options?date="+recordDate,{cache:"no-store"});
-     const employeeData=await employeeResponse.json();
-     if(!employeeResponse.ok)throw new Error(employeeData.error||t.recordEmployeeAccess);
-     if(!cancelled)setRecordEmployees(employeeData.employees??[]);
-    }else if(!cancelled)setRecordEmployees([]);
+
    }catch(e){if(!cancelled)setError(e instanceof Error?e.message:t.error);}
   };
   void run();
   return()=>{cancelled=true;};
- },[recordDate,canRecordWithEmployeeAccess,t.error,t.recordEmployeeAccess]);
+ },[recordDate,t.error]);
  const approvedSchedules=useMemo(()=>schedules.filter(s=>s.status==="approved"),[schedules]);
  async function submitSchedule(e:React.FormEvent<HTMLFormElement>){
   e.preventDefault();setBusy(true);setError("");setNotice("");
@@ -181,7 +181,7 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
     {recordPolicy.manual_attendance_allowed!==true||typeof recordPolicy.attendance_approval_required!=="boolean"||recordStatusOptions.length===0?<p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t.recordPolicyMissing}</p>:null}
     <div className="grid gap-3 sm:grid-cols-2">
      <label className="text-xs font-medium text-slate-600">{t.attendanceDate}<input required type="date" value={recordDate} onChange={e=>{setRecordDate(e.target.value);setRecordEmployeeId("");setRecordScheduleAssignmentId("");}} className={input}/></label>
-     <label className="text-xs font-medium text-slate-600">{t.employee}<select required value={recordEmployeeId} onChange={e=>{setRecordEmployeeId(e.target.value);setRecordScheduleAssignmentId("");}} className={input}><option value="">—</option>{recordEmployees.map(e=><option key={e.id} value={e.id}>{e.employee_number} · {e.full_name}</option>)}</select></label>
+     <label className="text-xs font-medium text-slate-600">{t.employee}<select required value={recordEmployeeId} onChange={e=>{setRecordEmployeeId(e.target.value);setRecordScheduleAssignmentId("");}} className={input}><option value="">—</option>{recordEmployees.filter(e=>!recordDate||(!e.appointment_date||e.appointment_date<=recordDate)&&(!e.separation_date||e.separation_date>=recordDate)).map(e=><option key={e.id} value={e.id}>{e.employee_number} · {e.full_name}</option>)}</select></label>
      <label className="text-xs font-medium text-slate-600">{t.attendanceStatus}<select required value={recordStatus} onChange={e=>setRecordStatus(e.target.value)} className={input}><option value="">—</option>{recordStatusOptions.map(o=><option key={o.value} value={o.value}>{optionLabel(o,language)}</option>)}</select></label>
      <label className="text-xs font-medium text-slate-600">{t.schedule}<select value={recordScheduleAssignmentId} onChange={e=>setRecordScheduleAssignmentId(e.target.value)} className={input}><option value="">—</option>{recordAssignments.map(a=><option key={a.id} value={a.id}>{schedules.find(s=>s.id===a.schedule_id)?.schedule_code??a.schedule_id}</option>)}</select></label>
     </div>
