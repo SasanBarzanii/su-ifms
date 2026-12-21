@@ -70,6 +70,9 @@ CREATE TABLE public.attendance_payroll_handoff_items(
  currency_code varchar(3) NOT NULL REFERENCES public.currencies(currency_code) ON DELETE RESTRICT,
  classification_value_id uuid REFERENCES public.attendance_financial_classification_values(id) ON DELETE RESTRICT,
  policy_version_id uuid NOT NULL REFERENCES public.attendance_financial_policy_versions(id) ON DELETE RESTRICT,
+ policy_decision_id uuid NOT NULL REFERENCES public.attendance_financial_policy_decisions(id) ON DELETE RESTRICT,
+ policy_approved_by uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
+ policy_approved_at timestamptz NOT NULL,
  impact_decision_id uuid NOT NULL REFERENCES public.attendance_financial_impact_decisions(id) ON DELETE RESTRICT,
  impact_approved_by uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
  impact_approved_at timestamptz NOT NULL,
@@ -262,6 +265,7 @@ BEGIN
    'attendance_date',i.attendance_date,'event_type',i.event_type,'quantity',i.quantity,'quantity_unit',i.quantity_unit,
    'proposed_amount',i.proposed_amount,'currency_code',i.currency_code,
    'classification_value_id',i.classification_value_id,'policy_version_id',i.policy_version_id,
+   'policy_approval',jsonb_build_object('decision','approved','decision_id',pdp.id,'decided_by',pdp.decided_by,'decided_at',pdp.decided_at),
    'approval',jsonb_build_object('decision','approved','decision_id',d.id,'decided_by',d.decided_by,'decided_at',d.decided_at),
    'source_snapshot',jsonb_build_object('impact_status',i.impact_status,'base_reference',i.base_reference,
     'rule_snapshot',i.rule_snapshot,'breakdown',i.breakdown,'reason',i.reason,'source_created_at',i.created_at,
@@ -294,12 +298,12 @@ BEGIN
  INSERT INTO public.attendance_payroll_handoff_items(
   batch_id,period_id,period_version,period_start,period_end,period_decision_id,period_approved_by,period_approved_at,period_approval_note,
   impact_id,calculation_run_id,employee_id,employee_number,attendance_date,event_type,quantity,quantity_unit,proposed_amount,currency_code,
-  classification_value_id,policy_version_id,impact_decision_id,impact_approved_by,impact_approved_at,impact_approval_note,
+  classification_value_id,policy_version_id,policy_decision_id,policy_approved_by,policy_approved_at,impact_decision_id,impact_approved_by,impact_approved_at,impact_approval_note,
   source_record_id,source_event_ids,source_mode,source_snapshot
  )
  SELECT v_batch.id,p.id,p.version,p.period_start,p.period_end,pd.id,pd.decided_by,pd.decided_at,pd.decision_note,
   i.id,i.calculation_run_id,i.employee_id,e.employee_number,i.attendance_date,i.event_type,i.quantity,i.quantity_unit,i.proposed_amount,
-  i.currency_code,i.classification_value_id,i.policy_version_id,d.id,d.decided_by,d.decided_at,d.decision_note,
+  i.currency_code,i.classification_value_id,i.policy_version_id,pdp.id,pdp.decided_by,pdp.decided_at,d.id,d.decided_by,d.decided_at,d.decision_note,
   r.source_record_id,COALESCE(r.source_event_ids,'[]'::jsonb),r.source_mode,
   jsonb_build_object('impact_status',i.impact_status,'base_reference',i.base_reference,'rule_snapshot',i.rule_snapshot,
    'breakdown',i.breakdown,'reason',i.reason,'source_created_at',i.created_at,
