@@ -83,8 +83,8 @@ BEGIN
    AND (p_node-ARRAY['type','name'])='{}'::jsonb;
  ELSIF v_type='operation' THEN
   v_operator:=p_node->>'operator';
-  IF v_operator NOT IN('add','subtract','multiply','divide','min','max')
-   OR jsonb_typeof(p_node->'args')<>'array' OR jsonb_array_length(p_node->'args')<>2
+  IF v_operator IS NULL OR v_operator NOT IN('add','subtract','multiply','divide','min','max')
+   OR jsonb_typeof(p_node->'args') IS DISTINCT FROM 'array' OR jsonb_array_length(p_node->'args')<>2
    OR (p_node-ARRAY['type','operator','args'])<>'{}'::jsonb THEN RETURN false; END IF;
   FOR v_arg IN SELECT value FROM jsonb_array_elements(p_node->'args') LOOP
    IF NOT private.attendance_formula_is_valid(v_arg,p_depth+1) THEN RETURN false; END IF;
@@ -188,6 +188,7 @@ BEGIN
  IF EXISTS(SELECT 1 FROM public.attendance_financial_policy_decisions WHERE policy_id=NEW.policy_id) THEN
   RAISE EXCEPTION 'This financial policy has already been decided.'; END IF;
  IF NEW.decision='approved' THEN
+  IF NULLIF(btrim(NEW.approval_reference),'') IS NULL THEN RAISE EXCEPTION 'An approval reference is required for Board financial policy approval.'; END IF;
   IF p.calculation_method IS NULL OR p.currency_code IS NULL OR p.rounding_scale IS NULL OR p.rounding_method IS NULL THEN
    RAISE EXCEPTION 'Calculation method, currency and rounding configuration must be explicitly completed before approval.';
   END IF;
