@@ -16,7 +16,7 @@ export async function GET(request:Request){
    return NextResponse.json({success:true,batch:data},{headers:{"Cache-Control":"no-store"}});
   }
   const [periods,decisions,items,batches,handoffPeriods,acks,employees]=await Promise.all([
-   s.from("attendance_financial_impact_periods").select("id,employee_id,period_start,period_end,version,period_status,total_amount,currency_code,impact_ids,calculation_run_ids,breakdown,reason,created_at").order("created_at",{ascending:false}).limit(2000),
+   s.from("attendance_financial_impact_periods").select("id,employee_id,period_start,period_end,version,period_status,total_amount,currency_code,impact_ids,created_at").order("created_at",{ascending:false}).limit(2000),
    s.from("attendance_financial_impact_period_decisions").select("id,period_id,decision,decided_by,decided_at,decision_note").eq("decision","approved").limit(2000),
    s.from("attendance_payroll_handoff_items").select("id,batch_id,period_id,period_start,period_end,impact_id,employee_id,employee_number,attendance_date,event_type,proposed_amount,currency_code,source_record_id,source_event_ids,source_mode,created_at").order("created_at",{ascending:false}).order("impact_id",{ascending:true}).limit(5000),
    s.from("attendance_payroll_handoff_batches").select("id,batch_reference,consumer_system,contract_version,period_ids,handoff_action,supersedes_batch_ids,period_count,item_count,payload_hash,payload,created_by,created_at").order("created_at",{ascending:false}).limit(10),
