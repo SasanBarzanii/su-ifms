@@ -96,7 +96,8 @@ export default function AttendanceFinancialPoliciesPanel({permissions,language}:
    <div className="space-y-2">{periods.length?periods.map(p=><article key={p.id} className="space-y-1 rounded border p-3 text-xs">
     <div className="flex flex-wrap items-center justify-between gap-2"><strong>{periodEmployeeLabel(p.employee_id)} · {p.period_start} — {p.period_end} · {w.periodVersion} {p.version}</strong><span className="rounded bg-slate-100 px-2 py-1">{periodStatusLabel(p.period_status)}</span></div>
     <p>{w.periodAmount}: {p.total_amount===null?"—":String(p.total_amount)+" "+(p.currency_code??"")}</p>
-    {p.reason?<p className="text-slate-600">{w.periodReason}: {p.reason}</p>:null}\n    {p.breakdown?<details className="rounded bg-slate-50 p-2"><summary className="cursor-pointer">{w.breakdown}</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-[10px]">{JSON.stringify(p.breakdown,null,2)}</pre></details>:null}
+    {p.reason?<p className="text-slate-600">{w.periodReason}: {p.reason}</p>:null}
+    {p.breakdown?<details className="rounded bg-slate-50 p-2"><summary className="cursor-pointer">{w.breakdown}</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-[10px]">{JSON.stringify(p.breakdown,null,2)}</pre></details>:null}
     <p>{w.decision}: {p.decision?(p.decision.decision==="approved"?w.approved:w.rejected):w.pending}{p.decision?.decided_at?" · "+new Date(p.decision.decided_at).toLocaleString():""}</p>
     {!p.decision&&p.period_status==="calculated"&&canApprovePeriod?<div className="flex gap-2 pt-1"><button disabled={busy} onClick={()=>decidePeriod(p.id,"approved")} className="rounded bg-emerald-700 px-3 py-1 text-white">{w.approve}</button><button disabled={busy} onClick={()=>decidePeriod(p.id,"rejected")} className="rounded bg-red-700 px-3 py-1 text-white">{w.reject}</button></div>:null}
    </article>):<p className="text-xs text-slate-500">{w.periodEmpty}</p>}</div>
