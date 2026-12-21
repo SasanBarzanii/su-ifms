@@ -62,7 +62,7 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
  },[canAssignWithEmployeeAccess,canViewEmployees,t.error,t.employeeAccess,t.recordEmployeeAccess,from]);
  useEffect(()=>{const id=window.setTimeout(()=>void load(),0);return()=>window.clearTimeout(id);},[load]);
  useEffect(()=>{
-  if(!recordDate){setRecordPolicy({});return;}
+  if(!recordDate)return;
   let cancelled=false;
   const run=async()=>{
    try{
