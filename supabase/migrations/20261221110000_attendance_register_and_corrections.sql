@@ -143,7 +143,7 @@ CREATE OR REPLACE FUNCTION private.validate_attendance_daily_payload(
 )
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
-DECLARE v_policy jsonb; v_schedule public.attendance_work_schedules%ROWTYPE;
+DECLARE v_policy jsonb; v_status_option jsonb; v_session_requirement text; v_schedule public.attendance_work_schedules%ROWTYPE;
  v_assignment public.attendance_schedule_assignments%ROWTYPE; v_employee public.hr_employees%ROWTYPE;
  v_day jsonb; v_session jsonb; v_start timestamptz; v_end timestamptz; v_previous_end timestamptz;
  v_timezone text; v_weekday integer; v_session_count integer; v_shift_count integer;
@@ -159,11 +159,16 @@ BEGIN
  IF jsonb_typeof(v_policy->'attendance_approval_required') IS DISTINCT FROM 'boolean' THEN
   RAISE EXCEPTION 'The approved Attendance policy must explicitly define the attendance approval requirement.';
  END IF;
- IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_policy->'attendance_statuses') x WHERE x->>'value'=p_attendance_status) THEN
-  RAISE EXCEPTION 'Attendance status must match an approved Attendance policy option.';
+ SELECT value INTO v_status_option FROM jsonb_array_elements(v_policy->'attendance_statuses') WHERE value->>'value'=p_attendance_status;
+ IF v_status_option IS NULL THEN RAISE EXCEPTION 'Attendance status must match an approved Attendance policy option.'; END IF;
+ v_session_requirement:=v_status_option->>'session_requirement';
+ IF v_session_requirement IS NOT NULL AND v_session_requirement NOT IN('required','forbidden','optional') THEN
+  RAISE EXCEPTION 'The Attendance status session_requirement must be required, forbidden or optional.';
  END IF;
  IF jsonb_typeof(p_sessions) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'Attendance sessions must be a JSON array.'; END IF;
  v_session_count:=jsonb_array_length(p_sessions);
+ IF v_session_requirement='required' AND v_session_count=0 THEN RAISE EXCEPTION 'This Attendance status requires at least one session.'; END IF;
+ IF v_session_requirement='forbidden' AND v_session_count>0 THEN RAISE EXCEPTION 'This Attendance status does not allow recorded sessions.'; END IF;
  SELECT * INTO v_employee FROM public.hr_employees e
  WHERE e.id=p_employee_id AND e.archived_at IS NULL FOR UPDATE;
  IF NOT FOUND OR v_employee.appointment_date>p_attendance_date OR
