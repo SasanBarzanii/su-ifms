@@ -39,7 +39,7 @@ export async function POST(request:Request){
    employee_id:b.employee_id,attendance_date:b.attendance_date,schedule_assignment_id:b.schedule_assignment_id||null,
    attendance_status:b.attendance_status,sessions:b.sessions,notes:typeof b.notes==="string"?b.notes.trim()||null:null,policy_setting_id:policy.id
   }).select("id,version").single();
-  if(error){if(error.code==="23505")return NextResponse.json({error:"An attendance record already exists for this employee and date."},{status:409});if(error.code==="42501")return NextResponse.json({error:"You are not authorized to record attendance."},{status:403});if(error.code==="P0001"||error.code==="23514")return NextResponse.json({error:error.message},{status:400});throw error;}
+  if(error){if(error.code==="23505")return NextResponse.json({error:"An attendance record already exists for this employee and date."},{status:409});if(error.code==="42501")return NextResponse.json({error:"You are not authorized to record attendance."},{status:403});if(error.code==="P0001"||error.code==="23514"||error.code==="22007"||error.code==="22008"||error.code==="22P02")return NextResponse.json({error:error.message},{status:400});throw error;}
   return NextResponse.json({success:true,id:data.id,version:data.version},{status:201});
  }catch{console.error("Attendance record creation failed.");return NextResponse.json({error:"Unable to create attendance record."},{status:500});}
 }
