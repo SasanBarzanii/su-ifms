@@ -86,6 +86,7 @@ END
 $$;
 ALTER FUNCTION private.policy_settings_import_drafts(jsonb) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.policy_settings_import_drafts(jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.policy_settings_import_drafts(jsonb) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.policy_settings_import_drafts(p_items jsonb)
 RETURNS jsonb
