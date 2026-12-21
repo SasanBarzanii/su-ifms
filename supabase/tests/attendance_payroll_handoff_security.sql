@@ -3,7 +3,7 @@ BEGIN;
 DO $attendance_payroll_handoff$
 DECLARE def text; t text;
 BEGIN
- FOREACH t IN ARRAY ARRAY['attendance_payroll_handoff_batches','attendance_payroll_handoff_periods','attendance_payroll_handoff_items','attendance_payroll_handoff_acknowledgements'] LOOP
+ FOREACH t IN ARRAY ARRAY['attendance_payroll_handoff_batches','attendance_payroll_handoff_payloads','attendance_payroll_handoff_periods','attendance_payroll_handoff_items','attendance_payroll_handoff_acknowledgements'] LOOP
   IF NOT EXISTS(SELECT 1 FROM pg_class WHERE oid=format('public.%I',t)::regclass AND relrowsecurity AND relforcerowsecurity) THEN
    RAISE EXCEPTION 'Payroll handoff table % must enforce RLS',t;
   END IF;
@@ -65,9 +65,19 @@ BEGIN
   AND attname='supersedes_batch_ids' AND attnotnull) THEN
   RAISE EXCEPTION 'Revised pay periods must identify replacement handoffs and the batch versions they supersede';
  END IF;
- IF NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_batches'::regclass
-  AND attname='payload' AND atttypid='jsonb'::regtype) THEN
-  RAISE EXCEPTION 'The exact canonical handoff payload must be stored immutably with its checksum';
+ IF NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_payloads'::regclass
+  AND attname='payload' AND atttypid='jsonb'::regtype) OR EXISTS(
+   SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_batches'::regclass AND attname='payload'
+  ) THEN
+  RAISE EXCEPTION 'The canonical handoff payload must be stored separately from view-only batch metadata';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='attendance_payroll_handoff_payloads'
+  AND qual LIKE '%export_financial_impacts%') THEN
+  RAISE EXCEPTION 'Only users with the dedicated export permission may read Payroll payloads';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.attendance_payroll_handoff_payloads'::regclass
+  AND tgname='attendance_payroll_handoff_payloads_append_only' AND tgenabled='O') THEN
+  RAISE EXCEPTION 'The canonical Payroll payload must be append-only';
  END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_items'::regclass
   AND attname='period_decision_id' AND attnotnull) THEN
