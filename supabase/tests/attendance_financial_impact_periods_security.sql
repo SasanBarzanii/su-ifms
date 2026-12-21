@@ -1,0 +1,45 @@
+\set ON_ERROR_STOP on
+BEGIN;
+DO $attendance_financial_impact_periods$
+DECLARE def text;
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_class WHERE oid='public.attendance_financial_impact_periods'::regclass AND relrowsecurity AND relforcerowsecurity)
+  OR NOT EXISTS(SELECT 1 FROM pg_class WHERE oid='public.attendance_financial_impact_period_decisions'::regclass AND relrowsecurity AND relforcerowsecurity) THEN
+  RAISE EXCEPTION 'Financial impact period records and decisions must enforce RLS';
+ END IF;
+ IF has_table_privilege('authenticated','public.attendance_financial_impact_periods','INSERT')
+  OR has_table_privilege('authenticated','public.attendance_financial_impact_periods','UPDATE')
+  OR has_table_privilege('authenticated','public.attendance_financial_impact_periods','DELETE')
+  OR has_table_privilege('authenticated','public.attendance_financial_impact_period_decisions','UPDATE')
+  OR has_table_privilege('authenticated','public.attendance_financial_impact_period_decisions','DELETE') THEN
+  RAISE EXCEPTION 'Period summaries and decisions must be append-only and written through controlled workflows';
+ END IF;
+ IF NOT has_function_privilege('authenticated','public.attendance_aggregate_financial_impact_period(uuid,date,date)','EXECUTE')
+  OR has_function_privilege('anon','public.attendance_aggregate_financial_impact_period(uuid,date,date)','EXECUTE') THEN
+  RAISE EXCEPTION 'Period aggregation must be restricted to authenticated authorized users';
+ END IF;
+ SELECT pg_get_functiondef('public.attendance_aggregate_financial_impact_period(uuid,date,date)'::regprocedure) INTO def;
+ IF position('aggregate_financial_impact_periods' in def)=0
+  OR position('attendance_resolved_schedule' in def)=0
+  OR position('No daily Attendance calculation exists' in def)=0
+  OR position('absence is not inferred' in def)=0
+  OR position('attendance_financial_impact_decisions' in def)=0
+  OR position('more than one currency' in def)=0
+  OR position('overlapping financial impact period' in def)=0 THEN
+  RAISE EXCEPTION 'Period aggregation must require approved daily evidence, approved financial impacts, non-overlapping periods and one currency';
+ END IF;
+ SELECT pg_get_functiondef('private.validate_attendance_financial_rule(jsonb)'::regprocedure) INTO def;
+ IF position('rounding_scale' in def)=0 OR position('rounding_method' in def)=0 THEN
+  RAISE EXCEPTION 'Every configured financial event rule must define its rounding settings';
+ END IF;
+ SELECT pg_get_functiondef('private.round_attendance_financial_impact()'::regprocedure) INTO def;
+ IF position('rounding_scale' in def)=0 OR position('half_up' in def)=0 OR position('ceiling' in def)=0 THEN
+  RAISE EXCEPTION 'Calculated financial impacts must apply their configured rounding rule';
+ END IF;
+ SELECT pg_get_functiondef('public.attendance_resolved_schedule(uuid,date)'::regprocedure) INTO def;
+ IF position('archived_at IS NOT NULL' in def)>0 THEN
+  RAISE EXCEPTION 'Historical schedule resolution must remain available for archived employees within employment dates';
+ END IF;
+END
+$attendance_financial_impact_periods$;
+ROLLBACK;
