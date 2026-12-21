@@ -113,7 +113,7 @@ export default function AttendanceHolidayCalendarsPanel({permissions,language}:{
    </div>
    <label className="block text-xs font-medium text-slate-600">{t.note}<input maxLength={2000} value={assignmentNote} onChange={e=>setAssignmentNote(e.target.value)} className={input}/></label>
    <button disabled={busy||!assignmentEmployee||!assignmentCalendar||!assignmentFrom} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.createAssignment}</button>
-  </form>:permissions.includes("attendance.manage_calendar_assignments")&&!permissions.includes("hr.view")?<p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t.employeeAccess}</p>:null}
+  </form>:(permissions.includes("attendance.manage_calendar_assignments")||permissions.includes("attendance.approve_calendar_assignments"))&&!permissions.includes("hr.view")?<p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t.employeeAccess}</p>:null}
   {loading?<p className="rounded-xl border bg-white p-8 text-center text-sm text-slate-500">{t.loading}</p>:null}
   <div className="grid gap-5 xl:grid-cols-2">
    <div className="space-y-3 rounded-xl border bg-white p-4">
