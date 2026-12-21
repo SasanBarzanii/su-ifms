@@ -58,6 +58,7 @@ export default function AttendanceFinancialPoliciesPanel({permissions,language}:
  const valueLabel=(id:string)=>{const v=values.find(x=>x.id===id);return v?v.classification_type+" · "+v.label:id;};
  const employeeLabel=(id:string)=>{const e=employees.find(x=>x.id===id);return e?e.employee_number+" · "+e.full_name:id;};
  const periodEmployeeLabel=(id:string)=>{const e=periodEmployees.find(x=>x.id===id);return e?e.employee_number+" · "+e.full_name:id;};
+ const periodStatusLabel=(status:string)=>status==="calculated"?w.calculatedStatus:status==="needs_configuration"?w.needs_configuration:status==="needs_review"?w.needs_review:status==="no_impact"?w.no_impact:status;
  return <section className="space-y-5 rounded-xl border bg-white p-4" dir={language==="EN"?"ltr":"rtl"}>
   <div><h4 className="font-semibold text-[#10294b]">{w.title}</h4><p className="mt-1 text-xs text-slate-600">{w.intro}</p><p className="mt-2 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">{w.payrollBoundary}</p></div>
   {error?<p role="alert" className="text-sm text-red-700">{error}</p>:null}{notice?<p role="status" className="text-sm text-emerald-700">{notice}</p>:null}
@@ -93,7 +94,7 @@ export default function AttendanceFinancialPoliciesPanel({permissions,language}:
     <button disabled={busy||!periodEmployee||!periodStart||!periodEnd} className="rounded bg-[#10294b] px-3 py-2 text-sm text-white sm:col-span-4">{w.aggregate}</button>
    </form>:null}
    <div className="space-y-2">{periods.length?periods.map(p=><article key={p.id} className="space-y-1 rounded border p-3 text-xs">
-    <div className="flex flex-wrap items-center justify-between gap-2"><strong>{periodEmployeeLabel(p.employee_id)} · {p.period_start} — {p.period_end} · {w.periodVersion} {p.version}</strong><span className="rounded bg-slate-100 px-2 py-1">{(p.period_status==="calculated"?w.calculatedStatus:(w[p.period_status as keyof typeof w]??p.period_status))}</span></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><strong>{periodEmployeeLabel(p.employee_id)} · {p.period_start} — {p.period_end} · {w.periodVersion} {p.version}</strong><span className="rounded bg-slate-100 px-2 py-1">{periodStatusLabel(p.period_status)}</span></div>
     <p>{w.periodAmount}: {p.total_amount===null?"—":String(p.total_amount)+" "+(p.currency_code??"")}</p>
     {p.reason?<p className="text-slate-600">{w.periodReason}: {p.reason}</p>:null}\n    {p.breakdown?<details className="rounded bg-slate-50 p-2"><summary className="cursor-pointer">{w.breakdown}</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-[10px]">{JSON.stringify(p.breakdown,null,2)}</pre></details>:null}
     <p>{w.decision}: {p.decision?(p.decision.decision==="approved"?w.approved:w.rejected):w.pending}{p.decision?.decided_at?" · "+new Date(p.decision.decided_at).toLocaleString():""}</p>
