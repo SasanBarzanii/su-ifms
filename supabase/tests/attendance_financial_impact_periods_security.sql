@@ -22,6 +22,10 @@ BEGIN
   OR has_function_privilege('anon','public.attendance_aggregate_financial_impact_period(uuid,date,date)','EXECUTE') THEN
   RAISE EXCEPTION 'Period aggregation must be restricted to authenticated authorized users';
  END IF;
+ SELECT pg_get_functiondef('private.validate_attendance_financial_impact_period_decision()'::regprocedure) INTO def;
+ IF position('no_impact' in def)=0 OR position('impact_count<>0' in def)=0 THEN
+  RAISE EXCEPTION 'A reviewed no-impact period must be independently approvable with no monetary total';
+ END IF;
  SELECT pg_get_functiondef('public.attendance_aggregate_financial_impact_period(uuid,date,date)'::regprocedure) INTO def;
  IF position('aggregate_financial_impact_periods' in def)=0
   OR position('attendance_resolved_schedule' in def)=0
