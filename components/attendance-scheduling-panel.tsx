@@ -56,6 +56,26 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
   finally{setLoading(false);}
  },[canAssignWithEmployeeAccess,t.error,t.employeeAccess,from]);
  useEffect(()=>{const id=window.setTimeout(()=>void load(),0);return()=>window.clearTimeout(id);},[load]);
+ useEffect(()=>{
+  if(!recordDate){setRecordPolicy({});setRecordEmployees([]);return;}
+  let cancelled=false;
+  const run=async()=>{
+   try{
+    const policyResponse=await fetch("/api/attendance/policy-options?date="+recordDate,{cache:"no-store"});
+    const policyData=await policyResponse.json();
+    if(!policyResponse.ok)throw new Error(policyData.error||t.error);
+    if(!cancelled)setRecordPolicy(policyData.policyOptions??{});
+    if(canRecordWithEmployeeAccess){
+     const employeeResponse=await fetch("/api/attendance/record-employee-options?date="+recordDate,{cache:"no-store"});
+     const employeeData=await employeeResponse.json();
+     if(!employeeResponse.ok)throw new Error(employeeData.error||t.recordEmployeeAccess);
+     if(!cancelled)setRecordEmployees(employeeData.employees??[]);
+    }else if(!cancelled)setRecordEmployees([]);
+   }catch(e){if(!cancelled)setError(e instanceof Error?e.message:t.error);}
+  };
+  void run();
+  return()=>{cancelled=true;};
+ },[recordDate,canRecordWithEmployeeAccess,t.error,t.recordEmployeeAccess]);
  const approvedSchedules=useMemo(()=>schedules.filter(s=>s.status==="approved"),[schedules]);
  async function submitSchedule(e:React.FormEvent<HTMLFormElement>){
   e.preventDefault();setBusy(true);setError("");setNotice("");
@@ -75,7 +95,30 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
    setEmployeeId("");setScheduleId("");setAssignmentFrom("");setAssignmentTo("");setAssignmentNote("");setNotice(t.saved);await load();
   }catch(e){setError(e instanceof Error?e.message:t.failed);}finally{setBusy(false);}
  }
- async function decide(url:string,idField:"schedule_id"|"assignment_id",id:string,decision:"approved"|"rejected"){
+ async function submitRecord(e:React.FormEvent<HTMLFormElement>){
+  e.preventDefault();setBusy(true);setError("");setNotice("");
+  let sessions:unknown;try{sessions=JSON.parse(recordSessions);if(!Array.isArray(sessions))throw new Error();}catch{setError("Sessions must be a valid JSON array.");setBusy(false);return;}
+  try{
+   const r=await fetch("/api/attendance/records",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({employee_id:recordEmployeeId,attendance_date:recordDate,schedule_assignment_id:recordScheduleAssignmentId||null,attendance_status:recordStatus,sessions,notes:recordNotes||null})});
+   const d=await r.json();if(!r.ok)throw new Error(d.error||t.failed);
+   setRecordEmployeeId("");setRecordScheduleAssignmentId("");setRecordStatus("");setRecordSessions("[]");setRecordNotes("");setNotice(t.saved);await load();
+  }catch(e){setError(e instanceof Error?e.message:t.failed);}finally{setBusy(false);}
+ }
+ function startCorrection(record:AttendanceRecord){
+  const effective=record.effective;if(!effective)return;
+  setRecordDate(record.attendance_date);setCorrectionRecordId(record.id);setCorrectionStatus(effective.attendance_status);
+  setCorrectionSessions(JSON.stringify(effective.sessions??[],null,2));setCorrectionNotes(effective.notes??"");setCorrectionReason("");
+ }
+ async function submitCorrection(e:React.FormEvent<HTMLFormElement>){
+  e.preventDefault();setBusy(true);setError("");setNotice("");
+  let sessions:unknown;try{sessions=JSON.parse(correctionSessions);if(!Array.isArray(sessions))throw new Error();}catch{setError("Sessions must be a valid JSON array.");setBusy(false);return;}
+  try{
+   const r=await fetch("/api/attendance/corrections",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({record_id:correctionRecordId,proposed_status:correctionStatus,proposed_sessions:sessions,proposed_notes:correctionNotes||null,reason:correctionReason})});
+   const d=await r.json();if(!r.ok)throw new Error(d.error||t.failed);
+   setCorrectionRecordId("");setCorrectionReason("");setNotice(t.saved);await load();
+  }catch(e){setError(e instanceof Error?e.message:t.failed);}finally{setBusy(false);}
+ }
+ async function decide(url:string,idField:"schedule_id"|"assignment_id"|"record_id"|"correction_request_id",id:string,decision:"approved"|"rejected"){
   setBusy(true);setError("");setNotice("");
   try{const r=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({[idField]:id,decision})});const d=await r.json();if(!r.ok)throw new Error(d.error||t.failed);setNotice(t.decisionSaved);await load();}
   catch(e){setError(e instanceof Error?e.message:t.failed);}finally{setBusy(false);}
