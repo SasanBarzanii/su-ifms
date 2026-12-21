@@ -1,6 +1,6 @@
 "use client";
 import {useCallback,useEffect,useState} from "react";
-type Device={id:string;device_code:string;display_name:string;adapter_key:string;timezone_name:string|null;status:string};
+type Device={id:string;device_code:string;display_name:string;adapter_key:string;timezone_name:string|null;status:string;last_sync?:{status:string;finished_at:string;received_count:number;stored_count:number;duplicate_count:number}|null};
 type Mapping={id:string;device_user_key:string;employee_id:string;effective_from:string;status:string};
 type Employee={id:string;employee_number:string;full_name:string};
 type EventRow={id:string;device_user_key:string;employee_id:string|null;occurred_at:string;event_status:string;decision:{decision:string}|null};
