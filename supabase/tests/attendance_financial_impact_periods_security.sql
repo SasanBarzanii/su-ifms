@@ -21,6 +21,9 @@ BEGIN
  SELECT pg_get_functiondef('public.attendance_aggregate_financial_impact_period(uuid,date,date)'::regprocedure) INTO def;
  IF position('aggregate_financial_impact_periods' in def)=0
   OR position('attendance_resolved_schedule' in def)=0
+  OR position('attendance_effective_operating_mode' in def)=0
+  OR position('schedule_assignment_id' in def)=0
+  OR position('operating_mode_assignment_id' in def)=0
   OR position('No daily Attendance calculation exists' in def)=0
   OR position('absence is not inferred' in def)=0
   OR position('attendance_financial_impact_decisions' in def)=0
