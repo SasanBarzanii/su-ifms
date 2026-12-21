@@ -21,10 +21,10 @@ export async function POST(request:Request){
   if(!(await requirePermission("attendance","manage_modes"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Operating mode management and HR access are required."},{status:403});
   let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   const scope=b.assignment_scope;
-  const targetValid=scope==="university"?!b.organisation_unit_id&&!b.group_id&&!b.employee_id:
-   scope==="department"?uuid(b.organisation_unit_id)&&!b.group_id&&!b.employee_id:
-   scope==="group"?uuid(b.group_id)&&!b.organisation_unit_id&&!b.employee_id:
-   scope==="employee"?uuid(b.employee_id)&&!b.organisation_unit_id&&!b.group_id:false;
+  const targetValid=scope==="university"?!b.organisational_unit_id&&!b.group_id&&!b.employee_id:
+   scope==="department"?uuid(b.organisational_unit_id)&&!b.group_id&&!b.employee_id:
+   scope==="group"?uuid(b.group_id)&&!b.organisational_unit_id&&!b.employee_id:
+   scope==="employee"?uuid(b.employee_id)&&!b.organisational_unit_id&&!b.group_id:false;
   if(!targetValid||!["manual","biometric"].includes(String(b.operating_mode))||!dateOk(b.effective_from)||
    (b.effective_to!==null&&b.effective_to!==undefined&&b.effective_to!==""&&!dateOk(b.effective_to))||
    (b.change_reason!==undefined&&b.change_reason!==null&&(typeof b.change_reason!=="string"||b.change_reason.length>2000)))
@@ -32,7 +32,7 @@ export async function POST(request:Request){
   if(b.effective_to&&String(b.effective_to)<String(b.effective_from))return NextResponse.json({error:"The effective end date cannot precede the start date."},{status:400});
   const s=await createClient();
   const {data,error}=await s.from("attendance_operating_mode_assignments").insert({
-   assignment_scope:scope,organisational_unit_id:scope==="department"?b.organisation_unit_id:null,
+   assignment_scope:scope,organisational_unit_id:scope==="department"?b.organisational_unit_id:null,
    group_id:scope==="group"?b.group_id:null,employee_id:scope==="employee"?b.employee_id:null,
    operating_mode:b.operating_mode,effective_from:b.effective_from,effective_to:b.effective_to||null,
    change_reason:typeof b.change_reason==="string"?b.change_reason.trim()||null:null
