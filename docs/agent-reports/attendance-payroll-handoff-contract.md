@@ -18,7 +18,7 @@ Unconfigured, ambiguous, awaiting-Payroll-base, review-required, rejected, or pe
 - Consumer label: `PAYROLL`
 - Batch reference: `SU-IFMS-ATT-YYYYMMDD-<unique token>`
 - Each item carries its source impact ID, calculation run ID, employee ID/employee number, attendance date, event type, quantity/unit, proposed amount/currency, classification and policy-version IDs, approval reference, and the recorded rule/calculation snapshot.
-- A batch-level checksum is included for transport integrity checking. It is not a digital signature or authentication credential.
+- A batch-level checksum is included for transport consistency: MD5 over the canonical PostgreSQL JSONB representation of each item, ordered by source impact UUID and joined with a newline separator. Consumers must canonicalize object keys and preserve that item order when verifying it. It is not a cryptographic signature or authentication credential.
 - Salary/base amounts are not included in the exported snapshot. A policy's base reference may be retained as an explanatory identifier, but no salary value is exported.
 
 ## Idempotency and duplicate prevention
