@@ -24,20 +24,37 @@ BEGIN
  SELECT pg_get_functiondef('public.attendance_prepare_payroll_handoff(uuid[],uuid)'::regprocedure) INTO def;
  IF position('export_financial_impacts' in def)=0 OR position('impact_status<>' in def)=0
   OR position('d.decision=''approved''' in def)=0 OR position('idempotency_key' in def)=0
-  OR position('already been included' in def)=0 OR position('policy_version_id' in def)=0 THEN
-  RAISE EXCEPTION 'Handoff must export only approved, fully calculated impacts and prevent duplicate application';
+  OR position('pg_advisory_xact_lock' in def)=0 OR position('already been included' in def)=0
+  OR position('policy_version_id' in def)=0
+  OR position('attendance_financial_impact_periods' in def)=0
+  OR position('attendance_financial_impact_period_decisions' in def)=0
+  OR position('period_status' in def)=0 OR position('newer.version>p.version' in def)=0
+  OR position('source_record_id' in def)=0 OR position('source_event_ids' in def)=0 THEN
+  RAISE EXCEPTION 'Handoff must export only complete latest approved periods, retain evidence references and prevent duplicate application';
  END IF;
  IF position('base_amount',def)>0 OR position('payroll.' in lower(def))>0 THEN
   RAISE EXCEPTION 'Attendance handoff must not export salary base values or access Payroll tables';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_items'::regclass
+  AND attname='proposed_amount' AND atttypid='numeric'::regtype AND atttypmod=24*65536+8+4) THEN
+  RAISE EXCEPTION 'Handoff item amount precision must preserve Attendance financial impact precision';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_items'::regclass
+  AND attname='source_event_ids' AND atttypid='jsonb'::regtype) THEN
+  RAISE EXCEPTION 'Biometric source-event references must preserve their native JSONB representation';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.attendance_payroll_handoff_items'::regclass AND contype='u'
+  AND pg_get_constraintdef(oid) LIKE '%impact_id%') THEN
+  RAISE EXCEPTION 'Each Attendance financial impact must be exportable only once';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.attendance_payroll_handoff_acknowledgements'::regclass AND contype='u'
+  AND pg_get_constraintdef(oid) LIKE '%external_reference%') THEN
+  RAISE EXCEPTION 'A downstream external reference must not acknowledge multiple handoff batches';
  END IF;
  SELECT pg_get_functiondef('public.attendance_acknowledge_payroll_handoff(uuid,text,text,jsonb)'::regprocedure) INTO def;
  IF position('acknowledge_financial_handoff' in def)=0 OR position('external_reference' in def)=0
   OR position('already has a different acknowledgement' in def)=0 THEN
   RAISE EXCEPTION 'Handoff acknowledgement must be permissioned, referenced and immutable';
- END IF;
- IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.attendance_payroll_handoff_items'::regclass AND contype='u'
-  AND pg_get_constraintdef(oid) LIKE '%impact_id%') THEN
-  RAISE EXCEPTION 'Each Attendance financial impact must be exportable only once';
  END IF;
  SELECT pg_get_functiondef('private.prevent_attendance_financial_history_mutation()'::regprocedure) INTO def;
  IF position('append-only' in def)=0 THEN RAISE EXCEPTION 'Handoff history must use append-only protection'; END IF;
