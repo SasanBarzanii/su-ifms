@@ -3,7 +3,7 @@ import {useCallback,useEffect,useState,type FormEvent} from "react";
 type Value={id:string;classification_type:string;classification_code:string;label:string;label_ku:string|null;label_ar:string|null;decision:{decision:string}|null};
 type Employee={id:string;employee_number:string;full_name:string};
 type Assignment={id:string;employee_id:string;classification_value_id:string;effective_from:string;effective_to:string|null;decision:{decision:string}|null};
-type Policy={id:string;policy_code:string;version:number;classification_value_id:string;name:string;effective_from:string;effective_to:string|null;rules:Record<string,unknown>;decision:{decision:string}|null};
+type Policy={id:string;policy_code:string;version:number;policy_priority:number|null;classification_value_id:string;name:string;effective_from:string;effective_to:string|null;rules:Record<string,unknown>;decision:{decision:string}|null};
 type Impact={id:string;calculation_run_id:string;employee_id:string;attendance_date:string;event_type:string;proposed_amount:number|null;currency_code:string|null;impact_status:string;reason:string|null;decision:{decision:string}|null};
 type Run={id:string;employee_id:string;attendance_date:string;classification:string};
 type Currency={currency_code:string;currency_name:string};
