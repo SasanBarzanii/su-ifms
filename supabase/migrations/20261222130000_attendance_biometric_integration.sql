@@ -307,9 +307,11 @@ BEGIN
   OR NOT public.has_permission('attendance','view') OR NOT public.has_permission('hr','view') THEN
   RAISE EXCEPTION 'Attendance import, Attendance view and HR view permissions are required.' USING ERRCODE='42501';
  END IF;
- IF p_events IS NULL OR jsonb_typeof(p_events)<>'array' OR jsonb_array_length(p_events)>1000
-  OR p_started_at IS NULL OR p_finished_at IS NULL OR p_finished_at<p_started_at
-  OR p_adapter_key NOT IN('generic_pull','generic_push','file_import','api_connector')
+ IF p_events IS NULL OR jsonb_typeof(p_events)<>'array' THEN
+  RAISE EXCEPTION 'The device batch must contain a JSON array.';
+ END IF;
+ IF jsonb_array_length(p_events)>1000 OR p_started_at IS NULL OR p_finished_at IS NULL OR p_finished_at<p_started_at
+  OR p_adapter_key IS NULL OR p_adapter_key NOT IN('generic_pull','generic_push','file_import','api_connector')
   OR (p_error_summary IS NOT NULL AND length(p_error_summary)>2000) THEN
   RAISE EXCEPTION 'The device batch envelope is invalid.';
  END IF;
