@@ -221,7 +221,18 @@ BEGIN
   OR i.employee_id IS DISTINCT FROM p.employee_id OR i.attendance_date NOT BETWEEN p.period_start AND p.period_end
   OR i.policy_version_id IS NULL;
  IF v_count>0 THEN RAISE EXCEPTION 'Every period item must have an independent approval and a fully calculated amount and currency.'; END IF;
- IF EXISTS(SELECT 1 FROM public.attendance_payroll_handoff_items x WHERE x.impact_id=ANY(v_impact_ids) AND NOT(x.batch_id=ANY(v_supersedes))) THEN
+ IF EXISTS(
+  SELECT 1 FROM public.attendance_payroll_handoff_items x
+  WHERE x.impact_id=ANY(v_impact_ids)
+   AND NOT EXISTS(
+    SELECT 1 FROM public.attendance_financial_impact_periods older
+    JOIN public.attendance_financial_impact_periods current
+     ON current.id=ANY(v_period_ids)
+    WHERE older.id=x.period_id AND older.employee_id=current.employee_id
+     AND older.period_start=current.period_start AND older.period_end=current.period_end
+     AND older.version<current.version
+   )
+ ) THEN
   RAISE EXCEPTION 'An Attendance impact was already handed off outside the superseded period batch.';
  END IF;
  v_reference:='SU-IFMS-ATT-'||to_char(clock_timestamp(),'YYYYMMDD')||'-'||upper(replace(gen_random_uuid()::text,'-',''));
