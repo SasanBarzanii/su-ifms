@@ -42,7 +42,7 @@ The future consumer can return an `accepted` or `rejected` acknowledgement with 
 - Only authenticated users with the dedicated permissions can invoke the RPC functions. Anonymous and service-role execution is revoked; a future machine-to-machine connector must be designed and authorized separately.
 
 ## API
-- `GET /api/attendance/financial-handoffs`: latest approved eligible pay periods, the ten most recent batch headers and item details, acknowledgements and employee labels. `GET /api/attendance/financial-handoffs?batch_id=<uuid>` retrieves one batch's canonical stored payload on demand.
+- `GET /api/attendance/financial-handoffs`: latest approved eligible pay periods, the ten most recent batch headers and item details, acknowledgements and employee labels. `GET /api/attendance/financial-handoffs?batch_id=<uuid>` retrieves one batch's canonical stored payload on demand and requires `attendance.export_financial_impacts`.
 - `POST /api/attendance/financial-handoffs` with `action: prepare`, `period_ids`, and `idempotency_key`: creates or returns a batch containing the complete impact sets for those periods.
 - The same endpoint with `action: acknowledge`, `batch_id`, `outcome`, `external_reference`, and optional `response_payload`: records the immutable acknowledgement.
 
