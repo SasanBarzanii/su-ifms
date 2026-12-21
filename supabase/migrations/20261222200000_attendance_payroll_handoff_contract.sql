@@ -162,6 +162,16 @@ BEGIN
  IF COALESCE(v_pending_replacements,0)>0 THEN
   RAISE EXCEPTION 'A prior Payroll handoff for a superseded period has no acknowledgement; reconcile it before exporting a replacement.';
  END IF;
+ IF EXISTS(
+  SELECT 1 FROM public.attendance_financial_impact_periods p
+  WHERE p.id=ANY(v_period_ids) AND p.period_status='no_impact'
+   AND NOT EXISTS(
+    SELECT 1 FROM public.attendance_financial_impact_periods older
+    JOIN public.attendance_payroll_handoff_batches b ON older.id=ANY(b.period_ids)
+    WHERE older.employee_id=p.employee_id AND older.period_start=p.period_start
+     AND older.period_end=p.period_end AND older.version<p.version
+   )
+ ) THEN RAISE EXCEPTION 'A no-impact period can be handed off only to replace a previously exported period.'; END IF;
  v_supersedes:=COALESCE(v_supersedes,ARRAY[]::uuid[]);
  v_action:=CASE WHEN cardinality(v_supersedes)>0 THEN 'replacement' ELSE 'initial' END;
  SELECT COALESCE(sum(cardinality(p.impact_ids)),0)::integer INTO v_total
