@@ -92,3 +92,45 @@ END $$;
 ALTER FUNCTION public.attendance_resolved_schedule(uuid,date) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.attendance_resolved_schedule(uuid,date) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.attendance_resolved_schedule(uuid,date) TO authenticated;
+
+-- Shared assignments use the same explicit overlap policy as individual assignments.
+CREATE OR REPLACE FUNCTION private.validate_attendance_shared_schedule_decision()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_assignment public.attendance_shared_schedule_assignments%ROWTYPE; v_policy jsonb; v_allow boolean;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_assignments') OR NEW.decided_by<>auth.uid() THEN
+  RAISE EXCEPTION 'You do not have permission to decide shared schedule assignments.' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO v_assignment FROM public.attendance_shared_schedule_assignments WHERE id=NEW.assignment_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Shared schedule assignment not found.'; END IF;
+ IF v_assignment.created_by=NEW.decided_by THEN RAISE EXCEPTION 'The assignment creator cannot approve or reject their own assignment.'; END IF;
+ IF EXISTS(SELECT 1 FROM public.attendance_shared_schedule_assignment_decisions WHERE assignment_id=NEW.assignment_id) THEN
+  RAISE EXCEPTION 'This shared schedule assignment has already been decided.';
+ END IF;
+ IF NEW.decision='approved' THEN
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+   v_assignment.assignment_scope||':'||COALESCE(v_assignment.group_id::text,v_assignment.organisational_unit_id::text),0));
+  SELECT s.value_text::jsonb INTO v_policy FROM public.institutional_policy_settings s
+  WHERE s.setting_key='attendance.options' AND s.status IN('active','superseded') AND s.value_type='json'
+   AND s.effective_from<=v_assignment.effective_from
+   AND ((v_assignment.effective_to IS NULL AND s.effective_to IS NULL) OR
+    (v_assignment.effective_to IS NOT NULL AND (s.effective_to IS NULL OR s.effective_to>=v_assignment.effective_to)))
+  ORDER BY s.effective_from DESC,s.version DESC LIMIT 1;
+  v_allow:=CASE WHEN jsonb_typeof(v_policy->'allow_overlapping_schedule_assignments')='boolean'
+   THEN (v_policy->>'allow_overlapping_schedule_assignments')::boolean ELSE NULL END;
+  IF v_allow IS NULL THEN RAISE EXCEPTION 'The approved Attendance policy must explicitly configure shared schedule overlap handling.'; END IF;
+  IF NOT v_allow AND EXISTS(
+   SELECT 1 FROM public.attendance_shared_schedule_assignments a
+   JOIN public.attendance_shared_schedule_assignment_decisions d ON d.assignment_id=a.id AND d.decision='approved'
+   WHERE a.id<>v_assignment.id AND a.assignment_scope=v_assignment.assignment_scope
+    AND a.group_id IS NOT DISTINCT FROM v_assignment.group_id
+    AND a.organisational_unit_id IS NOT DISTINCT FROM v_assignment.organisational_unit_id
+    AND a.effective_from<=COALESCE(v_assignment.effective_to,'infinity'::date)
+    AND COALESCE(a.effective_to,'infinity'::date)>=v_assignment.effective_from
+  ) THEN RAISE EXCEPTION 'This shared target already has an overlapping approved schedule assignment.'; END IF;
+ END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION private.validate_attendance_shared_schedule_decision() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_shared_schedule_decision() FROM PUBLIC,anon,authenticated,service_role;
