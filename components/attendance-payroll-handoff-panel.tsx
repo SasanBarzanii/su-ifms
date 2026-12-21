@@ -3,6 +3,7 @@ import {useCallback,useEffect,useState} from "react";
 type Period={id:string;employee_id:string;period_start:string;period_end:string;version:number;period_status:string;total_amount:string|number|null;currency_code:string|null;impact_count:number;impact_ids:string[];approval:{decision:string;decided_by:string;decided_at:string}};
 type Employee={id:string;employee_number:string;full_name:string};
 type Item={id:string;batch_id:string;period_id:string;period_start:string;period_end:string;impact_id:string;employee_id:string;employee_number:string;attendance_date:string;event_type:string;proposed_amount:string|number;currency_code:string;source_record_id:string|null;source_event_ids:unknown;source_mode:string};
+type PayloadPeriod={period_id:string;employee_id:string;period_start:string;period_end:string;period_version:number;period_status:string;total_amount:string|number;currency_code:string|null;impact_count:number};
 type Ack={id:string;outcome:string;external_reference:string;acknowledged_at:string};
 type Batch={id:string;batch_reference:string;consumer_system:string;contract_version:string;period_ids:string[];handoff_action:string;supersedes_batch_ids:string[];period_count:number;item_count:number;payload_hash:string;created_at:string;acknowledgement:Ack|null};
 export default function AttendancePayrollHandoffPanel({permissions,language}:{permissions:string[];language:"EN"|"KU"|"AR"}){
@@ -66,6 +67,7 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
    {batches.length===0?<p className="text-xs text-slate-500">{w.none}</p>:batches.map(b=><article key={b.id} className="space-y-2 rounded-lg border p-3 text-xs">
     <div className="flex flex-wrap items-center justify-between gap-2"><strong>{b.batch_reference}</strong><span>{b.acknowledgement?(b.acknowledgement.outcome==="accepted"?w.accepted:w.rejected):w.noAck}</span></div>
     <p>{w.periodCount}: {b.period_count} · {w.count}: {b.item_count} · {w.contract}: {b.contract_version} · {b.handoff_action==="replacement"?w.replacement:w.initial}</p>{b.supersedes_batch_ids.length?<p className="break-all text-slate-500">Supersedes: {b.supersedes_batch_ids.join(", ")}</p>:null}<p>{w.checksum}: <span className="font-mono">{b.payload_hash}</span></p><p>{w.created}: {new Date(b.created_at).toLocaleString()}</p>
+    <details className="rounded border p-2"><summary className="cursor-pointer">{w.period}: {b.period_count}</summary><ul className="mt-2 space-y-1">{payloadPeriods(b.payload).map(p=><li key={p.period_id} className="border-t pt-1">{employeeLabel(p.employee_id)} · {p.period_start} – {p.period_end} · v{p.period_version} · {String(p.total_amount)} {p.currency_code??"—"} · {p.period_status==="no_impact"?w.noImpact:w.calculated} · {p.impact_count} {w.items.toLowerCase()}</li>)}</ul></details>
     <details className="rounded border p-2"><summary className="cursor-pointer">{w.items}: {items.filter(x=>x.batch_id===b.id).length}</summary><ul className="mt-2 space-y-1">{items.filter(x=>x.batch_id===b.id).map(x=><li key={x.id} className="border-t pt-1">{x.employee_number} · {x.attendance_date} · {x.event_type} · {String(x.proposed_amount)} {x.currency_code} · {x.period_start} – {x.period_end} · {x.source_mode} · {x.source_record_id??JSON.stringify(x.source_event_ids)}</li>)}</ul></details>
     <div className="flex flex-wrap gap-2"><button type="button" onClick={()=>void copyBatch(b)} className="rounded border px-3 py-2">{w.copy}</button>
      {canAcknowledge&&!b.acknowledgement?<><input value={ackRefs[b.id]??""} onChange={e=>setAckRefs(old=>({...old,[b.id]:e.target.value}))} placeholder={w.external} className="min-w-0 flex-1 rounded border p-2"/><button type="button" disabled={busy} onClick={()=>void acknowledge(b,"accepted")} className="rounded border px-3 py-2">{w.accepted}</button><button type="button" disabled={busy} onClick={()=>void acknowledge(b,"rejected")} className="rounded border px-3 py-2">{w.rejected}</button></>:null}
@@ -74,4 +76,8 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
   </div>
   {loading?<p className="text-xs text-slate-500">Loading…</p>:null}
  </section>;
+}
+
+function payloadPeriods(payload:Record<string,unknown>):PayloadPeriod[]{
+ return Array.isArray(payload.periods)?payload.periods as PayloadPeriod[]:[];
 }
