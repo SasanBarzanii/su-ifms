@@ -274,7 +274,7 @@ CREATE OR REPLACE FUNCTION public.attendance_aggregate_financial_impact_period(p
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
 DECLARE
- v_employee public.hr_employees%ROWTYPE; v_day date; v_schedule jsonb; v_schedule_id uuid; v_shifts integer;
+ v_employee public.hr_employees%ROWTYPE; v_day date; v_schedule jsonb; v_mode jsonb; v_schedule_id uuid; v_shifts integer;
  v_run public.attendance_calculation_runs%ROWTYPE; v_decision text; v_expected_events integer; v_custom_events integer; v_actual_impacts integer;
  v_status text:='calculated'; v_reasons text[]:=ARRAY[]::text[]; v_impact_count integer; v_bad_impacts integer; v_unapproved_impacts integer;
  v_currency_count integer; v_currency varchar(3); v_total numeric; v_impact_ids uuid[]:=ARRAY[]::uuid[]; v_run_ids uuid[]:=ARRAY[]::uuid[];
@@ -304,6 +304,10 @@ BEGIN
    v_status:='needs_configuration';v_reasons:=array_append(v_reasons,'No unambiguous approved schedule is assigned on '||v_day::text||'.');CONTINUE;
   END IF;
   v_schedule_id:=(v_schedule->>'schedule_id')::uuid;
+  v_mode:=public.attendance_effective_operating_mode(p_employee_id,v_day);
+  IF v_mode->>'status'<>'configured' THEN
+   v_status:='needs_configuration';v_reasons:=array_append(v_reasons,'No unambiguous approved operating mode is configured on '||v_day::text||'.');CONTINUE;
+  END IF;
   SELECT count(*) INTO v_shifts FROM public.attendance_work_schedules s
   CROSS JOIN LATERAL jsonb_array_elements(s.weekly_pattern) wd(value)
   CROSS JOIN LATERAL jsonb_array_elements(wd.value->'shifts') sh(value)
@@ -320,6 +324,12 @@ BEGIN
   IF v_decision IS DISTINCT FROM 'approved' THEN
    v_status:=CASE WHEN v_status='needs_configuration' THEN v_status ELSE 'needs_review' END;
    v_reasons:=array_append(v_reasons,'The latest daily Attendance calculation is not approved for '||v_day::text||'.');CONTINUE;
+  END IF;
+  IF v_run.schedule_id IS DISTINCT FROM v_schedule_id
+   OR v_run.operating_mode_assignment_id IS DISTINCT FROM (v_mode->>'assignment_id')::uuid
+   OR v_run.source_mode IS DISTINCT FROM v_mode->>'operating_mode' THEN
+   v_status:=CASE WHEN v_status='needs_configuration' THEN v_status ELSE 'needs_review' END;
+   v_reasons:=array_append(v_reasons,'The approved daily calculation no longer matches the effective schedule or operating mode on '||v_day::text||'.');CONTINUE;
   END IF;
   v_run_ids:=array_append(v_run_ids,v_run.id);
   IF v_run.classification IN('needs_review','needs_configuration','not_assigned','ambiguous_schedule','mode_not_configured','mode_mismatch','rules_not_configured','ambiguous_calendar','partial_leave_requires_review') THEN
