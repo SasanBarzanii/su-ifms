@@ -145,7 +145,8 @@ ALTER TABLE public.attendance_calculation_runs FORCE ROW LEVEL SECURITY;
 ALTER TABLE public.attendance_calculation_decisions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.attendance_calculation_decisions FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON public.attendance_calculation_runs,public.attendance_calculation_decisions FROM PUBLIC,anon,authenticated,service_role;
-GRANT SELECT ON public.attendance_calculation_runs,public.attendance_calculation_decisions TO authenticated;
+GRANT SELECT ON public.attendance_calculation_runs TO authenticated;
+GRANT SELECT,INSERT ON public.attendance_calculation_decisions TO authenticated;
 CREATE POLICY attendance_calculation_runs_select ON public.attendance_calculation_runs
  FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
 CREATE POLICY attendance_calculation_decisions_select ON public.attendance_calculation_decisions
@@ -287,11 +288,10 @@ BEGIN
  CROSS JOIN LATERAL jsonb_array_elements(wd.value->'shifts') sh(value)
  WHERE (wd.value->>'weekday')::integer=extract(isodow FROM p_attendance_date)::integer;
  v_expected_count:=jsonb_array_length(v_expected);
- IF v_expected_count=0 THEN v_classification:='non_working_day';v_reason:='The approved employee schedule defines no shifts for this weekday.';EXIT calc_block; END IF;
  -- Manual sessions are sanitized check-in/check-out pairs. Biometric sessions are built only from approved events.
  IF p_source_mode='manual' THEN
   IF EXISTS(SELECT 1 FROM jsonb_array_elements(v_sessions) x(value)
-   WHERE jsonb_typeof(x.value)<>'object' OR NOT(x.value ?& ARRAY['check_in_at','check_out_at'])
+   WHERE jsonb_typeof(x.value) IS DISTINCT FROM 'object' OR NOT(x.value ?& ARRAY['check_in_at','check_out_at'])
     OR (x.value-ARRAY['check_in_at','check_out_at'])<>'{}'::jsonb
     OR COALESCE(x.value->>'check_in_at','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*(Z|[+-][0-9]{2}:[0-9]{2})$'
     OR COALESCE(x.value->>'check_out_at','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*(Z|[+-][0-9]{2}:[0-9]{2})$') THEN
@@ -326,6 +326,11 @@ BEGIN
   IF jsonb_array_length(v_sessions)*2<>v_event_count THEN v_classification:='needs_review';v_reason:='Biometric events do not form complete ordered entry and exit pairs.';EXIT calc_block; END IF;
  END IF;
  v_session_count:=jsonb_array_length(v_sessions);
+ IF v_expected_count=0 THEN
+  IF v_session_count=0 THEN v_classification:='non_working_day';v_reason:='The approved employee schedule defines no shifts for this weekday.';
+  ELSE v_classification:='needs_review';v_reason:='Attendance events exist on a day with no scheduled shifts.'; END IF;
+  EXIT calc_block;
+ END IF;
  IF v_session_count=0 THEN
   IF NOT p_evidence_complete THEN v_classification:='needs_review';v_reason:='No attendance events are present and evidence completeness has not been confirmed.';EXIT calc_block; END IF;
   IF v_absence->>'full_day_condition' IS NULL THEN v_classification:='needs_configuration';v_reason:='Full-day absence conditions are not configured.';EXIT calc_block; END IF;
@@ -353,6 +358,7 @@ BEGIN
   v_expected_start:=(v_shift->>'start_at')::timestamptz;v_expected_end:=(v_shift->>'end_at')::timestamptz;
   v_check_in:=(v_session->>'check_in_at')::timestamptz;v_check_out:=(v_session->>'check_out_at')::timestamptz;
   IF v_check_out<=v_check_in THEN v_classification:='needs_review';v_reason:='A session end must be after its start.';EXIT calc_block; END IF;
+  IF v_check_in>=v_expected_end OR v_check_out<=v_expected_start THEN v_classification:='needs_review';v_reason:='An attendance session does not overlap its resolved scheduled shift.';EXIT calc_block; END IF;
   v_late:=greatest(0,ceil(extract(epoch FROM (v_check_in-v_expected_start))/60)::integer);
   v_early:=greatest(0,ceil(extract(epoch FROM (v_expected_end-v_check_out))/60)::integer);
   IF (v_lateness->>'enabled')::boolean THEN
