@@ -171,11 +171,11 @@ BEGIN
   RETURN;
  END IF;
  IF p_node ? 'var' THEN
-  IF (SELECT count(*) FROM jsonb_object_keys(p_node))<>1 OR p_node->>'var' NOT IN('quantity','base_amount','rate','percentage','fixed_amount') THEN RAISE EXCEPTION 'Formula variable is not supported.'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_node))<>1 OR jsonb_typeof(p_node->'var') IS DISTINCT FROM 'string' OR p_node->>'var' NOT IN('quantity','base_amount','rate','percentage','fixed_amount') THEN RAISE EXCEPTION 'Formula variable is not supported.'; END IF;
   RETURN;
  END IF;
  v_op:=p_node->>'op';v_args:=p_node->'args';
- IF (SELECT count(*) FROM jsonb_object_keys(p_node))<>2 OR v_op NOT IN('add','subtract','multiply','divide','min','max')
+ IF jsonb_typeof(p_node->'op') IS DISTINCT FROM 'string' OR (SELECT count(*) FROM jsonb_object_keys(p_node))<>2 OR v_op NOT IN('add','subtract','multiply','divide','min','max')
   OR jsonb_typeof(v_args)<>'array' OR jsonb_array_length(v_args)<2 OR jsonb_array_length(v_args)>8 THEN
   RAISE EXCEPTION 'Formula operation or argument list is invalid.';
  END IF;
@@ -494,7 +494,7 @@ BEGIN
  JOIN public.attendance_employee_financial_classification_decisions d ON d.assignment_id=a.id AND d.decision='approved'
  WHERE a.employee_id=v_run.employee_id AND a.effective_from<=v_run.attendance_date AND (a.effective_to IS NULL OR a.effective_to>=v_run.attendance_date);
  FOR v_event_index IN 1..cardinality(v_event_types) LOOP
-  v_event:=v_event_types[v_event_index];v_status:='needs_configuration';v_reason:='No approved employee financial classification or matching policy is configured.';v_amount:=NULL;v_currency:=NULL;v_policy.id:=NULL;v_class_id:=NULL;v_rule:='{}'::jsonb;v_quantity:=NULL;v_unit:=NULL;
+  v_event:=v_event_types[v_event_index];v_method:=NULL;v_status:='needs_configuration';v_reason:='No approved employee financial classification or matching policy is configured.';v_amount:=NULL;v_currency:=NULL;v_policy.id:=NULL;v_class_id:=NULL;v_rule:='{}'::jsonb;v_quantity:=NULL;v_unit:=NULL;
   IF v_class_count=0 THEN
    v_status:='needs_configuration';
   ELSE
@@ -551,8 +551,10 @@ BEGIN
        v_status:='needs_review';v_reason:='The supplied Payroll base does not match the approved formula reference or currency.';
       ELSE
        v_vars:=jsonb_build_object('quantity',v_quantity,'base_amount',p_base_amount,'rate',v_rule->'rate','percentage',v_rule->'percentage','fixed_amount',v_rule->'fixed_amount');
-       v_amount:=private.evaluate_attendance_formula_node(v_rule->'formula',v_vars,0);
-       IF v_amount<0 THEN v_status:='needs_review';v_reason:='Formula result is negative and requires policy review.';
+       BEGIN v_amount:=private.evaluate_attendance_formula_node(v_rule->'formula',v_vars,0);
+       EXCEPTION WHEN others THEN v_amount:=NULL;v_status:='needs_review';v_reason:='The approved formula could not be evaluated with the available inputs.'; END;
+       IF v_status='needs_review' THEN NULL;
+       ELSIF v_amount<0 THEN v_status:='needs_review';v_reason:='Formula result is negative and requires policy review.';
        ELSE v_status:='calculated';v_reason:='The approved structured formula was evaluated using the recorded event inputs.'; END IF;
       END IF;
      END IF;
