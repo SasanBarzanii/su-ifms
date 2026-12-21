@@ -26,6 +26,7 @@ BEGIN
   OR position('operating_mode_assignment_id' in def)=0
   OR position('v_run_ids' in def)=0
   OR position('additional attendance events are awaiting' in def)=0
+  OR position('Unexpected or superseded financial impacts' in def)=0
   OR position('No daily Attendance calculation exists' in def)=0
   OR position('absence is not inferred' in def)=0
   OR position('attendance_calculation_decisions' in def)=0
