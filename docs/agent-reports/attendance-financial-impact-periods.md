@@ -15,7 +15,7 @@ The period summary consolidates approved daily Attendance calculations and their
 - A calculated period requires a different user with the period-approval permission. Period summaries and decisions are append-only and audited.
 
 ## Rounding
-Each configured event rule must specify its own rounding scale and rounding method. Supported methods are half-up, truncate, ceiling and floor. The values are not seeded. Rounding is applied to the daily proposed impact before period aggregation.
+Each configured event rule must specify its own rounding scale and rounding method. Supported methods are half-up, truncate, ceiling and floor. The values are not seeded. Rounding is applied to the daily proposed impact before period aggregation. Each immutable impact breakdown retains the original unrounded amount, selected scale and method, and final rounded amount.
 
 ## Historical employees
 Schedule and operating-mode resolution for historical dates remains available for archived employees when the date falls within the recorded employment dates. Current employee options and historical records remain separate.
