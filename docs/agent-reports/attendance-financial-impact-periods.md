@@ -7,6 +7,7 @@ The period summary consolidates approved daily Attendance calculations and their
 - Every scheduled work date within the employee's employment period must have a latest approved daily Attendance calculation.
 - Missing daily calculations, unresolved schedules, unapproved calculations, missing financial policies, incomplete monetary values, unapproved daily impacts or mixed currencies prevent a final total.
 - Missing attendance data is never converted into an absence or a zero-value financial adjustment.
+- Scheduled holiday and approved-leave exemptions must be represented by an approved daily Attendance calculation using the configured calendar/leave rules; the period aggregator does not infer exemptions or absences itself.
 - Only approved daily financial impacts for the selected latest approved daily calculation runs are included.
 - The total is produced only when every expected event impact is calculated and independently approved and all impacts use one currency.
 - Different currencies are not added together. Explicit currency conversion is outside this feature.
