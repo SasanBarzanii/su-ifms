@@ -33,7 +33,9 @@ BEGIN
   OR position('period_approval' in def)=0 OR position('COALESCE(cardinality(p.impact_ids),0)=0' in def)=0
   OR position('p.impact_count<>cardinality(p.impact_ids)' in def)=0 OR position('p.currency_code IS NULL' in def)=0
   OR position('md5(v_payload::text)' in def)=0
-  OR position('attendance-financial-period:' in def)=0 THEN
+  OR position('attendance-financial-period:' in def)=0 OR position('supersedes_batch_ids' in def)=0
+  OR position('handoff_action' in def)=0 OR position('previous_outcome' in def)=0
+  OR position('has no acknowledgement' in def)=0 THEN
   RAISE EXCEPTION 'Handoff must export only complete latest approved periods, retain evidence references and prevent duplicate application';
  END IF;
  IF position('base_amount',def)>0 OR position('payroll.' in lower(def))>0 THEN
@@ -42,6 +44,12 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_items'::regclass
   AND attname='proposed_amount' AND atttypid='numeric'::regtype AND atttypmod=24*65536+8+4) THEN
   RAISE EXCEPTION 'Handoff item amount precision must preserve Attendance financial impact precision';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_batches'::regclass
+  AND attname='handoff_action' AND attnotnull)
+  OR NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_batches'::regclass
+  AND attname='supersedes_batch_ids' AND attnotnull) THEN
+  RAISE EXCEPTION 'Revised pay periods must identify replacement handoffs and the batch versions they supersede';
  END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_batches'::regclass
   AND attname='payload' AND atttypid='jsonb'::regtype) THEN
