@@ -156,9 +156,9 @@ CREATE TRIGGER attendance_financial_impact_periods_append_only BEFORE UPDATE OR 
 CREATE TRIGGER attendance_financial_impact_period_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_financial_impact_period_decisions
  FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_financial_period_mutation();
 CREATE TRIGGER attendance_financial_impact_periods_audit AFTER INSERT ON public.attendance_financial_impact_periods
- FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
+ FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
 CREATE TRIGGER attendance_financial_impact_period_decisions_audit AFTER INSERT ON public.attendance_financial_impact_period_decisions
- FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
+ FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
 
 CREATE OR REPLACE FUNCTION public.attendance_resolved_schedule(p_employee_id uuid,p_attendance_date date)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
