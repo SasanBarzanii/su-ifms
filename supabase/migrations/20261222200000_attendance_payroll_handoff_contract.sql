@@ -44,7 +44,7 @@ CREATE TABLE public.attendance_payroll_handoff_items(
  impact_approved_at timestamptz NOT NULL,
  impact_approval_note text,
  source_record_id uuid REFERENCES public.attendance_daily_records(id) ON DELETE RESTRICT,
- source_event_ids uuid[] NOT NULL DEFAULT ARRAY[]::uuid[],
+ source_event_ids jsonb NOT NULL DEFAULT '[]'::jsonb CHECK(jsonb_typeof(source_event_ids)='array'),
  source_mode text NOT NULL CHECK(source_mode IN('manual','biometric')),
  source_snapshot jsonb NOT NULL CHECK(jsonb_typeof(source_snapshot)='object'),
  created_at timestamptz NOT NULL DEFAULT now(),
@@ -167,7 +167,7 @@ BEGIN
  )
  SELECT v_batch.id,p.id,p.version,p.period_start,p.period_end,i.id,i.calculation_run_id,i.employee_id,e.employee_number,
   i.attendance_date,i.event_type,i.quantity,i.quantity_unit,i.proposed_amount,i.currency_code,i.classification_value_id,
-  i.policy_version_id,d.id,d.decided_by,d.decided_at,d.decision_note,r.source_record_id,COALESCE(r.source_event_ids,ARRAY[]::uuid[]),r.source_mode,
+  i.policy_version_id,d.id,d.decided_by,d.decided_at,d.decision_note,r.source_record_id,COALESCE(r.source_event_ids,'[]'::jsonb),r.source_mode,
   jsonb_build_object('impact_status',i.impact_status,'base_reference',i.base_reference,'rule_snapshot',i.rule_snapshot,
    'breakdown',i.breakdown,'reason',i.reason,'source_created_at',i.created_at,
    'calculation_source',jsonb_build_object('source_mode',r.source_mode,'source_record_id',r.source_record_id,
@@ -185,7 +185,7 @@ BEGIN
   'period_count',v_batch.period_count,'item_count',v_batch.item_count,'payload_hash',v_batch.payload_hash,'reused',false);
 END $$;
 ALTER FUNCTION public.attendance_prepare_payroll_handoff(uuid[],uuid) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.attendance_prepare_payroll_handoff(uuid[],uuid) FROM PUBLIC,anon,service_role,service_role;
+REVOKE ALL ON FUNCTION public.attendance_prepare_payroll_handoff(uuid[],uuid) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.attendance_prepare_payroll_handoff(uuid[],uuid) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.attendance_acknowledge_payroll_handoff(
