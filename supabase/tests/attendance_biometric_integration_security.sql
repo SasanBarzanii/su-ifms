@@ -16,11 +16,12 @@ BEGIN
   OR has_table_privilege('authenticated','public.attendance_biometric_events','INSERT') THEN
   RAISE EXCEPTION 'Biometric event writes must be restricted to the atomic batch RPC';
  END IF;
- IF has_table_privilege('authenticated','public.attendance_biometric_sync_runs','INSERT') OR has_table_privilege('authenticated','public.attendance_biometric_events','INSERT') THEN
-  RAISE EXCEPTION 'Biometric event intake must be restricted to the atomic batch RPC';
- END IF;
  IF NOT has_function_privilege('authenticated','public.attendance_ingest_biometric_batch(uuid,text,timestamp with time zone,timestamp with time zone,jsonb,text)','EXECUTE') THEN
   RAISE EXCEPTION 'Authenticated importers need the permission-checked batch intake function';
+ END IF;
+ SELECT pg_get_functiondef('private.validate_attendance_biometric_device()'::regprocedure) INTO def;
+ IF position('connection_options::text' in def)=0 OR position('vault:' in def)=0 THEN
+  RAISE EXCEPTION 'Device connection settings must reject embedded secrets and require external vault references';
  END IF;
  SELECT pg_get_functiondef('private.validate_attendance_biometric_device_decision()'::regprocedure) INTO def;
  IF position('created_by=NEW.decided_by' in def)=0 THEN RAISE EXCEPTION 'Device creator self-approval must be blocked'; END IF;
@@ -41,7 +42,8 @@ BEGIN
  IF position('jsonb_array_length(p_events)>1000' in def)=0 OR position('source_event_key !~' in def)=0
   OR position('ON CONFLICT(device_id,source_event_key) DO NOTHING' in def)=0
   OR position('exactly the four allowlisted event fields' in def)=0
-  OR position('same source event fingerprint more than once' in def)=0 THEN
+  OR position('same source event fingerprint more than once' in def)=0
+  OR position('timezone-aware timestamp' in def)=0 THEN
   RAISE EXCEPTION 'Batch intake must be bounded and idempotent by device event fingerprint';
  END IF;
  IF EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public'
