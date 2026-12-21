@@ -41,6 +41,8 @@ BEGIN
   OR position('allow_overnight_shifts' in def)=0 OR position('FOR UPDATE' in def)=0 THEN
   RAISE EXCEPTION 'Attendance entry must use explicit approved policy and lock the employee record';
  END IF;
+ SELECT pg_get_functiondef('private.validate_attendance_daily_record()'::regprocedure) INTO def;
+ IF position('attendance','record')=0 THEN RAISE EXCEPTION 'Attendance recording permission is required'; END IF;
  SELECT pg_get_functiondef('private.validate_attendance_daily_record_decision()'::regprocedure) INTO def;
  IF position('v_record.created_by=NEW.decided_by' in def)=0 OR position('has_permission(''attendance'',''review'')' in def)=0 THEN
   RAISE EXCEPTION 'Attendance record decisions must enforce maker-checker';
@@ -60,7 +62,8 @@ BEGIN
  END IF;
  SELECT pg_get_functiondef('private.audit_attendance_record()'::regprocedure) INTO def;
  IF position('attendance' in def)=0 OR position('NEW.id' in def)=0 THEN RAISE EXCEPTION 'Attendance audit events must use the dedicated attendance module.'; END IF;
- IF NOT has_function_privilege('authenticated','public.attendance_record_employee_options(date)','EXECUTE') THEN
+ IF NOT has_function_privilege('authenticated','public.attendance_record_employee_options(date)','EXECUTE')
+  OR NOT has_function_privilege('authenticated','public.attendance_employee_directory_options()','EXECUTE') THEN
   RAISE EXCEPTION 'Attendance employee options RPC must be granted to authenticated users';
  END IF;
 END;
