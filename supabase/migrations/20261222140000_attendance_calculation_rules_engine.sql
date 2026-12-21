@@ -209,67 +209,69 @@ DECLARE
  v_index integer:=0; v_shift jsonb; v_session jsonb; v_expected_start timestamptz; v_expected_end timestamptz;
  v_check_in timestamptz; v_check_out timestamptz; v_break integer; v_metrics jsonb:='{}'::jsonb;
 BEGIN
+ <<calc_block>>
+ BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('attendance','calculate') OR NOT public.has_permission('hr','view') THEN
   RAISE EXCEPTION 'Attendance calculation and HR employee access are required.' USING ERRCODE='42501';
  END IF;
- IF p_employee_id IS NULL OR p_attendance_date IS NULL OR p_source_mode NOT IN('manual','biometric') THEN RAISE EXCEPTION 'Employee, date and source mode are required.'; END IF;
+ IF p_employee_id IS NULL OR p_attendance_date IS NULL OR p_source_mode IS NULL OR p_source_mode NOT IN('manual','biometric') THEN RAISE EXCEPTION 'Employee, date and source mode are required.'; END IF;
  IF p_evidence_complete AND NOT public.has_permission('attendance','confirm_evidence') THEN RAISE EXCEPTION 'Evidence completeness confirmation permission is required.' USING ERRCODE='42501'; END IF;
  IF p_source_mode='manual' AND (p_biometric_event_ids IS NOT NULL AND cardinality(p_biometric_event_ids)>0) THEN RAISE EXCEPTION 'Manual calculations cannot include biometric event references.'; END IF;
  IF p_source_mode='biometric' AND (p_sessions IS NOT NULL AND jsonb_array_length(COALESCE(p_sessions,'[]'::jsonb))>0) THEN RAISE EXCEPTION 'Biometric calculations must use approved biometric event references.'; END IF;
  IF jsonb_typeof(v_sessions)<>'array' OR jsonb_array_length(v_sessions)>64 THEN RAISE EXCEPTION 'Attendance sessions must be a JSON array within the supported bound.'; END IF;
  v_mode:=public.attendance_effective_operating_mode(p_employee_id,p_attendance_date);
  v_mode_assignment_id:=NULLIF(v_mode->>'assignment_id','')::uuid;
- IF v_mode->>'status'<>'configured' THEN v_classification:='mode_not_configured';v_reason:=COALESCE(v_mode->>'reason','Operating mode is not configured.');GOTO save_result; END IF;
- IF v_mode->>'operating_mode'<>p_source_mode THEN v_classification:='mode_mismatch';v_reason:='Calculation source does not match the approved employee operating mode.';GOTO save_result; END IF;
+ IF v_mode->>'status'<>'configured' THEN v_classification:='mode_not_configured';v_reason:=COALESCE(v_mode->>'reason','Operating mode is not configured.');EXIT calc_block; END IF;
+ IF v_mode->>'operating_mode'<>p_source_mode THEN v_classification:='mode_mismatch';v_reason:='Calculation source does not match the approved employee operating mode.';EXIT calc_block; END IF;
  v_schedule_resolution:=public.attendance_resolved_schedule(p_employee_id,p_attendance_date);
- IF v_schedule_resolution->>'status'='not_assigned' THEN v_classification:='not_assigned';v_reason:=v_schedule_resolution->>'reason';GOTO save_result; END IF;
- IF v_schedule_resolution->>'status'<>'assigned' THEN v_classification:='ambiguous_schedule';v_reason:=COALESCE(v_schedule_resolution->>'reason','Schedule assignment is ambiguous.');GOTO save_result; END IF;
+ IF v_schedule_resolution->>'status'='not_assigned' THEN v_classification:='not_assigned';v_reason:=v_schedule_resolution->>'reason';EXIT calc_block; END IF;
+ IF v_schedule_resolution->>'status'<>'assigned' THEN v_classification:='ambiguous_schedule';v_reason:=COALESCE(v_schedule_resolution->>'reason','Schedule assignment is ambiguous.');EXIT calc_block; END IF;
  v_assignment_id:=NULLIF(v_schedule_resolution->>'assignment_id','')::uuid;
  v_schedule_id:=NULLIF(v_schedule_resolution->>'schedule_id','')::uuid;
  SELECT s.* INTO v_schedule FROM public.attendance_work_schedules s
  JOIN public.attendance_work_schedule_decisions d ON d.schedule_id=s.id AND d.decision='approved'
  WHERE s.id=v_schedule_id;
- IF NOT FOUND THEN v_classification:='not_assigned';v_reason:='The resolved work schedule is no longer approved.';GOTO save_result; END IF;
+ IF NOT FOUND THEN v_classification:='not_assigned';v_reason:='The resolved work schedule is no longer approved.';EXIT calc_block; END IF;
  v_schedule_policy_id:=v_schedule.policy_setting_id;
  v_rules_context:=public.attendance_calculation_rules_context(p_attendance_date);
- IF v_rules_context->>'status'<>'configured' THEN v_classification:='rules_not_configured';v_reason:=v_rules_context->>'reason';GOTO save_result; END IF;
+ IF v_rules_context->>'status'<>'configured' THEN v_classification:='rules_not_configured';v_reason:=v_rules_context->>'reason';EXIT calc_block; END IF;
  v_rules:=v_rules_context->'rules';v_rules_id:=NULLIF(v_rules_context->>'setting_id','')::uuid;
  v_lateness:=v_rules->'lateness';v_early_rules:=v_rules->'early_departure';v_absence:=v_rules->'absence';v_leave_rules:=v_rules->'leave';v_holiday_rules:=v_rules->'holiday';
  -- Approved employee holiday calendar; no calendar or holiday is inferred.
- SELECT count(*),min(a.calendar_id) INTO v_calendar_count,v_calendar_id
+ SELECT count(*),(array_agg(a.calendar_id))[1] INTO v_calendar_count,v_calendar_id
  FROM public.attendance_calendar_assignments a
  JOIN public.attendance_calendar_assignment_decisions d ON d.assignment_id=a.id AND d.decision='approved'
  WHERE a.employee_id=p_employee_id AND a.effective_from<=p_attendance_date AND (a.effective_to IS NULL OR a.effective_to>=p_attendance_date);
- IF v_calendar_count>1 THEN v_classification:='ambiguous_calendar';v_reason:='More than one approved holiday calendar applies to this employee and date.';GOTO save_result; END IF;
+ IF v_calendar_count>1 THEN v_classification:='ambiguous_calendar';v_reason:='More than one approved holiday calendar applies to this employee and date.';EXIT calc_block; END IF;
  IF v_calendar_count=1 THEN
   SELECT count(*) INTO v_holiday_count FROM public.attendance_holiday_entries h
   JOIN public.attendance_holiday_entry_decisions hd ON hd.entry_id=h.id AND hd.decision='approved'
   WHERE h.calendar_id=v_calendar_id AND h.date_start<=p_attendance_date AND h.date_end>=p_attendance_date;
   IF v_holiday_count>0 THEN
-   IF jsonb_typeof(v_holiday_rules->'exempt_when_calendar_entry')<>'boolean' THEN v_classification:='needs_configuration';v_reason:='Holiday exemption behavior is not configured.';GOTO save_result; END IF;
-   IF (v_holiday_rules->>'exempt_when_calendar_entry')::boolean THEN v_classification:='holiday_exempt';v_reason:='An approved assigned holiday calendar entry covers this date.';GOTO save_result; END IF;
+   IF jsonb_typeof(v_holiday_rules->'exempt_when_calendar_entry') IS DISTINCT FROM 'boolean' THEN v_classification:='needs_configuration';v_reason:='Holiday exemption behavior is not configured.';EXIT calc_block; END IF;
+   IF (v_holiday_rules->>'exempt_when_calendar_entry')::boolean THEN v_classification:='holiday_exempt';v_reason:='An approved assigned holiday calendar entry covers this date.';EXIT calc_block; END IF;
   END IF;
  END IF;
  -- Approved leave is only a full-day exemption when its measurement is explicitly mapped.
  SELECT count(*) INTO v_leave_count FROM public.hr_leave_requests lr
  JOIN LATERAL(SELECT ld.decision FROM public.hr_leave_decisions ld WHERE ld.leave_request_id=lr.id ORDER BY ld.decided_at DESC,ld.id DESC LIMIT 1) latest ON latest.decision='approved'
  WHERE lr.employee_id=p_employee_id AND lr.start_date<=p_attendance_date AND lr.end_date>=p_attendance_date;
- IF v_leave_count>1 THEN v_classification:='needs_review';v_reason:='Multiple approved leave requests overlap this attendance date.';GOTO save_result; END IF;
+ IF v_leave_count>1 THEN v_classification:='needs_review';v_reason:='Multiple approved leave requests overlap this attendance date.';EXIT calc_block; END IF;
  IF v_leave_count=1 THEN
   SELECT lr.* INTO v_leave FROM public.hr_leave_requests lr
   JOIN LATERAL(SELECT ld.decision FROM public.hr_leave_decisions ld WHERE ld.leave_request_id=lr.id ORDER BY ld.decided_at DESC,ld.id DESC LIMIT 1) latest ON latest.decision='approved'
   WHERE lr.employee_id=p_employee_id AND lr.start_date<=p_attendance_date AND lr.end_date>=p_attendance_date LIMIT 1;
-  IF jsonb_typeof(v_leave_rules->'measurement_unit')<>'string' OR jsonb_typeof(v_leave_rules->'units_per_day')<>'number'
-   OR jsonb_typeof(v_leave_rules->'full_day_match_method')<>'string' THEN
-   v_classification:='needs_configuration';v_reason:='Approved leave exists, but its full-day attendance exemption mapping is not configured.';GOTO save_result;
+  IF jsonb_typeof(v_leave_rules->'measurement_unit') IS DISTINCT FROM 'string' OR jsonb_typeof(v_leave_rules->'units_per_day') IS DISTINCT FROM 'number'
+   OR jsonb_typeof(v_leave_rules->'full_day_match_method') IS DISTINCT FROM 'string' THEN
+   v_classification:='needs_configuration';v_reason:='Approved leave exists, but its full-day attendance exemption mapping is not configured.';EXIT calc_block;
   END IF;
   IF v_leave.measurement_unit=v_leave_rules->>'measurement_unit'
    AND v_leave_rules->>'full_day_match_method'='equal_units_per_calendar_day'
    AND v_leave.requested_units/((v_leave.end_date-v_leave.start_date)+1)=>(v_leave_rules->>'units_per_day')::numeric
    AND v_leave.requested_units/((v_leave.end_date-v_leave.start_date)+1)<=(v_leave_rules->>'units_per_day')::numeric THEN
-   v_classification:='approved_leave_exempt';v_reason:='An approved full-day leave request matches the configured leave measurement.';GOTO save_result;
+   v_classification:='approved_leave_exempt';v_reason:='An approved full-day leave request matches the configured leave measurement.';EXIT calc_block;
   ELSE
-   v_classification:='partial_leave_requires_review';v_reason:='Approved leave does not match the configured full-day measurement exactly.';GOTO save_result;
+   v_classification:='partial_leave_requires_review';v_reason:='Approved leave does not match the configured full-day measurement exactly.';EXIT calc_block;
   END IF;
  END IF;
  -- Determine the approved work shifts for the local weekday in the schedule timezone.
@@ -281,9 +283,9 @@ BEGIN
  INTO v_expected
  FROM jsonb_array_elements(v_schedule.weekly_pattern) wd(value)
  CROSS JOIN LATERAL jsonb_array_elements(wd.value->'shifts') sh(value)
- WHERE (wd.value->>'weekday')::integer=extract(isodow FROM (p_attendance_date::timestamp AT TIME ZONE v_schedule.time_zone))::integer;
+ WHERE (wd.value->>'weekday')::integer=extract(isodow FROM p_attendance_date)::integer;
  v_expected_count:=jsonb_array_length(v_expected);
- IF v_expected_count=0 THEN v_classification:='non_working_day';v_reason:='The approved employee schedule defines no shifts for this weekday.';GOTO save_result; END IF;
+ IF v_expected_count=0 THEN v_classification:='non_working_day';v_reason:='The approved employee schedule defines no shifts for this weekday.';EXIT calc_block; END IF;
  -- Manual sessions are sanitized check-in/check-out pairs. Biometric sessions are built only from approved events.
  IF p_source_mode='manual' THEN
   IF EXISTS(SELECT 1 FROM jsonb_array_elements(v_sessions) x(value)
@@ -291,11 +293,12 @@ BEGIN
     OR (x.value-ARRAY['check_in_at','check_out_at'])<>'{}'::jsonb
     OR COALESCE(x.value->>'check_in_at','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*(Z|[+-][0-9]{2}:[0-9]{2})$'
     OR COALESCE(x.value->>'check_out_at','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*(Z|[+-][0-9]{2}:[0-9]{2})$') THEN
-   v_classification:='needs_review';v_reason:='One or more manual sessions are malformed or lack explicit timezone offsets.';GOTO save_result;
+   v_classification:='needs_review';v_reason:='One or more manual sessions are malformed or lack explicit timezone offsets.';EXIT calc_block;
   END IF;
+  SELECT COALESCE(jsonb_agg(x.value ORDER BY (x.value->>'check_in_at')::timestamptz),'[]'::jsonb) INTO v_sessions FROM jsonb_array_elements(v_sessions) x(value);
  ELSE
   IF p_biometric_event_ids IS NULL OR cardinality(p_biometric_event_ids)=0 OR cardinality(p_biometric_event_ids)>128 THEN
-   v_classification:='needs_review';v_reason:='Select approved biometric event references before calculation.';GOTO save_result;
+   v_classification:='needs_review';v_reason:='Select approved biometric event references before calculation.';EXIT calc_block;
   END IF;
   WITH selected AS(
    SELECT e.id,e.occurred_at,e.event_kind,row_number() OVER(ORDER BY e.occurred_at,e.id) rn
@@ -303,12 +306,12 @@ BEGIN
    JOIN public.attendance_biometric_event_decisions d ON d.event_id=e.id AND d.decision='accepted'
    WHERE e.id=ANY(p_biometric_event_ids) AND e.employee_id=p_employee_id AND e.event_status='mapped'
   )
-  SELECT count(*),COALESCE(jsonb_agg(jsonb_build_object('id',id,'occurred_at',occurred_at,'event_kind',event_kind) ORDER BY rn),'[]'::jsonb)
+  SELECT count(*),COALESCE(jsonb_agg(to_jsonb(id) ORDER BY rn),'[]'::jsonb)
   INTO v_event_count,v_event_ids FROM selected;
   IF v_event_count<>cardinality(p_biometric_event_ids) OR v_event_count%2<>0 OR EXISTS(
    SELECT 1 FROM jsonb_array_elements(v_event_ids) WITH ORDINALITY a(value,ord)
    WHERE a.value->>'event_kind'='unknown'
-  ) THEN v_classification:='needs_review';v_reason:='Biometric event references are incomplete, unapproved, duplicated or ambiguous.';GOTO save_result; END IF;
+  ) THEN v_classification:='needs_review';v_reason:='Biometric event references are incomplete, unapproved, duplicated or ambiguous.';EXIT calc_block; END IF;
   WITH selected AS(
    SELECT e.occurred_at,e.event_kind,row_number() OVER(ORDER BY e.occurred_at,e.id) rn
    FROM public.attendance_biometric_events e
@@ -318,35 +321,36 @@ BEGIN
   SELECT COALESCE(jsonb_agg(jsonb_build_object('check_in_at',a.occurred_at,'check_out_at',b.occurred_at) ORDER BY a.rn),'[]'::jsonb)
   INTO v_sessions FROM selected a JOIN selected b ON b.rn=a.rn+1
   WHERE a.rn%2=1 AND a.event_kind='entry' AND b.event_kind='exit';
+  IF jsonb_array_length(v_sessions)*2<>v_event_count THEN v_classification:='needs_review';v_reason:='Biometric events do not form complete ordered entry and exit pairs.';EXIT calc_block; END IF;
  END IF;
  v_session_count:=jsonb_array_length(v_sessions);
  IF v_session_count=0 THEN
-  IF NOT p_evidence_complete THEN v_classification:='needs_review';v_reason:='No attendance events are present and evidence completeness has not been confirmed.';GOTO save_result; END IF;
-  IF v_absence->>'full_day_condition' IS NULL THEN v_classification:='needs_configuration';v_reason:='Full-day absence conditions are not configured.';GOTO save_result; END IF;
-  v_classification:='full_day_absence';v_reason:='No valid sessions were recorded after evidence completeness was confirmed.';GOTO save_result;
+  IF NOT p_evidence_complete THEN v_classification:='needs_review';v_reason:='No attendance events are present and evidence completeness has not been confirmed.';EXIT calc_block; END IF;
+  IF v_absence->>'full_day_condition' IS NULL THEN v_classification:='needs_configuration';v_reason:='Full-day absence conditions are not configured.';EXIT calc_block; END IF;
+  v_classification:='full_day_absence';v_reason:='No valid sessions were recorded after evidence completeness was confirmed.';EXIT calc_block;
  END IF;
  IF v_session_count<v_expected_count THEN
-  IF NOT p_evidence_complete THEN v_classification:='needs_review';v_reason:='Some expected shifts have no matching attendance session and evidence is incomplete.';GOTO save_result; END IF;
-  IF v_absence->>'partial_session_condition' IS NULL THEN v_classification:='needs_configuration';v_reason:='Partial-session absence conditions are not configured.';GOTO save_result; END IF;
-  v_classification:='partial_absence';v_reason:='One or more required shifts have no complete session after evidence completeness was confirmed.';GOTO save_result;
+  IF NOT p_evidence_complete THEN v_classification:='needs_review';v_reason:='Some expected shifts have no matching attendance session and evidence is incomplete.';EXIT calc_block; END IF;
+  IF v_absence->>'partial_session_condition' IS NULL THEN v_classification:='needs_configuration';v_reason:='Partial-session absence conditions are not configured.';EXIT calc_block; END IF;
+  v_classification:='partial_absence';v_reason:='One or more required shifts have no complete session after evidence completeness was confirmed.';EXIT calc_block;
  END IF;
- IF v_session_count<>v_expected_count THEN v_classification:='needs_review';v_reason:='The number of attendance sessions does not match the approved schedule shifts.';GOTO save_result; END IF;
- IF jsonb_typeof(v_lateness->'enabled')<>'boolean' OR jsonb_typeof(v_early_rules->'enabled')<>'boolean' THEN
-  v_classification:='needs_configuration';v_reason:='Lateness and early-departure activation must be explicitly configured.';GOTO save_result;
+ IF v_session_count<>v_expected_count THEN v_classification:='needs_review';v_reason:='The number of attendance sessions does not match the approved schedule shifts.';EXIT calc_block; END IF;
+ IF jsonb_typeof(v_lateness->'enabled') IS DISTINCT FROM 'boolean' OR jsonb_typeof(v_early_rules->'enabled') IS DISTINCT FROM 'boolean' THEN
+  v_classification:='needs_configuration';v_reason:='Lateness and early-departure activation must be explicitly configured.';EXIT calc_block;
  END IF;
- IF (v_lateness->>'enabled')::boolean AND (jsonb_typeof(v_lateness->'grace_period_minutes')<>'number' OR jsonb_typeof(v_lateness->'rounding_method')<>'string'
-  OR (v_lateness->>'rounding_method')<>'none' AND jsonb_typeof(v_lateness->'rounding_interval_minutes')<>'number') THEN
-  v_classification:='needs_configuration';v_reason:='Enabled lateness rules require a grace period and complete rounding settings.';GOTO save_result;
+ IF (v_lateness->>'enabled')::boolean AND (jsonb_typeof(v_lateness->'grace_period_minutes')<>'number' OR jsonb_typeof(v_lateness->'rounding_method') IS DISTINCT FROM 'string'
+  OR (v_lateness->>'rounding_method')<>'none' AND jsonb_typeof(v_lateness->'rounding_interval_minutes') IS DISTINCT FROM 'number') THEN
+  v_classification:='needs_configuration';v_reason:='Enabled lateness rules require a grace period and complete rounding settings.';EXIT calc_block;
  END IF;
- IF (v_early_rules->>'enabled')::boolean AND (jsonb_typeof(v_early_rules->'threshold_minutes')<>'number' OR jsonb_typeof(v_early_rules->'rounding_method')<>'string'
-  OR (v_early_rules->>'rounding_method')<>'none' AND jsonb_typeof(v_early_rules->'rounding_interval_minutes')<>'number') THEN
-  v_classification:='needs_configuration';v_reason:='Enabled early-departure rules require a threshold and complete rounding settings.';GOTO save_result;
+ IF (v_early_rules->>'enabled')::boolean AND (jsonb_typeof(v_early_rules->'threshold_minutes')<>'number' OR jsonb_typeof(v_early_rules->'rounding_method') IS DISTINCT FROM 'string'
+  OR (v_early_rules->>'rounding_method')<>'none' AND jsonb_typeof(v_early_rules->'rounding_interval_minutes') IS DISTINCT FROM 'number') THEN
+  v_classification:='needs_configuration';v_reason:='Enabled early-departure rules require a threshold and complete rounding settings.';EXIT calc_block;
  END IF;
  FOR v_shift IN SELECT value FROM jsonb_array_elements(v_expected) LOOP
   v_index:=v_index+1;v_session:=v_sessions->(v_index-1);
   v_expected_start:=(v_shift->>'start_at')::timestamptz;v_expected_end:=(v_shift->>'end_at')::timestamptz;
   v_check_in:=(v_session->>'check_in_at')::timestamptz;v_check_out:=(v_session->>'check_out_at')::timestamptz;
-  IF v_check_out<=v_check_in THEN v_classification:='needs_review';v_reason:='A session end must be after its start.';GOTO save_result; END IF;
+  IF v_check_out<=v_check_in THEN v_classification:='needs_review';v_reason:='A session end must be after its start.';EXIT calc_block; END IF;
   v_late:=greatest(0,ceil(extract(epoch FROM (v_check_in-v_expected_start))/60)::integer);
   v_early:=greatest(0,ceil(extract(epoch FROM (v_expected_end-v_check_out))/60)::integer);
   IF (v_lateness->>'enabled')::boolean THEN
@@ -365,7 +369,7 @@ BEGIN
  ELSE v_classification:='on_time'; END IF;
  v_reason:='Attendance sessions were compared with the approved effective schedule and calculation policy.';
  v_metrics:=jsonb_build_object('expected_shifts',v_expected_count,'observed_sessions',v_session_count,'lateness_minutes',v_late_total,'early_departure_minutes',v_early_total,'schedule_time_zone',v_schedule.time_zone);
- <<save_result>>
+ END calc_block;
  INSERT INTO public.attendance_calculation_runs(employee_id,attendance_date,source_mode,schedule_assignment_id,schedule_id,schedule_policy_setting_id,calculation_rules_setting_id,operating_mode_assignment_id,source_event_ids,source_sessions,evidence_complete,classification,metrics,reason,created_by)
  VALUES(p_employee_id,p_attendance_date,p_source_mode,v_assignment_id,v_schedule_id,v_schedule_policy_id,v_rules_id,v_mode_assignment_id,
   v_event_ids,v_sessions,p_evidence_complete,v_classification,v_metrics,v_reason,auth.uid())
