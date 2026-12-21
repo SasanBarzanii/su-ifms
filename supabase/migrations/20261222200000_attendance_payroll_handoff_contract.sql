@@ -121,6 +121,7 @@ BEGIN
  LEFT JOIN public.attendance_financial_impact_periods p ON p.id=q.id
  LEFT JOIN public.attendance_financial_impact_period_decisions d ON d.period_id=p.id AND d.decision='approved'
  WHERE p.id IS NULL OR p.period_status<>'calculated' OR d.id IS NULL
+  OR COALESCE(cardinality(p.impact_ids),0)=0 OR p.impact_count<>cardinality(p.impact_ids) OR p.currency_code IS NULL
   OR EXISTS(
    SELECT 1 FROM public.attendance_financial_impact_periods newer
    WHERE newer.employee_id=p.employee_id AND newer.period_start=p.period_start AND newer.period_end=p.period_end
