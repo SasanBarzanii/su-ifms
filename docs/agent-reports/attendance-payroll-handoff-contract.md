@@ -18,7 +18,7 @@ The complete impact set for each selected period is exported. Partial-period exp
 - Contract version: `1.0`
 - Consumer label: `PAYROLL`
 - Batch reference: `SU-IFMS-ATT-YYYYMMDD-<unique token>`
-- Each item carries its approved period ID/version/date range and period-approval reference, source impact ID, calculation run ID, employee ID/employee number, attendance date, event type, quantity/unit, proposed amount/currency, classification and policy-version IDs, impact approval decision/reference and immutable calculation snapshot.
+- Each item carries its approved period ID/version/date range and period-approval reference, the period's authoritative rounded total/currency/impact count/calculation breakdown, source impact ID, calculation run ID, employee ID/employee number, attendance date, event type, quantity/unit, proposed amount/currency, classification and policy-version IDs, impact approval decision/reference and immutable calculation snapshot. Payroll must apply the approved period total once; per-impact amounts are supporting audit detail and must not be added again on top of the period total.
 - Source references preserve manual Attendance Register record IDs, biometric event IDs, source mode, schedule ID, schedule assignment ID and operating-mode assignment ID.
 - The batch stores the exact canonical JSONB payload and an MD5 checksum over that stored payload. The UI copies the stored payload together with its checksum, avoiding a reconstructed or altered export. It is a transport checksum only, not a digital signature or authentication credential.
 - Salary/base amounts are not included. A policy base reference may be retained as an explanatory identifier, but no salary value is exported.
