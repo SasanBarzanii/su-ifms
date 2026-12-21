@@ -170,6 +170,8 @@ CREATE POLICY attendance_financial_impact_decisions_insert ON public.attendance_
 
 
 -- One canonical definition of each validator and calculation function.
+
+-- Canonical financial policy validators and calculation functions.
 CREATE OR REPLACE FUNCTION private.validate_attendance_formula_node(p_node jsonb,p_depth integer DEFAULT 0)
 RETURNS void LANGUAGE plpgsql IMMUTABLE SET search_path=''
 AS $$
@@ -412,7 +414,7 @@ REVOKE ALL ON FUNCTION private.validate_attendance_financial_policy_decision() F
 
 CREATE OR REPLACE FUNCTION private.validate_attendance_financial_other_event()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
-AS $
+AS $$
 DECLARE v_run public.attendance_calculation_runs%ROWTYPE;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('attendance','manage_financial_events') OR NOT public.has_permission('hr','view') OR NEW.created_by<>auth.uid() THEN
@@ -425,15 +427,13 @@ BEGIN
   RAISE EXCEPTION 'Additional financial events must reference the same employee and date as an approved Attendance calculation.';
  END IF;
  RETURN NEW;
-END $;
+END $$;
 ALTER FUNCTION private.validate_attendance_financial_other_event() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.validate_attendance_financial_other_event() FROM PUBLIC,anon,authenticated,service_role;
-CREATE TRIGGER attendance_financial_other_event_validate BEFORE INSERT ON public.attendance_financial_other_events
- FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_other_event();
 
 CREATE OR REPLACE FUNCTION private.validate_attendance_financial_other_event_decision()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
-AS $
+AS $$
 DECLARE v_event public.attendance_financial_other_events%ROWTYPE;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_financial_events') OR NEW.decided_by<>auth.uid() THEN
@@ -443,75 +443,9 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'Additional financial event was not found.'; END IF;
  IF v_event.created_by=NEW.decided_by THEN RAISE EXCEPTION 'An additional financial event creator cannot approve their own event.'; END IF;
  RETURN NEW;
-END $;
+END $$;
 ALTER FUNCTION private.validate_attendance_financial_other_event_decision() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.validate_attendance_financial_other_event_decision() FROM PUBLIC,anon,authenticated,service_role;
-CREATE TRIGGER attendance_financial_other_event_decision_validate BEFORE INSERT ON public.attendance_financial_other_event_decisions
- FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_other_event_decision();
-CREATE TRIGGER attendance_financial_other_events_append_only BEFORE UPDATE OR DELETE ON public.attendance_financial_other_events
- FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_financial_history_mutation();
-CREATE TRIGGER attendance_financial_other_event_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_financial_other_event_decisions
- FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_financial_history_mutation();
-CREATE TRIGGER attendance_financial_other_events_audit AFTER INSERT ON public.attendance_financial_other_events
- FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
-CREATE TRIGGER attendance_financial_other_event_decisions_audit AFTER INSERT ON public.attendance_financial_other_event_decisions
- FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
-
-CREATE OR REPLACE FUNCTION private.validate_attendance_financial_impact_decision()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
-AS $$
-DECLARE v_impact public.attendance_financial_impacts%ROWTYPE;
-BEGIN
- IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_financial_impacts') OR NOT public.has_permission('hr','view') OR NEW.decided_by<>auth.uid() THEN
-  RAISE EXCEPTION 'Attendance financial impact approval permission is required.' USING ERRCODE='42501';
- END IF;
- SELECT * INTO v_impact FROM public.attendance_financial_impacts WHERE id=NEW.impact_id FOR UPDATE;
- IF NOT FOUND THEN RAISE EXCEPTION 'Financial impact was not found.'; END IF;
- IF v_impact.created_by=NEW.decided_by THEN RAISE EXCEPTION 'A financial impact creator cannot approve their own impact.'; END IF;
- IF NEW.decision='approved' AND v_impact.impact_status<>'calculated' THEN RAISE EXCEPTION 'Only a fully calculated financial impact can be approved.'; END IF;
- RETURN NEW;
-END $$;
-
-CREATE OR REPLACE FUNCTION private.validate_attendance_financial_other_event_decision()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
-AS $
-DECLARE v_event public.attendance_financial_other_events%ROWTYPE;
-BEGIN
- IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_financial_events') OR NEW.decided_by<>auth.uid() THEN
-  RAISE EXCEPTION 'Additional Attendance financial event approval permission is required.' USING ERRCODE='42501';
- END IF;
- SELECT * INTO v_event FROM public.attendance_financial_other_events WHERE id=NEW.other_event_id FOR UPDATE;
- IF NOT FOUND THEN RAISE EXCEPTION 'Additional financial event was not found.'; END IF;
- IF v_event.created_by=NEW.decided_by THEN RAISE EXCEPTION 'An additional financial event creator cannot approve their own event.'; END IF;
- RETURN NEW;
-END $;
-ALTER FUNCTION private.validate_attendance_financial_other_event_decision() OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.validate_attendance_financial_other_event_decision() FROM PUBLIC,anon,authenticated,service_role;
-CREATE TRIGGER attendance_financial_other_event_decision_validate BEFORE INSERT ON public.attendance_financial_other_event_decisions
- FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_other_event_decision();
-CREATE TRIGGER attendance_financial_other_events_append_only BEFORE UPDATE OR DELETE ON public.attendance_financial_other_events
- FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_financial_history_mutation();
-CREATE TRIGGER attendance_financial_other_event_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_financial_other_event_decisions
- FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_financial_history_mutation();
-CREATE TRIGGER attendance_financial_other_events_audit AFTER INSERT ON public.attendance_financial_other_events
- FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
-CREATE TRIGGER attendance_financial_other_event_decisions_audit AFTER INSERT ON public.attendance_financial_other_event_decisions
- FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
-
-CREATE OR REPLACE FUNCTION private.validate_attendance_financial_impact_decision()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
-AS $$
-DECLARE v_impact public.attendance_financial_impacts%ROWTYPE;
-BEGIN
- IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_financial_impacts') OR NOT public.has_permission('hr','view') OR NEW.decided_by<>auth.uid() THEN
-  RAISE EXCEPTION 'Attendance financial impact approval permission is required.' USING ERRCODE='42501';
- END IF;
- SELECT * INTO v_impact FROM public.attendance_financial_impacts WHERE id=NEW.impact_id FOR UPDATE;
- IF NOT FOUND THEN RAISE EXCEPTION 'Financial impact was not found.'; END IF;
- IF v_impact.created_by=NEW.decided_by THEN RAISE EXCEPTION 'A financial impact creator cannot approve their own impact.'; END IF;
- IF NEW.decision='approved' AND v_impact.impact_status<>'calculated' THEN RAISE EXCEPTION 'Only a fully calculated financial impact can be approved.'; END IF;
- RETURN NEW;
-END $$;
 
 CREATE OR REPLACE FUNCTION private.validate_attendance_financial_impact_decision()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
@@ -666,25 +600,7 @@ ALTER FUNCTION public.attendance_calculate_financial_impacts(uuid,numeric,text,v
 REVOKE ALL ON FUNCTION public.attendance_calculate_financial_impacts(uuid,numeric,text,varchar) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.attendance_calculate_financial_impacts(uuid,numeric,text,varchar) TO authenticated;
 
--- One immutable validation, maker-checker and audit trigger set.
-CREATE TRIGGER attendance_financial_policy_validate BEFORE INSERT ON public.attendance_financial_policy_versions
- FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_policy();;
-
-CREATE TRIGGER attendance_financial_classification_value_validate BEFORE INSERT ON public.attendance_financial_classification_values
- FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_classification_value();;
-
-CREATE TRIGGER attendance_financial_classification_value_decision_validate BEFORE INSERT ON public.attendance_financial_classification_value_decisions
- FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_classification_value_decision();;
-
-CREATE TRIGGER attendance_employee_financial_classification_validate BEFORE INSERT ON public.attendance_employee_financial_classifications
- FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_employee_financial_classification();;
-
-CREATE TRIGGER attendance_employee_financial_classification_decision_validate BEFORE INSERT ON public.attendance_employee_financial_classification_decisions
- FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_employee_financial_classification_decision();;
-
-CREATE TRIGGER attendance_financial_policy_decision_validate BEFORE INSERT ON public.attendance_financial_policy_decisions
- FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_policy_decision();;
-
+-- Canonical maker-checker, immutable-history and audit triggers.
 CREATE TRIGGER attendance_financial_other_event_validate BEFORE INSERT ON public.attendance_financial_other_events
  FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_other_event();;
 
@@ -702,6 +618,24 @@ CREATE TRIGGER attendance_financial_other_events_audit AFTER INSERT ON public.at
 
 CREATE TRIGGER attendance_financial_other_event_decisions_audit AFTER INSERT ON public.attendance_financial_other_event_decisions
  FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();;
+
+CREATE TRIGGER attendance_financial_policy_validate BEFORE INSERT ON public.attendance_financial_policy_versions
+ FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_policy();;
+
+CREATE TRIGGER attendance_financial_classification_value_validate BEFORE INSERT ON public.attendance_financial_classification_values
+ FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_classification_value();;
+
+CREATE TRIGGER attendance_financial_classification_value_decision_validate BEFORE INSERT ON public.attendance_financial_classification_value_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_classification_value_decision();;
+
+CREATE TRIGGER attendance_employee_financial_classification_validate BEFORE INSERT ON public.attendance_employee_financial_classifications
+ FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_employee_financial_classification();;
+
+CREATE TRIGGER attendance_employee_financial_classification_decision_validate BEFORE INSERT ON public.attendance_employee_financial_classification_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_employee_financial_classification_decision();;
+
+CREATE TRIGGER attendance_financial_policy_decision_validate BEFORE INSERT ON public.attendance_financial_policy_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_policy_decision();;
 
 CREATE TRIGGER attendance_financial_impact_decision_validate BEFORE INSERT ON public.attendance_financial_impact_decisions
  FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_impact_decision();;
