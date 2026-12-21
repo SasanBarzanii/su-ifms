@@ -48,7 +48,7 @@ END
 $attendance_financial_workflow_access$;
 ROLLBACK;
  in def)=0
-  OR position('duplicate' in def)=0
+  OR position('same additional event more than once' in def)=0
   OR position('full_day_absence' in def)=0 THEN
   RAISE EXCEPTION 'Custom financial event codes must be unique, bounded and exclude reserved attendance event names';
  END IF;
