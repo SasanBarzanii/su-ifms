@@ -11,24 +11,25 @@ export default function AttendanceSharedSchedulesPanel({permissions,language,sch
  const [scope,setScope]=useState<"department"|"group">("department"),[target,setTarget]=useState(""),[schedule,setSchedule]=useState(""),[from,setFrom]=useState(""),[to,setTo]=useState(""),[note,setNote]=useState("");
  const [groupCode,setGroupCode]=useState(""),[groupName,setGroupName]=useState(""),[memberGroup,setMemberGroup]=useState(""),[memberEmployee,setMemberEmployee]=useState(""),[memberFrom,setMemberFrom]=useState(""),[memberTo,setMemberTo]=useState("");
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
- const canManage=permissions.includes("attendance.manage_assignments")&&permissions.includes("hr.view"),canApprove=permissions.includes("attendance.approve_assignments");
+ const canManage=permissions.includes("attendance.manage_assignments")&&permissions.includes("hr.view"),canRead=permissions.includes("attendance.view")&&permissions.includes("hr.view"),canApprove=permissions.includes("attendance.approve_assignments");
  const words=language==="KU"?{title:"دابەشکردنی هاوبەشی خشتە",dept:"بەش",group:"گرووپ",schedule:"خشتەی پەسەندکراو",from:"کاریگەرە لە",to:"کاریگەرە تا",create:"دروستکردنی دابەشکردن",newGroup:"دروستکردنی گرووپ",code:"کۆدی گرووپ",name:"ناوی گرووپ",addMember:"زیادکردنی ئەندام",employee:"کارمەند",save:"پاشەکەوت",pending:"چاوەڕوان",approve:"پەسەند",reject:"ڕەتکردنەوە",empty:"هیچ دابەشکردنێکی هاوبەش نییە.",help:"خشتەی گرووپ و بەش تەنها بنەمای هاوبەشە؛ دابەشکردنی تاکەکەسی هەمیشە پێشەنگە."}:language==="AR"?{title:"تعيينات الجداول المشتركة",dept:"القسم",group:"المجموعة",schedule:"الجدول المعتمد",from:"ساري من",to:"ساري حتى",create:"إنشاء التعيين",newGroup:"إنشاء مجموعة",code:"رمز المجموعة",name:"اسم المجموعة",addMember:"إضافة عضو",employee:"الموظف",save:"حفظ",pending:"قيد الانتظار",approve:"موافقة",reject:"رفض",empty:"لا توجد تعيينات مشتركة.",help:"تعيينات القسم والمجموعة افتراضات مشتركة فقط؛ ويظل التعيين الفردي أعلى أولوية."}:{title:"Shared schedule assignments",dept:"Department",group:"Selected group",schedule:"Approved schedule",from:"Effective from",to:"Effective to",create:"Create shared assignment",newGroup:"Create group",code:"Group code",name:"Group name",addMember:"Add group member",employee:"Employee",save:"Save",pending:"Pending",approve:"Approve",reject:"Reject",empty:"No shared assignments yet.",help:"Department and group schedules are shared defaults only; individual employee assignments always take priority."};
  const load=useCallback(async()=>{
-  if(!canManage)return;
+  if(!canRead)return;
   try{
-   const [g,d,a]=await Promise.all([fetch("/api/attendance/schedule-groups",{cache:"no-store"}),fetch("/api/attendance/department-options",{cache:"no-store"}),fetch("/api/attendance/shared-assignments",{cache:"no-store"})]);
-   const [gj,dj,aj]=await Promise.all([g.json(),d.json(),a.json()]);
-   if(!g.ok||!d.ok||!a.ok)throw new Error(gj.error||dj.error||aj.error||"Unable to load shared assignments.");
-   setGroups(gj.groups??[]);setMembers(gj.memberships??[]);setDepartments(dj.departments??[]);setAssignments(aj.assignments??[]);
+   const requests=[fetch("/api/attendance/schedule-groups",{cache:"no-store"}),fetch("/api/attendance/shared-assignments",{cache:"no-store"})];
+   if(canManage)requests.push(fetch("/api/attendance/department-options",{cache:"no-store"}));
+   const responses=await Promise.all(requests),json=await Promise.all(responses.map(x=>x.json()));
+   if(responses.some(x=>!x.ok))throw new Error(json.find((x,i)=>!responses[i].ok)?.error||"Unable to load shared assignments.");
+   setGroups(json[0].groups??[]);setMembers(json[0].memberships??[]);setAssignments(json[1].assignments??[]);setDepartments(canManage?(json[2]?.departments??[]):[]);
   }catch(e){setError(e instanceof Error?e.message:"Unable to load shared assignments.");}
- },[canManage]);
+ },[canManage,canRead]);
  useEffect(()=>{void load();},[load]);
  async function send(url:string,body:Record<string,string|null>){
   setBusy(true);setError("");setNotice("");
   try{const r=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}),j=await r.json();if(!r.ok)throw new Error(j.error||"Unable to save.");setNotice("Saved. Approval may be required before this takes effect.");await load();}
   catch(e){setError(e instanceof Error?e.message:"Unable to save.");}finally{setBusy(false);}
  }
- if(!canManage&&!permissions.includes("attendance.view"))return null;
+ if(!canRead)return null;
  return <section className="mt-5 space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4" dir={language==="EN"?"ltr":"rtl"}>
   <div><h4 className="font-semibold text-[#10294b]">{words.title}</h4><p className="mt-1 text-xs text-slate-600">{words.help}</p></div>
   {error?<p role="alert" className="text-sm text-red-700">{error}</p>:null}{notice?<p role="status" className="text-sm text-emerald-700">{notice}</p>:null}
