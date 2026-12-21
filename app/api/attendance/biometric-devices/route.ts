@@ -5,7 +5,7 @@ const adapters=["generic_pull","generic_push","file_import","api_connector"];
 const timeZoneOk=(v:unknown)=>{if(typeof v!=="string"||!v.trim())return false;try{new Intl.DateTimeFormat("en",{timeZone:v});return true;}catch{return false;}};
 export async function GET(){
  try{
-  if(!(await requirePermission("attendance","manage_devices"))&&!(await requirePermission("attendance","approve_devices"))&&!(await requirePermission("attendance","manage_device_mappings"))&&!(await requirePermission("attendance","approve_device_mappings")))return NextResponse.json({error:"Device or mapping management permission is required."},{status:403});
+  if(!(await requirePermission("attendance","manage_devices"))&&!(await requirePermission("attendance","approve_devices"))&&!(await requirePermission("attendance","manage_device_mappings"))&&!(await requirePermission("attendance","approve_device_mappings"))&&!(await requirePermission("attendance","import_device_events"))&&!(await requirePermission("attendance","review_device_events")))return NextResponse.json({error:"Device management, mapping or event permission is required."},{status:403});
   const s=await createClient(),[d,a,runs]=await Promise.all([
    s.from("attendance_biometric_devices").select("id,device_code,display_name,vendor_name,adapter_key,connection_type,timezone_name,created_by,created_at").order("created_at",{ascending:false}).limit(1000),
    s.from("attendance_biometric_device_decisions").select("device_id,decision,decision_note,decided_by,decided_at").limit(1000),
