@@ -139,3 +139,61 @@ BEGIN
 END $$;
 ALTER FUNCTION private.validate_attendance_shared_schedule_decision() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.validate_attendance_shared_schedule_decision() FROM PUBLIC,anon,authenticated,service_role;
+
+-- Preview the employees affected by a proposed department/group assignment before submission.
+CREATE OR REPLACE FUNCTION public.attendance_schedule_assignment_preview(p_scope text,p_target_id uuid,p_effective_date date)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_result jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','manage_assignments')
+  OR NOT public.has_permission('hr','view') THEN
+  RAISE EXCEPTION 'Attendance assignment management and HR employee access are required.' USING ERRCODE='42501';
+ END IF;
+ IF p_scope NOT IN('department','group') OR p_target_id IS NULL OR p_effective_date IS NULL THEN
+  RAISE EXCEPTION 'A valid assignment scope, target and effective date are required.';
+ END IF;
+ WITH eligible AS (
+  SELECT e.id,e.employee_number,e.full_name,e.appointment_date,e.separation_date
+  FROM public.hr_employees e
+  WHERE e.archived_at IS NULL AND e.appointment_date<=p_effective_date
+   AND (e.separation_date IS NULL OR e.separation_date>=p_effective_date)
+   AND (
+    (p_scope='group' AND EXISTS(
+      SELECT 1 FROM public.attendance_schedule_group_members gm
+      JOIN public.attendance_schedule_group_member_decisions md ON md.membership_id=gm.id AND md.decision='approved'
+      WHERE gm.group_id=p_target_id AND gm.employee_id=e.id AND gm.effective_from<=p_effective_date
+       AND (gm.effective_to IS NULL OR gm.effective_to>=p_effective_date)
+    ))
+    OR
+    (p_scope='department' AND EXISTS(
+      SELECT 1 FROM (
+       SELECT DISTINCT ON (a.employee_id) a.organisational_unit_id
+       FROM public.hr_employee_assignments a
+       WHERE a.employee_id=e.id AND a.effective_from<=p_effective_date
+       ORDER BY a.employee_id,a.effective_from DESC,a.created_at DESC
+      ) latest
+      JOIN public.hr_organisational_units u ON u.id=latest.organisational_unit_id
+      WHERE u.id=p_target_id AND u.is_active AND u.effective_from<=p_effective_date
+       AND (u.effective_to IS NULL OR u.effective_to>=p_effective_date)
+    ))
+   )
+ ), enriched AS (
+  SELECT e.*,
+   EXISTS(SELECT 1 FROM public.attendance_schedule_assignments a
+    JOIN public.attendance_schedule_assignment_decisions d ON d.assignment_id=a.id AND d.decision='approved'
+    WHERE a.employee_id=e.id AND a.effective_from<=p_effective_date
+     AND (a.effective_to IS NULL OR a.effective_to>=p_effective_date)) AS has_individual_override
+  FROM eligible e
+ )
+ SELECT jsonb_build_object('count',count(*),'employees',COALESCE(jsonb_agg(jsonb_build_object(
+  'id',id,'employee_number',employee_number,'full_name',full_name,
+  'appointment_date',appointment_date,'separation_date',separation_date,
+  'has_individual_override',has_individual_override
+ ) ORDER BY employee_number),'[]'::jsonb))
+ INTO v_result FROM enriched;
+ RETURN v_result;
+END $$;
+ALTER FUNCTION public.attendance_schedule_assignment_preview(text,uuid,date) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_schedule_assignment_preview(text,uuid,date) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_schedule_assignment_preview(text,uuid,date) TO authenticated;
