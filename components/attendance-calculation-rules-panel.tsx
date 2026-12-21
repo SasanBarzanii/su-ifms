@@ -2,7 +2,6 @@
 import {useCallback,useEffect,useState,type FormEvent} from "react";
 type Setting={id:string;setting_key:string;version:number;status:string;effective_from:string;effective_to:string|null;created_by:string;approval_reference:string|null;value_text:string|null};
 type Rules={lateness:Record<string,unknown>;early_departure:Record<string,unknown>;absence:Record<string,unknown>;leave:Record<string,unknown>;holiday:Record<string,unknown>};
-const blankRules=():Rules=>({lateness:{enabled:null,grace_period_minutes:null,rounding_method:null,rounding_interval_minutes:null},early_departure:{enabled:null,threshold_minutes:null,rounding_method:null,rounding_interval_minutes:null},absence:{full_day_condition:null,partial_session_condition:null,missing_punch_action:null},leave:{measurement_unit:null,units_per_day:null,full_day_match_method:null},holiday:{exempt_when_calendar_entry:null}});
 const n=(v:string)=>v.trim()===""?null:Number(v);
 const b=(v:string)=>v===""?null:v==="true";
 export default function AttendanceCalculationRulesPanel({permissions,language}:{permissions:string[];language:"EN"|"KU"|"AR"}){
