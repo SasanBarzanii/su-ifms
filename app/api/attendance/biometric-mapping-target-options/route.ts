@@ -3,7 +3,7 @@ import {createClient} from "@/src/lib/supabase-server";
 import {requirePermission} from "@/src/lib/authorization";
 export async function GET(){
  try{
-  if(!(await requirePermission("attendance","manage_device_mappings"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Device mapping management and HR access are required."},{status:403});
+  if((!(await requirePermission("attendance","manage_device_mappings"))&&!(await requirePermission("attendance","approve_device_mappings")))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Device mapping management or approval and HR access are required."},{status:403});
   const s=await createClient();
   const [d,decisions,e,runs]=await Promise.all([
    s.from("attendance_biometric_devices").select("id,device_code,display_name,adapter_key,timezone_name").order("display_name").limit(1000),
