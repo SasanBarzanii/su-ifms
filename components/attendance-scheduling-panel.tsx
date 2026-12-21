@@ -2,6 +2,7 @@
 
 import {useCallback,useEffect,useMemo,useState} from "react";
 import AttendanceHolidayCalendarsPanel from "./attendance-holiday-calendars-panel";
+import AttendanceSharedSchedulesPanel from "./attendance-shared-schedules-panel";
 
 type Option={value:string;label?:string;label_en?:string;label_ku?:string;label_ar?:string};
 type Policy={schedule_types?:Option[];time_zones?:Option[];attendance_statuses?:Option[];holiday_types?:Option[];allow_overlapping_holidays?:boolean|null;allow_overlapping_calendar_assignments?:boolean|null;manual_attendance_allowed?:boolean|null;attendance_approval_required?:boolean|null;allow_overnight_shifts?:boolean|null;allow_split_shifts?:boolean|null;allow_overlapping_schedule_assignments?:boolean|null};
@@ -161,6 +162,7 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
     {loading?<p className="p-8 text-center text-sm text-slate-500">{t.loading}</p>:schedules.length===0?<p className="p-8 text-center text-sm text-slate-500">{t.noSchedules}</p>:<table className="min-w-full text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">{t.code}</th><th className="p-3">{t.name}</th><th className="p-3">{t.type}</th><th className="p-3">{t.zone}</th><th className="p-3">{t.from}</th><th className="p-3">{t.to}</th><th className="p-3">{t.status}</th><th className="p-3">{t.decision}</th></tr></thead><tbody>{schedules.map(s=><tr key={s.id} className="border-t"><td className="p-3 font-semibold">{s.schedule_code} · v{s.version}</td><td className="p-3">{language==="KU"?(s.name_ku||s.name):language==="AR"?(s.name_ar||s.name):s.name}</td><td className="p-3">{s.schedule_type}</td><td className="p-3">{s.time_zone}</td><td className="p-3">{s.effective_from}</td><td className="p-3">{s.effective_to||"—"}</td><td className="p-3">{status(s.status)}</td><td className="p-3">{s.status==="pending"&&canApproveSchedules?<div className="flex gap-2"><button disabled={busy} onClick={()=>void decide("/api/attendance/schedule-decisions","schedule_id",s.id,"approved")} className="rounded bg-emerald-700 px-2 py-1 text-xs text-white">{t.approve}</button><button disabled={busy} onClick={()=>void decide("/api/attendance/schedule-decisions","schedule_id",s.id,"rejected")} className="rounded bg-red-700 px-2 py-1 text-xs text-white">{t.reject}</button></div>:"—"}</td></tr>)}</tbody></table>}
    </div>
   </>:tab==="assignments"?<>
+   <AttendanceSharedSchedulesPanel permissions={permissions} language={language} schedules={approvedSchedules} employees={employees}/>
    {canManageAssignments&&!permissions.includes("hr.view")?<p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{t.employeeAccess}</p>:null}
    {canAssignWithEmployeeAccess&&<form onSubmit={submitAssignment} className="space-y-3 rounded-xl border bg-white p-5">
     <h4 className="font-semibold text-[#10294b]">{t.assign}</h4>
