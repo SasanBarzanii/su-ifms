@@ -32,7 +32,9 @@ BEGIN
   OR position('source_record_id' in def)=0 OR position('source_event_ids' in def)=0
   OR position('period_approval' in def)=0 OR position('COALESCE(cardinality(p.impact_ids),0)=0' in def)=0
   OR position('p.total_amount IS NULL' in def)=0 OR position('p.currency_code IS NULL' in def)=0
-  OR position('period_summary' in def)=0
+  OR position('period_summary' in def)=0 OR position('i.currency_code IS DISTINCT FROM p.currency_code' in def)=0
+  OR position('i.employee_id IS DISTINCT FROM p.employee_id' in def)=0
+  OR position('i.attendance_date NOT BETWEEN p.period_start AND p.period_end' in def)=0
   OR position('md5(v_payload::text)' in def)=0
   OR position('attendance-financial-period:' in def)=0 OR position('supersedes_batch_ids' in def)=0
   OR position('handoff_action' in def)=0 OR position('previous_outcome' in def)=0
