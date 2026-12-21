@@ -223,7 +223,7 @@ BEGIN
  WHERE d.id=NEW.device_id AND dd.decision='approved';
  IF NOT FOUND THEN RAISE EXCEPTION 'Only approved, enabled devices may submit events.'; END IF;
  SELECT * INTO v_run FROM public.attendance_biometric_sync_runs r WHERE r.id=NEW.sync_run_id AND r.device_id=NEW.device_id AND r.initiated_by=auth.uid();
- IF NOT FOUND THEN RAISE EXCEPTION 'The event must belong to the current importer's sync run for this device.'; END IF;
+ IF NOT FOUND THEN RAISE EXCEPTION 'The event must belong to the current import run for this device.'; END IF;
  IF v_device.timezone_name IS NULL THEN
   NEW.event_status:='timezone_not_configured'; NEW.mapping_id:=NULL; NEW.employee_id:=NULL; RETURN NEW;
  END IF;
