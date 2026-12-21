@@ -9,7 +9,7 @@ export async function GET(){
  try{
   if(!(await requirePermission("attendance","view"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance and HR view permissions are required."},{status:403});
   const s=await createClient();
-  const [v,vd,a,ad,p,pd,i,id,c,e,r,rd]=await Promise.all([
+  const [v,vd,a,ad,p,pd,i,id,oe,oed,c,e,r,rd]=await Promise.all([
    s.from("attendance_financial_classification_values").select("*").order("classification_type").order("classification_code").limit(2000),
    s.from("attendance_financial_classification_value_decisions").select("*").limit(2000),
    s.from("attendance_employee_financial_classifications").select("*").order("created_at",{ascending:false}).limit(5000),
@@ -18,15 +18,17 @@ export async function GET(){
    s.from("attendance_financial_policy_decisions").select("*").limit(2000),
    s.from("attendance_financial_impacts").select("*").order("created_at",{ascending:false}).limit(2000),
    s.from("attendance_financial_impact_decisions").select("*").limit(2000),
+   s.from("attendance_financial_other_events").select("*").order("created_at",{ascending:false}).limit(2000),
+   s.from("attendance_financial_other_event_decisions").select("*").limit(2000),
    s.from("currencies").select("currency_code,currency_name").order("currency_code"),
    s.from("hr_employees").select("id,employee_number,full_name").is("archived_at",null).order("employee_number").limit(5000),
    s.from("attendance_calculation_runs").select("id,employee_id,attendance_date,classification,metrics,created_at").order("created_at",{ascending:false}).limit(500),
    s.from("attendance_calculation_decisions").select("calculation_run_id,decision").eq("decision","approved").limit(500)
   ]);
-  const err=v.error||vd.error||a.error||ad.error||p.error||pd.error||i.error||id.error||c.error||e.error||r.error||rd.error;if(err)throw err;
+  const err=v.error||vd.error||a.error||ad.error||p.error||pd.error||i.error||id.error||oe.error||oed.error||c.error||e.error||r.error||rd.error;if(err)throw err;
   const map=(rows:Array<{id?:string;classification_value_id?:string;assignment_id?:string;policy_version_id?:string;impact_id?:string;calculation_run_id?:string}>,key:string)=>new Map(rows.map(x=>[(x as Record<string,string>)[key],x]));
-  const vm=map(vd.data??[],"classification_value_id"),am=map(ad.data??[],"assignment_id"),pm=map(pd.data??[],"policy_version_id"),im=map(id.data??[],"impact_id"),rm=map(rd.data??[],"calculation_run_id");
-  return NextResponse.json({success:true,values:(v.data??[]).map(x=>({...x,decision:vm.get(x.id)??null})),assignments:(a.data??[]).map(x=>({...x,decision:am.get(x.id)??null})),policies:(p.data??[]).map(x=>({...x,decision:pm.get(x.id)??null})),impacts:(i.data??[]).map(x=>({...x,decision:im.get(x.id)??null})),currencies:c.data??[],employees:e.data??[],calculationRuns:(r.data??[]).filter(x=>rm.has(x.id))},{headers:{"Cache-Control":"no-store"}});
+  const vm=map(vd.data??[],"classification_value_id"),am=map(ad.data??[],"assignment_id"),pm=map(pd.data??[],"policy_version_id"),im=map(id.data??[],"impact_id"),oem=map(oed.data??[],"other_event_id"),rm=map(rd.data??[],"calculation_run_id");
+  return NextResponse.json({success:true,values:(v.data??[]).map(x=>({...x,decision:vm.get(x.id)??null})),assignments:(a.data??[]).map(x=>({...x,decision:am.get(x.id)??null})),policies:(p.data??[]).map(x=>({...x,decision:pm.get(x.id)??null})),impacts:(i.data??[]).map(x=>({...x,decision:im.get(x.id)??null})),otherEvents:(oe.data??[]).map(x=>({...x,decision:oem.get(x.id)??null})),currencies:c.data??[],employees:e.data??[],calculationRuns:(r.data??[]).filter(x=>rm.has(x.id))},{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Attendance financial policy lookup failed.");return NextResponse.json({error:"Unable to retrieve Attendance financial policies."},{status:500});}
 }
 export async function POST(request:Request){
@@ -61,6 +63,15 @@ export async function POST(request:Request){
    if(!(await requirePermission("attendance","calculate_financial_impacts")))return NextResponse.json({error:"Financial impact calculation permission is required."},{status:403});
    if(!uuid(b.calculation_run_id))return NextResponse.json({error:"An approved calculation run is required."},{status:400});
    ({data:result,error}=await s.rpc("attendance_calculate_financial_impacts",{p_calculation_run_id:b.calculation_run_id}));
+  }else if(b.action==="create_other_event"){
+   if(!(await requirePermission("attendance","manage_financial_events"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Additional financial event management permission is required."},{status:403});
+   if(!uuid(b.calculation_run_id)||typeof b.event_code!=="string"||b.event_code.length<2||b.event_code.length>80||!/^[a-z][a-z0-9_]{1,79}$/.test(b.event_code)||["full_day_absence","partial_absence","lateness","early_departure"].includes(b.event_code)||typeof b.quantity!=="number"||!Number.isFinite(b.quantity)||b.quantity<0||typeof b.quantity_unit!=="string"||!b.quantity_unit.trim()||b.quantity_unit.length>50||typeof b.event_reason!=="string"||!b.event_reason.trim()||b.event_reason.length>2000)return NextResponse.json({error:"Enter a valid approved calculation, event code, quantity, unit and reason."},{status:400});
+   const run=await s.from("attendance_calculation_runs").select("employee_id,attendance_date").eq("id",b.calculation_run_id).single();if(run.error)throw run.error;
+   ({data:result,error}=await s.from("attendance_financial_other_events").insert({calculation_run_id:b.calculation_run_id,employee_id:run.data.employee_id,attendance_date:run.data.attendance_date,event_code:b.event_code,quantity:b.quantity,quantity_unit:b.quantity_unit.trim(),event_reason:b.event_reason.trim()}).select("id").single());
+  }else if(b.action==="decide_other_event"){
+   if(!(await requirePermission("attendance","approve_financial_events")))return NextResponse.json({error:"Additional financial event approval permission is required."},{status:403});
+   if(!uuid(b.other_event_id)||!["approved","rejected"].includes(String(b.decision)))return NextResponse.json({error:"Enter a valid additional event decision."},{status:400});
+   ({data:result,error}=await s.from("attendance_financial_other_event_decisions").insert({other_event_id:b.other_event_id,decision:b.decision,decision_note:typeof b.decision_note==="string"?b.decision_note.trim()||null:null}).select("id").single());
   }else if(b.action==="decide_impact"){
    if(!(await requirePermission("attendance","approve_financial_impacts"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Financial impact approval permission is required."},{status:403});
    if(!uuid(b.impact_id)||!["approved","rejected"].includes(String(b.decision)))return NextResponse.json({error:"Enter a valid impact decision."},{status:400});
