@@ -192,7 +192,8 @@ BEGIN
   RAISE EXCEPTION 'A schedule must explicitly describe all seven weekdays.';
  END IF;
  FOR v_weekday IN SELECT value FROM jsonb_array_elements(NEW.weekly_pattern) LOOP
-  IF jsonb_typeof(v_weekday) IS DISTINCT FROM 'object' OR COALESCE(v_weekday->>'weekday','') !~ '^[1-7]
+  IF jsonb_typeof(v_weekday) IS DISTINCT FROM 'object' OR COALESCE(v_weekday->>'weekday','') !~ '^[1-7]$'
+   OR jsonb_typeof(v_weekday->'shifts') IS DISTINCT FROM 'array' THEN
    RAISE EXCEPTION 'Each weekday requires an ISO weekday number and a shifts array.';
   END IF;
   v_day:=(v_weekday->>'weekday')::integer;
