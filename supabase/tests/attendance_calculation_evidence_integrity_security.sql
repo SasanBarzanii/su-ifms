@@ -17,7 +17,7 @@ BEGIN
   OR position('partial_absence' in def)=0
   OR position('attendance_biometric_event_decisions' in def)=0
   OR position('accepted' in def)=0
-  OR position('schedule work-date window' in def)=0 THEN
+  OR position('scheduled work-date window' in def)=0 THEN
   RAISE EXCEPTION 'Calculation evidence must be tied to approved register records or accepted employee biometric events within the schedule date window';
  END IF;
  IF has_table_privilege('authenticated','public.attendance_calculation_runs','INSERT') THEN
