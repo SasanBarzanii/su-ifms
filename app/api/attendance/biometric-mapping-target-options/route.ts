@@ -14,6 +14,6 @@ export async function GET(){
   if(d.error||decisions.error||e.error||runs.error)throw d.error||decisions.error||e.error||runs.error;
   const approved=new Set((decisions.data??[]).map(x=>x.device_id)),latest=new Map<string,typeof runs.data[number]>();
   for(const run of runs.data??[])if(!latest.has(run.device_id))latest.set(run.device_id,run);
-  return NextResponse.json({success:true,devices:(d.data??[]).filter(x=>approved.has(x.id)).map(x=>({...x,last_sync:latest.get(x.id)??null})),employees:e.data??[]},{headers:{"Cache-Control":"no-store"}});
+  return NextResponse.json({success:true,devices:(d.data??[]).filter(x=>approved.has(x.id)).map(x=>({...x,status:'approved',last_sync:latest.get(x.id)??null})),employees:e.data??[]},{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Biometric mapping target query failed.");return NextResponse.json({error:"Unable to retrieve approved devices and employees."},{status:500});}
 }
