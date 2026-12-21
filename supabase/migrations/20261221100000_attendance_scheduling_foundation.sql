@@ -372,7 +372,7 @@ BEGIN
   'id',e.id,'employee_number',e.employee_number,'full_name',e.full_name
  ) ORDER BY e.employee_number),'[]'::jsonb)
  INTO v_result FROM public.hr_employees e
- WHERE e.archived_at IS NULL AND e.separation_date IS NULL;
+ WHERE e.archived_at IS NULL;
  RETURN v_result;
 END $$;
 ALTER FUNCTION public.attendance_employee_options() OWNER TO postgres;
