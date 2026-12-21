@@ -61,6 +61,7 @@ CREATE TABLE public.attendance_daily_records(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  employee_id uuid NOT NULL REFERENCES public.hr_employees(id) ON DELETE RESTRICT,
  attendance_date date NOT NULL,
+ version integer NOT NULL CHECK(version>0),
  schedule_assignment_id uuid REFERENCES public.attendance_schedule_assignments(id) ON DELETE RESTRICT,
  attendance_status text NOT NULL CHECK(length(btrim(attendance_status)) BETWEEN 1 AND 100),
  sessions jsonb NOT NULL DEFAULT '[]'::jsonb,
@@ -69,10 +70,10 @@ CREATE TABLE public.attendance_daily_records(
  approval_required boolean NOT NULL,
  created_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
  created_at timestamptz NOT NULL DEFAULT now(),
- UNIQUE(employee_id,attendance_date),
+ UNIQUE(employee_id,attendance_date,version),
  CHECK(jsonb_typeof(sessions)='array')
 );
-CREATE INDEX attendance_daily_records_date_idx ON public.attendance_daily_records(attendance_date,employee_id);
+CREATE INDEX attendance_daily_records_date_idx ON public.attendance_daily_records(attendance_date,employee_id,version DESC);
 
 CREATE TABLE public.attendance_daily_record_decisions(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -155,7 +156,7 @@ BEGIN
  IF v_policy->'manual_attendance_allowed' IS DISTINCT FROM 'true'::jsonb THEN
   RAISE EXCEPTION 'Manual attendance entry must be explicitly enabled in the approved policy.';
  END IF;
- IF jsonb_typeof(v_policy->'attendance_approval_required')<>'boolean' THEN
+ IF jsonb_typeof(v_policy->'attendance_approval_required') IS DISTINCT FROM 'boolean' THEN
   RAISE EXCEPTION 'The approved Attendance policy must explicitly define the attendance approval requirement.';
  END IF;
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_policy->'attendance_statuses') x WHERE x->>'value'=p_attendance_status) THEN
@@ -189,10 +190,14 @@ BEGIN
  END IF;
  v_previous_end:=NULL;
  FOR v_session IN SELECT value FROM jsonb_array_elements(p_sessions) LOOP
-  IF jsonb_typeof(v_session) IS DISTINCT FROM 'object' OR
-   COALESCE(v_session->>'check_in_at','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$' OR
-   COALESCE(v_session->>'check_out_at','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$' THEN
-   RAISE EXCEPTION 'Each attendance session requires ISO timestamps with an explicit timezone offset.';
+  IF jsonb_typeof(v_session) IS DISTINCT FROM 'object' THEN
+   RAISE EXCEPTION 'Each attendance session must be a JSON object.';
+  END IF;
+  IF COALESCE(v_session->>'check_in_at','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$' THEN
+   RAISE EXCEPTION 'Each session check-in requires an ISO timestamp with an explicit timezone offset.';
+  END IF;
+  IF COALESCE(v_session->>'check_out_at','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$' THEN
+   RAISE EXCEPTION 'Each session check-out requires an ISO timestamp with an explicit timezone offset.';
   END IF;
   v_start:=(v_session->>'check_in_at')::timestamptz;
   v_end:=(v_session->>'check_out_at')::timestamptz;
@@ -221,12 +226,24 @@ REVOKE ALL ON FUNCTION private.validate_attendance_daily_payload(uuid,date,uuid,
 CREATE OR REPLACE FUNCTION private.validate_attendance_daily_record()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
-DECLARE v_policy jsonb;
+DECLARE v_policy jsonb; v_next_version integer;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('attendance','record') OR NEW.created_by<>auth.uid() THEN
   RAISE EXCEPTION 'You do not have permission to record attendance.' USING ERRCODE='42501';
  END IF;
  PERFORM private.validate_attendance_daily_payload(NEW.employee_id,NEW.attendance_date,NEW.schedule_assignment_id,NEW.attendance_status,NEW.sessions,NEW.policy_setting_id);
+ SELECT COALESCE(max(r.version),0)+1 INTO v_next_version FROM public.attendance_daily_records r
+ WHERE r.employee_id=NEW.employee_id AND r.attendance_date=NEW.attendance_date;
+ NEW.version:=v_next_version;
+ IF EXISTS(
+  SELECT 1 FROM public.attendance_daily_records r
+  WHERE r.employee_id=NEW.employee_id AND r.attendance_date=NEW.attendance_date
+   AND (NOT r.approval_required OR NOT EXISTS(
+    SELECT 1 FROM public.attendance_daily_record_decisions d WHERE d.record_id=r.id
+   ) OR EXISTS(SELECT 1 FROM public.attendance_daily_record_decisions d WHERE d.record_id=r.id AND d.decision='approved'))
+ ) THEN
+  RAISE EXCEPTION 'An effective or pending attendance record already exists for this employee and date.';
+ END IF;
  SELECT s.value_text::jsonb INTO v_policy FROM public.institutional_policy_settings s WHERE s.id=NEW.policy_setting_id;
  NEW.approval_required:=(v_policy->>'attendance_approval_required')::boolean;
  RETURN NEW;
@@ -332,7 +349,7 @@ CREATE TRIGGER attendance_daily_correction_decisions_audit AFTER INSERT ON publi
  FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
 
 CREATE VIEW public.attendance_effective_daily_records WITH (security_invoker=true) AS
-SELECT r.id,r.employee_id,r.attendance_date,r.schedule_assignment_id,
+SELECT r.id,r.employee_id,r.attendance_date,r.version,r.schedule_assignment_id,
  COALESCE(c.proposed_status,r.attendance_status) AS attendance_status,
  CASE WHEN c.id IS NULL THEN r.sessions ELSE c.proposed_sessions END AS sessions,
  CASE WHEN c.id IS NULL THEN r.notes ELSE c.proposed_notes END AS notes,
