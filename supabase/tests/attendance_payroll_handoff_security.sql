@@ -38,7 +38,8 @@ BEGIN
   OR position('md5(v_payload::text)' in def)=0
   OR position('attendance-financial-period:' in def)=0 OR position('supersedes_batch_ids' in def)=0
   OR position('handoff_action' in def)=0 OR position('previous_outcome' in def)=0
-  OR position('has no acknowledgement' in def)=0 THEN
+  OR position('has no acknowledgement' in def)=0 OR position('no_impact' in def)=0
+  OR position('previously exported period' in def)=0 THEN
   RAISE EXCEPTION 'Handoff must export only complete latest approved periods, retain evidence references and prevent duplicate application';
  END IF;
  IF position('base_amount',def)>0 OR position('payroll.' in lower(def))>0 THEN
@@ -67,8 +68,10 @@ BEGIN
   RAISE EXCEPTION 'Biometric source-event references must preserve their native JSONB representation';
  END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.attendance_payroll_handoff_items'::regclass AND contype='u'
-  AND pg_get_constraintdef(oid) LIKE '%impact_id%') THEN
-  RAISE EXCEPTION 'Each Attendance financial impact must be exportable only once';
+  AND pg_get_constraintdef(oid) LIKE '%batch_id, impact_id%')
+  OR EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.attendance_payroll_handoff_items'::regclass AND contype='u'
+   AND pg_get_constraintdef(oid)='UNIQUE (impact_id)') THEN
+  RAISE EXCEPTION 'An impact can repeat only in an explicit replacement batch, never as an additional application';
  END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.attendance_payroll_handoff_acknowledgements'::regclass AND contype='u'
   AND pg_get_constraintdef(oid) LIKE '%external_reference%') THEN
