@@ -24,6 +24,34 @@ BEGIN
   OR has_function_privilege('anon','private.require_attendance_financial_workflow_access()','EXECUTE') THEN
   RAISE EXCEPTION 'Financial workflow access guard must remain private';
  END IF;
+ SELECT pg_get_functiondef('private.validate_attendance_financial_policy()'::regprocedure) INTO def;
+ IF position('^[a-z][a-z0-9_]{1,79}
+ SELECT with_check INTO policy_check FROM pg_policies
+ WHERE schemaname='public' AND tablename='attendance_employee_financial_classification_decisions'
+  AND policyname='attendance_employee_financial_classification_decisions_insert';
+ IF policy_check IS NULL OR position('attendance' in policy_check)=0 OR position('hr' in policy_check)=0 THEN
+  RAISE EXCEPTION 'Employee classification decisions require Attendance and HR view permissions';
+ END IF;
+ SELECT with_check INTO policy_check FROM pg_policies
+ WHERE schemaname='public' AND tablename='attendance_financial_other_event_decisions'
+  AND policyname='attendance_financial_other_event_decisions_insert';
+ IF policy_check IS NULL OR position('attendance' in policy_check)=0 OR position('hr' in policy_check)=0 THEN
+  RAISE EXCEPTION 'Additional event decisions require Attendance and HR view permissions';
+ END IF;
+ SELECT with_check INTO policy_check FROM pg_policies
+ WHERE schemaname='public' AND tablename='attendance_financial_impact_decisions'
+  AND policyname='attendance_financial_impact_decisions_insert';
+ IF policy_check IS NULL OR position('attendance' in policy_check)=0 OR position('hr' in policy_check)=0 THEN
+  RAISE EXCEPTION 'Financial impact decisions require Attendance and HR view permissions';
+ END IF;
+END
+$attendance_financial_workflow_access$;
+ROLLBACK;
+ in def)=0
+  OR position('duplicate' in def)=0
+  OR position('full_day_absence' in def)=0 THEN
+  RAISE EXCEPTION 'Custom financial event codes must be unique, bounded and exclude reserved attendance event names';
+ END IF;
  SELECT with_check INTO policy_check FROM pg_policies
  WHERE schemaname='public' AND tablename='attendance_employee_financial_classification_decisions'
   AND policyname='attendance_employee_financial_classification_decisions_insert';
