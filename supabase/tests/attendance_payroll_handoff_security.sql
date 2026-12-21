@@ -41,7 +41,8 @@ BEGIN
   OR position('older.id=x.period_id' in def)=0 OR position('older.version<current.version' in def)=0
   OR position('has no acknowledgement' in def)=0 OR position('no_impact' in def)=0
   OR position('previously exported period' in def)=0 OR position('v_total=0' in def)=0
-  OR position('attendance_payroll_handoff_periods' in def)=0 OR position('periods' in def)=0 THEN
+  OR position('attendance_payroll_handoff_periods' in def)=0 OR position('periods' in def)=0
+  OR position('attendance_payroll_handoff_payloads' in def)=0 THEN
   RAISE EXCEPTION 'Handoff must export only complete latest approved periods, retain evidence references and prevent duplicate application';
  END IF;
  IF position('base_amount',def)>0 OR position('payroll.' in lower(def))>0 THEN
