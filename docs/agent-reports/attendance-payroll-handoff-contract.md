@@ -1,43 +1,45 @@
 # Attendance → Payroll handoff contract (v1.0)
 
 ## Boundary
-This is an export contract only. It does not implement Payroll, connect to a Payroll service, read salary records, update salary/payroll data, post accounting journals, or apply deductions. Attendance remains the source of the approved attendance event and proposed financial impact. A later Payroll implementation and any live connector require separate authorization.
+This is an export contract only. It does not implement Payroll, connect to a Payroll service, read salary records, update salary/payroll data, post accounting journals, or apply deductions. Attendance remains the source of approved attendance events and proposed financial impacts. A later Payroll implementation and any live connector require separate authorization.
 
 ## Export eligibility
-A batch can contain only Attendance financial-impact records that:
-- Have `impact_status = calculated`.
-- Have a non-null, non-negative proposed amount and a configured currency.
-- Have an independent `approved` row in `attendance_financial_impact_decisions`.
-- Have not previously appeared in any Payroll handoff item.
+A batch contains one or more complete Attendance pay-period summaries. Each selected period must:
+- Be the latest version for that employee and exact date range.
+- Have `period_status = calculated`.
+- Have an independent approval in `attendance_financial_impact_period_decisions`.
+- Contain only fully calculated, non-negative financial impacts with configured currencies and independent impact approvals.
+- Not have any impact already included in a previous handoff.
 
-Unconfigured, ambiguous, awaiting-Payroll-base, review-required, rejected, or pending impacts cannot be exported.
+The complete impact set for each selected period is exported. Partial-period exports are rejected. Older period versions, pending/rejected summaries, no-impact periods, unresolved periods and incomplete daily impacts cannot be exported.
 
 ## Contract
 - Schema identifier: `su-ifms.attendance.payroll-handoff`
 - Contract version: `1.0`
 - Consumer label: `PAYROLL`
 - Batch reference: `SU-IFMS-ATT-YYYYMMDD-<unique token>`
-- Each item carries its source impact ID, calculation run ID, employee ID/employee number, attendance date, event type, quantity/unit, proposed amount/currency, classification and policy-version IDs, approval reference, and the recorded rule/calculation snapshot.
-- A batch-level checksum is included for transport consistency: MD5 over the canonical PostgreSQL JSONB representation of each item, ordered by source impact UUID and joined with a newline separator. Consumers must canonicalize object keys and preserve that item order when verifying it. It is not a cryptographic signature or authentication credential.
-- Salary/base amounts are not included in the exported snapshot. A policy's base reference may be retained as an explanatory identifier, but no salary value is exported.
+- Each item carries its approved period ID/version/date range, source impact ID, calculation run ID, employee ID/employee number, attendance date, event type, quantity/unit, proposed amount/currency, classification and policy-version IDs, impact approval decision/reference and immutable calculation snapshot.
+- Source references preserve manual Attendance Register record IDs, biometric event IDs, source mode, schedule ID, schedule assignment ID and operating-mode assignment ID.
+- The batch includes an MD5 checksum over the canonical database-generated item records. It is a transport checksum only, not a digital signature or authentication credential.
+- Salary/base amounts are not included. A policy base reference may be retained as an explanatory identifier, but no salary value is exported.
 
 ## Idempotency and duplicate prevention
-The prepare operation requires a caller-supplied UUID idempotency key. Retrying the same key with the same ordered-independent impact set returns the original batch. Reusing the key for a different set is rejected. A unique constraint on `attendance_payroll_handoff_items.impact_id` prevents one approved impact from entering more than one batch, including concurrent export attempts.
+The prepare operation requires a caller-supplied UUID idempotency key. Retrying the same key with the same sorted period set returns the original batch. Reusing the key for a different set is rejected. A transaction-scoped advisory lock serializes concurrent retries with the same key. A unique constraint on `attendance_payroll_handoff_items.impact_id` prevents one financial impact from entering more than one batch, including concurrent exports with different keys. A batch cannot export only part of a selected period.
 
 ## Acknowledgement
-The future consumer can return an `accepted` or `rejected` acknowledgement with an external reference and bounded JSON response. One immutable acknowledgement is allowed per batch. An identical retry returns the original acknowledgement; a conflicting second acknowledgement is rejected. The current application exposes an explicitly permissioned acknowledgement action for controlled testing/operations; it is not a live Payroll connection.
+The future consumer can return an `accepted` or `rejected` acknowledgement with a unique external reference and bounded JSON response. One immutable acknowledgement is allowed per batch, and an external reference cannot acknowledge multiple batches. An identical retry returns the original acknowledgement; a conflicting second acknowledgement is rejected. The current application exposes an explicitly permissioned acknowledgement action for controlled operations; it is not a live Payroll connection.
 
 ## Permissions and controls
 - `attendance.export_financial_impacts`: prepare export batches.
 - `attendance.acknowledge_financial_handoff`: record a downstream acknowledgement.
 - Both operations also require Attendance view and HR view.
-- Handoff tables use forced RLS, no direct client writes, append-only history and audit triggers.
+- Handoff tables use forced RLS, no direct client writes, append-only history and Attendance audit triggers.
 - Only authenticated users with the dedicated permissions can invoke the RPC functions. Anonymous and service-role execution is revoked; a future machine-to-machine connector must be designed and authorized separately.
 
 ## API
-- `GET /api/attendance/financial-handoffs`: eligible approved impacts, batches, immutable items, acknowledgements and authorized employee labels.
-- `POST /api/attendance/financial-handoffs` with `action: prepare`, `impact_ids`, and `idempotency_key`: creates or returns a batch.
+- `GET /api/attendance/financial-handoffs`: latest approved eligible pay periods, batches, immutable items, acknowledgements and employee labels.
+- `POST /api/attendance/financial-handoffs` with `action: prepare`, `period_ids`, and `idempotency_key`: creates or returns a batch containing the complete impact sets for those periods.
 - The same endpoint with `action: acknowledge`, `batch_id`, `outcome`, `external_reference`, and optional `response_payload`: records the immutable acknowledgement.
 
 ## Operational safeguards
-No production migration has been applied. The migration is validated through the repository's isolated database CI workflow. The batch checksum is a checksum only, not a signature. Any live Payroll transport, service identity, credential rotation, retry queue, Payroll-side deduplication, reconciliation, or salary posting remains out of scope until Payroll is separately authorized.
+No production migration has been applied. The migration is validated through the repository's isolated database CI workflow. Any live Payroll transport, service identity, credential rotation, retry queue, Payroll-side reconciliation, or salary posting remains out of scope until Payroll is separately authorized.
