@@ -11,7 +11,7 @@ export async function GET(){
   const [impacts,decisions,items,batches,acks,employees]=await Promise.all([
    s.from("attendance_financial_impacts").select("id,calculation_run_id,employee_id,attendance_date,event_type,proposed_amount,currency_code,impact_status,policy_version_id,created_at").order("attendance_date",{ascending:false}).limit(5000),
    s.from("attendance_financial_impact_decisions").select("id,impact_id,decision,decided_by,decided_at").eq("decision","approved").limit(5000),
-   s.from("attendance_payroll_handoff_items").select("id,batch_id,impact_id,calculation_run_id,employee_id,employee_number,attendance_date,event_type,quantity,quantity_unit,proposed_amount,currency_code,classification_value_id,policy_version_id,impact_decision_id,impact_approved_by,impact_approved_at,source_snapshot,created_at").order("created_at",{ascending:false}).limit(5000),
+   s.from("attendance_payroll_handoff_items").select("id,batch_id,impact_id,calculation_run_id,employee_id,employee_number,attendance_date,event_type,quantity,quantity_unit,proposed_amount,currency_code,classification_value_id,policy_version_id,impact_decision_id,impact_approved_by,impact_approved_at,source_snapshot,created_at").order("created_at",{ascending:false}).order("impact_id",{ascending:true}).limit(5000),
    s.from("attendance_payroll_handoff_batches").select("id,batch_reference,consumer_system,contract_version,item_count,payload_hash,created_by,created_at").order("created_at",{ascending:false}).limit(10),
    s.from("attendance_payroll_handoff_acknowledgements").select("id,batch_id,outcome,external_reference,acknowledged_by,acknowledged_at").limit(500),
    s.from("hr_employees").select("id,employee_number,full_name").limit(5000)
