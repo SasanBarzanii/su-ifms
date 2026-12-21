@@ -243,7 +243,7 @@ BEGIN
   'periods',(SELECT COALESCE(jsonb_agg(jsonb_build_object(
    'period_id',p.id,'employee_id',p.employee_id,'period_start',p.period_start,'period_end',p.period_end,
    'period_version',p.version,'period_status',p.period_status,'total_amount',COALESCE(p.total_amount,0),
-   'currency_code',p.currency_code,'impact_count',p.impact_count,
+   'currency_code',p.currency_code,'impact_count',cardinality(p.impact_ids),
    'period_approval',jsonb_build_object('decision','approved','decision_id',pd.id,'decided_by',pd.decided_by,'decided_at',pd.decided_at)
   ) ORDER BY p.employee_id,p.period_start),'[]'::jsonb)
    FROM public.attendance_financial_impact_periods p
@@ -281,7 +281,7 @@ BEGIN
   batch_id,period_id,period_version,period_start,period_end,period_status,total_amount,currency_code,impact_count,
   period_decision_id,period_approved_by,period_approved_at,period_approval_note
  )
- SELECT v_batch.id,p.id,p.version,p.period_start,p.period_end,p.period_status,p.total_amount,p.currency_code,p.impact_count,
+ SELECT v_batch.id,p.id,p.version,p.period_start,p.period_end,p.period_status,p.total_amount,p.currency_code,cardinality(p.impact_ids),
   pd.id,pd.decided_by,pd.decided_at,pd.decision_note
  FROM public.attendance_financial_impact_periods p
  JOIN public.attendance_financial_impact_period_decisions pd ON pd.period_id=p.id AND pd.decision='approved'
