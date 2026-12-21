@@ -346,12 +346,12 @@ CREATE TRIGGER attendance_daily_correction_decisions_append_only BEFORE UPDATE O
 
 CREATE OR REPLACE FUNCTION private.audit_attendance_record()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
-AS $
+AS $$
 BEGIN
  INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description)
  VALUES(auth.uid(),TG_OP,'attendance',TG_TABLE_NAME,NEW.id,TG_OP||' operation on '||TG_TABLE_NAME);
  RETURN NEW;
-END $;
+END $$;
 ALTER FUNCTION private.audit_attendance_record() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.audit_attendance_record() FROM PUBLIC,anon,authenticated,service_role;
 
