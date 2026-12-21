@@ -1,7 +1,6 @@
 import {NextResponse} from "next/server";
 import {createClient} from "@/src/lib/supabase-server";
 import {requirePermission} from "@/src/lib/authorization";
-const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 export async function GET(){
  try{
   if(!(await requirePermission("attendance","view")))return NextResponse.json({error:"You do not have permission to view schedule groups."},{status:403});
