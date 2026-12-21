@@ -168,14 +168,20 @@ BEGIN
  END IF;
  IF p_employee_id IS NULL OR p_attendance_date IS NULL THEN RAISE EXCEPTION 'Employee and attendance date are required.'; END IF;
  SELECT * INTO v_employee FROM public.hr_employees WHERE id=p_employee_id;
- IF NOT FOUND OR v_employee.appointment_date>p_attendance_date OR (v_employee.separation_date IS NOT NULL AND v_employee.separation_date<p_attendance_date) THEN
+ IF NOT FOUND OR v_employee.appointment_date>p_attendance_date
+  OR (v_employee.separation_date IS NOT NULL AND v_employee.separation_date<p_attendance_date) THEN
   RETURN jsonb_build_object('status','not_assigned','reason','Employee is not employed on the requested date.');
  END IF;
- WITH employee_org AS (
+ WITH latest_employee_org AS (
   SELECT DISTINCT ON (a.employee_id) a.organisational_unit_id
   FROM public.hr_employee_assignments a
   WHERE a.employee_id=p_employee_id AND a.effective_from<=p_attendance_date
   ORDER BY a.employee_id,a.effective_from DESC,a.created_at DESC
+ ), employee_org AS (
+  SELECT l.organisational_unit_id FROM latest_employee_org l
+  JOIN public.hr_organisational_units u ON u.id=l.organisational_unit_id
+  WHERE u.is_active AND u.effective_from<=p_attendance_date
+   AND (u.effective_to IS NULL OR u.effective_to>=p_attendance_date)
  ), candidates AS (
   SELECT 1 AS priority,'individual'::text AS scope,a.id AS assignment_id,a.schedule_id
   FROM public.attendance_schedule_assignments a
@@ -186,6 +192,7 @@ BEGIN
   FROM public.attendance_shared_schedule_assignments a
   JOIN public.attendance_shared_schedule_assignment_decisions d ON d.assignment_id=a.id AND d.decision='approved'
   JOIN public.attendance_schedule_group_members gm ON gm.group_id=a.group_id
+  JOIN public.attendance_schedule_group_member_decisions md ON md.membership_id=gm.id AND md.decision='approved'
   WHERE a.assignment_scope='group' AND gm.employee_id=p_employee_id
    AND gm.effective_from<=p_attendance_date AND (gm.effective_to IS NULL OR gm.effective_to>=p_attendance_date)
    AND a.effective_from<=p_attendance_date AND (a.effective_to IS NULL OR a.effective_to>=p_attendance_date)
@@ -196,18 +203,16 @@ BEGIN
   JOIN employee_org eo ON eo.organisational_unit_id=a.organisational_unit_id
   WHERE a.assignment_scope='department' AND a.effective_from<=p_attendance_date
    AND (a.effective_to IS NULL OR a.effective_to>=p_attendance_date)
- ), best AS (
-  SELECT * FROM candidates WHERE priority=(SELECT min(priority) FROM candidates)
- )
+ ), best AS (SELECT * FROM candidates WHERE priority=(SELECT min(priority) FROM candidates))
  SELECT count(*),CASE WHEN count(*)=1 THEN jsonb_build_object(
-  'status','assigned','scope',(array_agg(scope))[1],'assignment_id',(array_agg(assignment_id))[1]::text,'schedule_id',(array_agg(schedule_id))[1]::text
+  'status','assigned','scope',(array_agg(scope))[1],
+  'assignment_id',(array_agg(assignment_id))[1]::text,'schedule_id',(array_agg(schedule_id))[1]::text
  ) ELSE NULL END INTO v_count,v_result FROM best;
  IF v_count=0 THEN RETURN jsonb_build_object('status','not_assigned','reason','No approved effective schedule assignment resolves for this employee and date.'); END IF;
  IF v_count>1 THEN RETURN jsonb_build_object('status','ambiguous','reason','More than one approved schedule assignment matches at the same precedence.'); END IF;
  RETURN v_result;
 END $$;
 ALTER FUNCTION public.attendance_resolved_schedule(uuid,date) OWNER TO postgres;
-
 CREATE OR REPLACE FUNCTION public.attendance_effective_operating_mode(p_employee_id uuid,p_effective_date date)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
 AS $$
