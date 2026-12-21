@@ -118,6 +118,7 @@ CREATE TABLE public.attendance_calculation_runs(
  source_mode text NOT NULL CHECK(source_mode IN('manual','biometric')),
  schedule_assignment_id uuid,
  schedule_assignment_scope text CHECK(schedule_assignment_scope IS NULL OR schedule_assignment_scope IN('individual','group','department')),
+ source_record_id uuid REFERENCES public.attendance_daily_records(id) ON DELETE RESTRICT,
  schedule_id uuid REFERENCES public.attendance_work_schedules(id) ON DELETE RESTRICT,
  schedule_policy_setting_id uuid REFERENCES public.institutional_policy_settings(id) ON DELETE RESTRICT,
  calculation_rules_setting_id uuid REFERENCES public.institutional_policy_settings(id) ON DELETE RESTRICT,
@@ -197,7 +198,8 @@ CREATE OR REPLACE FUNCTION public.attendance_calculate_day(
 AS $$
 DECLARE
  v_mode jsonb; v_schedule_resolution jsonb; v_rules_context jsonb; v_rules jsonb;
- v_schedule public.attendance_work_schedules%ROWTYPE; v_run_id uuid;
+ v_schedule public.attendance_work_schedules%ROWTYPE; v_manual_record public.attendance_effective_daily_records%ROWTYPE; v_run_id uuid;
+ v_manual_policy jsonb; v_manual_status jsonb; v_source_record_id uuid;
  v_classification text:='needs_review'; v_reason text:='Attendance calculation requires review.';
  v_sessions jsonb:=COALESCE(p_sessions,'[]'::jsonb); v_events jsonb:='[]'::jsonb;
  v_expected jsonb:='[]'::jsonb; v_expected_count integer:=0; v_session_count integer:=0;
@@ -219,6 +221,7 @@ BEGIN
  IF p_employee_id IS NULL OR p_attendance_date IS NULL OR p_source_mode IS NULL OR p_source_mode NOT IN('manual','biometric') THEN RAISE EXCEPTION 'Employee, date and source mode are required.'; END IF;
  IF p_evidence_complete AND NOT public.has_permission('attendance','confirm_evidence') THEN RAISE EXCEPTION 'Evidence completeness confirmation permission is required.' USING ERRCODE='42501'; END IF;
  IF p_source_mode='manual' AND (p_biometric_event_ids IS NOT NULL AND cardinality(p_biometric_event_ids)>0) THEN RAISE EXCEPTION 'Manual calculations cannot include biometric event references.'; END IF;
+ IF p_source_mode='manual' AND jsonb_array_length(COALESCE(p_sessions,'[]'::jsonb))>0 THEN RAISE EXCEPTION 'Manual calculations must use an approved Attendance Register record, not client-supplied sessions.'; END IF;
  IF p_source_mode='biometric' AND (p_sessions IS NOT NULL AND jsonb_array_length(COALESCE(p_sessions,'[]'::jsonb))>0) THEN RAISE EXCEPTION 'Biometric calculations must use approved biometric event references.'; END IF;
  IF jsonb_typeof(v_sessions)<>'array' OR jsonb_array_length(v_sessions)>64 THEN RAISE EXCEPTION 'Attendance sessions must be a JSON array within the supported bound.'; END IF;
  v_mode:=public.attendance_effective_operating_mode(p_employee_id,p_attendance_date);
@@ -289,12 +292,263 @@ BEGIN
  v_expected_count:=jsonb_array_length(v_expected);
  -- Manual sessions are sanitized check-in/check-out pairs. Biometric sessions are built only from approved events.
  IF p_source_mode='manual' THEN
+  SELECT * INTO v_manual_record FROM public.attendance_effective_daily_records r
+  WHERE r.employee_id=p_employee_id AND r.attendance_date=p_attendance_date
+  ORDER BY r.version DESC LIMIT 1;
+  IF NOT FOUND THEN
+   v_classification:='needs_review';v_reason:='No approved manual Attendance Register record exists for this employee and date.';EXIT calc_block;
+  END IF;
+  v_source_record_id:=v_manual_record.id;
+  v_sessions:=v_manual_record.sessions;
+  SELECT s.value_text::jsonb INTO v_manual_policy FROM public.institutional_policy_settings s
+  WHERE s.id=(SELECT r.policy_setting_id FROM public.attendance_daily_records r WHERE r.id=v_manual_record.id);
+  SELECT value INTO v_manual_status FROM jsonb_array_elements(v_manual_policy->'attendance_statuses')
+  WHERE value->>'value'=v_manual_record.attendance_status;
+  IF v_manual_status->>'classification'='full_day_absence' THEN
+   IF v_absence->>'full_day_condition' IS DISTINCT FROM 'no_valid_sessions' OR jsonb_array_length(v_sessions)>0 THEN
+    v_classification:='needs_configuration';v_reason:='The approved absence status, empty session evidence and full-day absence rule do not agree.';EXIT calc_block;
+   END IF;
+   v_classification:='full_day_absence';v_reason:='Full-day absence is based on an approved manual Attendance Register status.';EXIT calc_block;
+  ELSIF v_manual_status->>'classification'='partial_absence' THEN
+   IF v_absence->>'partial_session_condition' IS DISTINCT FROM 'one_or_more_required_shifts_missing' THEN
+    v_classification:='needs_configuration';v_reason:='Partial-session absence is not configured for approved manual statuses.';EXIT calc_block;
+   END IF;
+   IF NOT p_evidence_complete THEN
+    v_classification:='needs_review';v_reason:='The approved partial-absence status still requires explicit evidence-completeness confirmation.';EXIT calc_block;
+   END IF;
+   v_classification:='partial_absence';v_reason:='Partial absence is based on an approved manual Attendance Register status and confirmed evidence.';EXIT calc_block;
+  END IF;
   IF EXISTS(SELECT 1 FROM jsonb_array_elements(v_sessions) x(value)
    WHERE jsonb_typeof(x.value) IS DISTINCT FROM 'object' OR NOT(x.value ?& ARRAY['check_in_at','check_out_at'])
     OR (x.value-ARRAY['check_in_at','check_out_at'])<>'{}'::jsonb
-    OR COALESCE(x.value->>'check_in_at','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*(Z|[+-][0-9]{2}:[0-9]{2})$'
-    OR COALESCE(x.value->>'check_out_at','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*(Z|[+-][0-9]{2}:[0-9]{2})$') THEN
-   v_classification:='needs_review';v_reason:='One or more manual sessions are malformed or lack explicit timezone offsets.';EXIT calc_block;
+    OR COALESCE(x.value->>'check_in_at','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*(Z|[+-][0-9]{2}:[0-9]{2})
+  IF p_biometric_event_ids IS NULL OR cardinality(p_biometric_event_ids)=0 OR cardinality(p_biometric_event_ids)>128 THEN
+   v_classification:='needs_review';v_reason:='Select approved biometric event references before calculation.';EXIT calc_block;
+  END IF;
+  WITH selected AS(
+   SELECT e.id,e.occurred_at,e.event_kind,row_number() OVER(ORDER BY e.occurred_at,e.id) rn
+   FROM public.attendance_biometric_events e
+   JOIN public.attendance_biometric_event_decisions d ON d.event_id=e.id AND d.decision='accepted'
+   WHERE e.id=ANY(p_biometric_event_ids) AND e.employee_id=p_employee_id AND e.event_status='mapped'
+  )
+  SELECT count(*),COALESCE(jsonb_agg(to_jsonb(id) ORDER BY rn),'[]'::jsonb)
+  INTO v_event_count,v_event_ids FROM selected;
+  IF v_event_count<>cardinality(p_biometric_event_ids) OR v_event_count%2<>0 OR EXISTS(
+   SELECT 1 FROM jsonb_array_elements(v_event_ids) WITH ORDINALITY a(value,ord)
+   WHERE a.value->>'event_kind'='unknown'
+  ) THEN v_classification:='needs_review';v_reason:='Biometric event references are incomplete, unapproved, duplicated or ambiguous.';EXIT calc_block; END IF;
+  WITH selected AS(
+   SELECT e.occurred_at,e.event_kind,row_number() OVER(ORDER BY e.occurred_at,e.id) rn
+   FROM public.attendance_biometric_events e
+   JOIN public.attendance_biometric_event_decisions d ON d.event_id=e.id AND d.decision='accepted'
+   WHERE e.id=ANY(p_biometric_event_ids) AND e.employee_id=p_employee_id AND e.event_status='mapped'
+  )
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('check_in_at',a.occurred_at,'check_out_at',b.occurred_at) ORDER BY a.rn),'[]'::jsonb)
+  INTO v_sessions FROM selected a JOIN selected b ON b.rn=a.rn+1
+  WHERE a.rn%2=1 AND a.event_kind='entry' AND b.event_kind='exit';
+  IF jsonb_array_length(v_sessions)*2<>v_event_count THEN v_classification:='needs_review';v_reason:='Biometric events do not form complete ordered entry and exit pairs.';EXIT calc_block; END IF;
+ END IF;
+ v_session_count:=jsonb_array_length(v_sessions);
+ IF v_expected_count=0 THEN
+  IF v_session_count=0 THEN v_classification:='non_working_day';v_reason:='The approved employee schedule defines no shifts for this weekday.';
+  ELSE v_classification:='needs_review';v_reason:='Attendance events exist on a day with no scheduled shifts.'; END IF;
+  EXIT calc_block;
+ END IF;
+ IF v_session_count=0 THEN
+  IF p_source_mode='manual' THEN
+   v_classification:='needs_review';v_reason:='An approved manual record without sessions must carry an explicitly configured absence status; missing punches alone are not absence.';EXIT calc_block;
+  END IF;
+  IF NOT p_evidence_complete THEN v_classification:='needs_review';v_reason:='No attendance events are present and evidence completeness has not been confirmed.';EXIT calc_block; END IF;
+  IF v_absence->>'full_day_condition' IS DISTINCT FROM 'no_valid_sessions' THEN v_classification:='needs_configuration';v_reason:='Full-day absence conditions are not configured.';EXIT calc_block; END IF;
+  v_classification:='full_day_absence';v_reason:='No valid biometric sessions were recorded after evidence completeness was confirmed.';EXIT calc_block;
+ END IF;
+ IF v_session_count<v_expected_count THEN
+  IF NOT p_evidence_complete THEN v_classification:='needs_review';v_reason:='Some expected shifts have no matching attendance session and evidence is incomplete.';EXIT calc_block; END IF;
+  IF v_absence->>'partial_session_condition' IS NULL THEN v_classification:='needs_configuration';v_reason:='Partial-session absence conditions are not configured.';EXIT calc_block; END IF;
+  v_classification:='partial_absence';v_reason:='One or more required shifts have no complete session after evidence completeness was confirmed.';EXIT calc_block;
+ END IF;
+ IF v_session_count<>v_expected_count THEN v_classification:='needs_review';v_reason:='The number of attendance sessions does not match the approved schedule shifts.';EXIT calc_block; END IF;
+ IF jsonb_typeof(v_lateness->'enabled') IS DISTINCT FROM 'boolean' OR jsonb_typeof(v_early_rules->'enabled') IS DISTINCT FROM 'boolean' THEN
+  v_classification:='needs_configuration';v_reason:='Lateness and early-departure activation must be explicitly configured.';EXIT calc_block;
+ END IF;
+ IF (v_lateness->>'enabled')::boolean AND (jsonb_typeof(v_lateness->'grace_period_minutes')<>'number' OR jsonb_typeof(v_lateness->'rounding_method') IS DISTINCT FROM 'string'
+  OR (v_lateness->>'rounding_method')<>'none' AND jsonb_typeof(v_lateness->'rounding_interval_minutes') IS DISTINCT FROM 'number') THEN
+  v_classification:='needs_configuration';v_reason:='Enabled lateness rules require a grace period and complete rounding settings.';EXIT calc_block;
+ END IF;
+ IF (v_early_rules->>'enabled')::boolean AND (jsonb_typeof(v_early_rules->'threshold_minutes')<>'number' OR jsonb_typeof(v_early_rules->'rounding_method') IS DISTINCT FROM 'string'
+  OR (v_early_rules->>'rounding_method')<>'none' AND jsonb_typeof(v_early_rules->'rounding_interval_minutes') IS DISTINCT FROM 'number') THEN
+  v_classification:='needs_configuration';v_reason:='Enabled early-departure rules require a threshold and complete rounding settings.';EXIT calc_block;
+ END IF;
+ FOR v_shift IN SELECT value FROM jsonb_array_elements(v_expected) LOOP
+  v_index:=v_index+1;v_session:=v_sessions->(v_index-1);
+  v_expected_start:=(v_shift->>'start_at')::timestamptz;v_expected_end:=(v_shift->>'end_at')::timestamptz;
+  v_check_in:=(v_session->>'check_in_at')::timestamptz;v_check_out:=(v_session->>'check_out_at')::timestamptz;
+  IF v_check_out<=v_check_in THEN v_classification:='needs_review';v_reason:='A session end must be after its start.';EXIT calc_block; END IF;
+  IF v_check_in>=v_expected_end OR v_check_out<=v_expected_start THEN v_classification:='needs_review';v_reason:='An attendance session does not overlap its resolved scheduled shift.';EXIT calc_block; END IF;
+  v_late:=greatest(0,ceil(extract(epoch FROM (v_check_in-v_expected_start))/60)::integer);
+  v_early:=greatest(0,ceil(extract(epoch FROM (v_expected_end-v_check_out))/60)::integer);
+  IF (v_lateness->>'enabled')::boolean THEN
+   v_late:=private.round_attendance_minutes(v_late,v_lateness->>'rounding_method',NULLIF(v_lateness->>'rounding_interval_minutes','')::integer);
+   IF v_late<=(v_lateness->>'grace_period_minutes')::integer THEN v_late:=0; END IF;
+  ELSE v_late:=0; END IF;
+  IF (v_early_rules->>'enabled')::boolean THEN
+   v_early:=private.round_attendance_minutes(v_early,v_early_rules->>'rounding_method',NULLIF(v_early_rules->>'rounding_interval_minutes','')::integer);
+   IF v_early<=(v_early_rules->>'threshold_minutes')::integer THEN v_early:=0; END IF;
+  ELSE v_early:=0; END IF;
+  v_late_total:=v_late_total+v_late;v_early_total:=v_early_total+v_early;
+ END LOOP;
+ IF v_late_total>0 AND v_early_total>0 THEN v_classification:='late_and_early_departure';
+ ELSIF v_late_total>0 THEN v_classification:='late';
+ ELSIF v_early_total>0 THEN v_classification:='early_departure';
+ ELSE v_classification:='on_time'; END IF;
+ v_reason:='Attendance sessions were compared with the approved effective schedule and calculation policy.';
+ v_metrics:=jsonb_build_object('expected_shifts',v_expected_count,'observed_sessions',v_session_count,'lateness_minutes',v_late_total,'early_departure_minutes',v_early_total,'schedule_time_zone',v_schedule.time_zone);
+ END calc_block;
+ INSERT INTO public.attendance_calculation_runs(employee_id,attendance_date,source_mode,schedule_assignment_id,schedule_assignment_scope,source_record_id,schedule_id,schedule_policy_setting_id,calculation_rules_setting_id,operating_mode_assignment_id,source_event_ids,source_sessions,evidence_complete,classification,metrics,reason,created_by)
+ VALUES(p_employee_id,p_attendance_date,p_source_mode,v_assignment_id,v_assignment_scope,v_source_record_id,v_schedule_id,v_schedule_policy_id,v_rules_id,v_mode_assignment_id,
+  v_event_ids,v_sessions,p_evidence_complete,v_classification,v_metrics,v_reason,auth.uid())
+ RETURNING id INTO v_run_id;
+ RETURN jsonb_build_object('id',v_run_id,'classification',v_classification,'reason',v_reason,'metrics',v_metrics,'schedule_id',v_schedule_id,'schedule_assignment_id',v_assignment_id,'schedule_assignment_scope',v_assignment_scope,'rules_setting_id',v_rules_id);
+END $$;
+ALTER FUNCTION public.attendance_calculate_day(uuid,date,text,jsonb,uuid[],boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_calculate_day(uuid,date,text,jsonb,uuid[],boolean) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_calculate_day(uuid,date,text,jsonb,uuid[],boolean) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.attendance_calculation_event_options(p_employee_id uuid,p_attendance_date date)
+RETURNS TABLE(id uuid,occurred_at timestamptz,event_kind text,device_code text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
+AS $$
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','calculate') OR NOT public.has_permission('attendance','view') OR NOT public.has_permission('hr','view') THEN
+  RAISE EXCEPTION 'Attendance calculation and HR view permissions are required.' USING ERRCODE='42501';
+ END IF;
+ IF p_employee_id IS NULL OR p_attendance_date IS NULL THEN RAISE EXCEPTION 'Employee and attendance date are required.'; END IF;
+ RETURN QUERY
+ SELECT e.id,e.occurred_at,e.event_kind,d.device_code
+ FROM public.attendance_biometric_events e
+ JOIN public.attendance_biometric_event_decisions ed ON ed.event_id=e.id AND ed.decision='accepted'
+ JOIN public.attendance_biometric_devices d ON d.id=e.device_id
+ WHERE e.employee_id=p_employee_id AND e.event_status='mapped'
+  AND (e.occurred_at AT TIME ZONE d.timezone_name)::date=p_attendance_date
+ ORDER BY e.occurred_at,e.id;
+END $$;
+ALTER FUNCTION public.attendance_calculation_event_options(uuid,date) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_calculation_event_options(uuid,date) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_calculation_event_options(uuid,date) TO authenticated;
+
+    OR COALESCE(x.value->>'check_out_at','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*(Z|[+-][0-9]{2}:[0-9]{2})
+  IF p_biometric_event_ids IS NULL OR cardinality(p_biometric_event_ids)=0 OR cardinality(p_biometric_event_ids)>128 THEN
+   v_classification:='needs_review';v_reason:='Select approved biometric event references before calculation.';EXIT calc_block;
+  END IF;
+  WITH selected AS(
+   SELECT e.id,e.occurred_at,e.event_kind,row_number() OVER(ORDER BY e.occurred_at,e.id) rn
+   FROM public.attendance_biometric_events e
+   JOIN public.attendance_biometric_event_decisions d ON d.event_id=e.id AND d.decision='accepted'
+   WHERE e.id=ANY(p_biometric_event_ids) AND e.employee_id=p_employee_id AND e.event_status='mapped'
+  )
+  SELECT count(*),COALESCE(jsonb_agg(to_jsonb(id) ORDER BY rn),'[]'::jsonb)
+  INTO v_event_count,v_event_ids FROM selected;
+  IF v_event_count<>cardinality(p_biometric_event_ids) OR v_event_count%2<>0 OR EXISTS(
+   SELECT 1 FROM jsonb_array_elements(v_event_ids) WITH ORDINALITY a(value,ord)
+   WHERE a.value->>'event_kind'='unknown'
+  ) THEN v_classification:='needs_review';v_reason:='Biometric event references are incomplete, unapproved, duplicated or ambiguous.';EXIT calc_block; END IF;
+  WITH selected AS(
+   SELECT e.occurred_at,e.event_kind,row_number() OVER(ORDER BY e.occurred_at,e.id) rn
+   FROM public.attendance_biometric_events e
+   JOIN public.attendance_biometric_event_decisions d ON d.event_id=e.id AND d.decision='accepted'
+   WHERE e.id=ANY(p_biometric_event_ids) AND e.employee_id=p_employee_id AND e.event_status='mapped'
+  )
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('check_in_at',a.occurred_at,'check_out_at',b.occurred_at) ORDER BY a.rn),'[]'::jsonb)
+  INTO v_sessions FROM selected a JOIN selected b ON b.rn=a.rn+1
+  WHERE a.rn%2=1 AND a.event_kind='entry' AND b.event_kind='exit';
+  IF jsonb_array_length(v_sessions)*2<>v_event_count THEN v_classification:='needs_review';v_reason:='Biometric events do not form complete ordered entry and exit pairs.';EXIT calc_block; END IF;
+ END IF;
+ v_session_count:=jsonb_array_length(v_sessions);
+ IF v_expected_count=0 THEN
+  IF v_session_count=0 THEN v_classification:='non_working_day';v_reason:='The approved employee schedule defines no shifts for this weekday.';
+  ELSE v_classification:='needs_review';v_reason:='Attendance events exist on a day with no scheduled shifts.'; END IF;
+  EXIT calc_block;
+ END IF;
+ IF v_session_count=0 THEN
+  IF NOT p_evidence_complete THEN v_classification:='needs_review';v_reason:='No attendance events are present and evidence completeness has not been confirmed.';EXIT calc_block; END IF;
+  IF v_absence->>'full_day_condition' IS NULL THEN v_classification:='needs_configuration';v_reason:='Full-day absence conditions are not configured.';EXIT calc_block; END IF;
+  v_classification:='full_day_absence';v_reason:='No valid sessions were recorded after evidence completeness was confirmed.';EXIT calc_block;
+ END IF;
+ IF v_session_count<v_expected_count THEN
+  IF NOT p_evidence_complete THEN v_classification:='needs_review';v_reason:='Some expected shifts have no matching attendance session and evidence is incomplete.';EXIT calc_block; END IF;
+  IF v_absence->>'partial_session_condition' IS NULL THEN v_classification:='needs_configuration';v_reason:='Partial-session absence conditions are not configured.';EXIT calc_block; END IF;
+  v_classification:='partial_absence';v_reason:='One or more required shifts have no complete session after evidence completeness was confirmed.';EXIT calc_block;
+ END IF;
+ IF v_session_count<>v_expected_count THEN v_classification:='needs_review';v_reason:='The number of attendance sessions does not match the approved schedule shifts.';EXIT calc_block; END IF;
+ IF jsonb_typeof(v_lateness->'enabled') IS DISTINCT FROM 'boolean' OR jsonb_typeof(v_early_rules->'enabled') IS DISTINCT FROM 'boolean' THEN
+  v_classification:='needs_configuration';v_reason:='Lateness and early-departure activation must be explicitly configured.';EXIT calc_block;
+ END IF;
+ IF (v_lateness->>'enabled')::boolean AND (jsonb_typeof(v_lateness->'grace_period_minutes')<>'number' OR jsonb_typeof(v_lateness->'rounding_method') IS DISTINCT FROM 'string'
+  OR (v_lateness->>'rounding_method')<>'none' AND jsonb_typeof(v_lateness->'rounding_interval_minutes') IS DISTINCT FROM 'number') THEN
+  v_classification:='needs_configuration';v_reason:='Enabled lateness rules require a grace period and complete rounding settings.';EXIT calc_block;
+ END IF;
+ IF (v_early_rules->>'enabled')::boolean AND (jsonb_typeof(v_early_rules->'threshold_minutes')<>'number' OR jsonb_typeof(v_early_rules->'rounding_method') IS DISTINCT FROM 'string'
+  OR (v_early_rules->>'rounding_method')<>'none' AND jsonb_typeof(v_early_rules->'rounding_interval_minutes') IS DISTINCT FROM 'number') THEN
+  v_classification:='needs_configuration';v_reason:='Enabled early-departure rules require a threshold and complete rounding settings.';EXIT calc_block;
+ END IF;
+ FOR v_shift IN SELECT value FROM jsonb_array_elements(v_expected) LOOP
+  v_index:=v_index+1;v_session:=v_sessions->(v_index-1);
+  v_expected_start:=(v_shift->>'start_at')::timestamptz;v_expected_end:=(v_shift->>'end_at')::timestamptz;
+  v_check_in:=(v_session->>'check_in_at')::timestamptz;v_check_out:=(v_session->>'check_out_at')::timestamptz;
+  IF v_check_out<=v_check_in THEN v_classification:='needs_review';v_reason:='A session end must be after its start.';EXIT calc_block; END IF;
+  IF v_check_in>=v_expected_end OR v_check_out<=v_expected_start THEN v_classification:='needs_review';v_reason:='An attendance session does not overlap its resolved scheduled shift.';EXIT calc_block; END IF;
+  v_late:=greatest(0,ceil(extract(epoch FROM (v_check_in-v_expected_start))/60)::integer);
+  v_early:=greatest(0,ceil(extract(epoch FROM (v_expected_end-v_check_out))/60)::integer);
+  IF (v_lateness->>'enabled')::boolean THEN
+   v_late:=private.round_attendance_minutes(v_late,v_lateness->>'rounding_method',NULLIF(v_lateness->>'rounding_interval_minutes','')::integer);
+   IF v_late<=(v_lateness->>'grace_period_minutes')::integer THEN v_late:=0; END IF;
+  ELSE v_late:=0; END IF;
+  IF (v_early_rules->>'enabled')::boolean THEN
+   v_early:=private.round_attendance_minutes(v_early,v_early_rules->>'rounding_method',NULLIF(v_early_rules->>'rounding_interval_minutes','')::integer);
+   IF v_early<=(v_early_rules->>'threshold_minutes')::integer THEN v_early:=0; END IF;
+  ELSE v_early:=0; END IF;
+  v_late_total:=v_late_total+v_late;v_early_total:=v_early_total+v_early;
+ END LOOP;
+ IF v_late_total>0 AND v_early_total>0 THEN v_classification:='late_and_early_departure';
+ ELSIF v_late_total>0 THEN v_classification:='late';
+ ELSIF v_early_total>0 THEN v_classification:='early_departure';
+ ELSE v_classification:='on_time'; END IF;
+ v_reason:='Attendance sessions were compared with the approved effective schedule and calculation policy.';
+ v_metrics:=jsonb_build_object('expected_shifts',v_expected_count,'observed_sessions',v_session_count,'lateness_minutes',v_late_total,'early_departure_minutes',v_early_total,'schedule_time_zone',v_schedule.time_zone);
+ END calc_block;
+ INSERT INTO public.attendance_calculation_runs(employee_id,attendance_date,source_mode,schedule_assignment_id,schedule_assignment_scope,schedule_id,schedule_policy_setting_id,calculation_rules_setting_id,operating_mode_assignment_id,source_event_ids,source_sessions,evidence_complete,classification,metrics,reason,created_by)
+ VALUES(p_employee_id,p_attendance_date,p_source_mode,v_assignment_id,v_assignment_scope,v_schedule_id,v_schedule_policy_id,v_rules_id,v_mode_assignment_id,
+  v_event_ids,v_sessions,p_evidence_complete,v_classification,v_metrics,v_reason,auth.uid())
+ RETURNING id INTO v_run_id;
+ RETURN jsonb_build_object('id',v_run_id,'classification',v_classification,'reason',v_reason,'metrics',v_metrics,'schedule_id',v_schedule_id,'schedule_assignment_id',v_assignment_id,'schedule_assignment_scope',v_assignment_scope,'rules_setting_id',v_rules_id);
+END $$;
+ALTER FUNCTION public.attendance_calculate_day(uuid,date,text,jsonb,uuid[],boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_calculate_day(uuid,date,text,jsonb,uuid[],boolean) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_calculate_day(uuid,date,text,jsonb,uuid[],boolean) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.attendance_calculation_event_options(p_employee_id uuid,p_attendance_date date)
+RETURNS TABLE(id uuid,occurred_at timestamptz,event_kind text,device_code text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
+AS $$
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','calculate') OR NOT public.has_permission('attendance','view') OR NOT public.has_permission('hr','view') THEN
+  RAISE EXCEPTION 'Attendance calculation and HR view permissions are required.' USING ERRCODE='42501';
+ END IF;
+ IF p_employee_id IS NULL OR p_attendance_date IS NULL THEN RAISE EXCEPTION 'Employee and attendance date are required.'; END IF;
+ RETURN QUERY
+ SELECT e.id,e.occurred_at,e.event_kind,d.device_code
+ FROM public.attendance_biometric_events e
+ JOIN public.attendance_biometric_event_decisions ed ON ed.event_id=e.id AND ed.decision='accepted'
+ JOIN public.attendance_biometric_devices d ON d.id=e.device_id
+ WHERE e.employee_id=p_employee_id AND e.event_status='mapped'
+  AND (e.occurred_at AT TIME ZONE d.timezone_name)::date=p_attendance_date
+ ORDER BY e.occurred_at,e.id;
+END $$;
+ALTER FUNCTION public.attendance_calculation_event_options(uuid,date) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_calculation_event_options(uuid,date) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_calculation_event_options(uuid,date) TO authenticated;
+) THEN
+   v_classification:='needs_review';v_reason:='The approved manual register sessions are malformed or lack explicit timezone offsets.';EXIT calc_block;
   END IF;
   SELECT COALESCE(jsonb_agg(x.value ORDER BY (x.value->>'check_in_at')::timestamptz),'[]'::jsonb) INTO v_sessions FROM jsonb_array_elements(v_sessions) x(value);
  ELSE
