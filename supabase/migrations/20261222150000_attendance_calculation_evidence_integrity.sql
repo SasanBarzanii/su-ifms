@@ -53,6 +53,8 @@ BEGIN
     OR NOT NEW.evidence_complete THEN
     RAISE EXCEPTION 'Partial absence requires an approved partial-absence status, fewer sessions than scheduled shifts and confirmed evidence.';
    END IF;
+  ELSIF NEW.classification IN('holiday_exempt','approved_leave_exempt','non_working_day','needs_review','needs_configuration','rules_not_configured','not_assigned','ambiguous_schedule','mode_not_configured','mode_mismatch','ambiguous_calendar','partial_leave_requires_review') THEN
+   NULL;
   ELSIF v_status->>'classification' IN('full_day_absence','partial_absence') THEN
    RAISE EXCEPTION 'The calculation classification does not match the approved manual Attendance Register status.';
   END IF;
