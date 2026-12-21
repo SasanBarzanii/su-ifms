@@ -31,12 +31,12 @@ export default function AttendanceCalculationsPanel({permissions,language}:{perm
    const [pj,rj]=await Promise.all([p.json(),r.json()]);
    if(!p.ok||!r.ok)throw new Error(pj.error||rj.error||t.failed);
    setPolicies(pj.policies??[]);setRuns(rj.runs??[]);
-   if(canPolicy){
+   if(canPolicy||canCalculate){
     const o=await fetch("/api/attendance/calculation-policy-options",{cache:"no-store"}),oj=await o.json();if(!o.ok)throw new Error(oj.error||t.failed);
     setEmployees(oj.employees??[]);setGroups(oj.groups??[]);setDepartments(oj.departments??[]);
    }
   }catch(e){setError(e instanceof Error?e.message:t.failed);}finally{setLoading(false);}
- },[canPolicy,t.failed]);
+ },[canPolicy,canCalculate,t.failed]);
  useEffect(()=>{void load();},[load]);
  const scopeOptions:[Scope,string][]=[["employee",t.employee],["group",t.group],["department",t.department],["employee_rank",t.rank],["employee_category",t.category],["university",t.university]];
  const post=async(url:string,body:Record<string,unknown>,success:string)=>{
