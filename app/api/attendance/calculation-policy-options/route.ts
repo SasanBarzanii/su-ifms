@@ -3,7 +3,7 @@ import {createClient} from "@/src/lib/supabase-server";
 import {requirePermission} from "@/src/lib/authorization";
 export async function GET(){
  try{
-  if(!(await requirePermission("attendance","manage_calculation_policies"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Calculation policy management and HR view permissions are required."},{status:403});
+  const [manage,calculate,view,hr]=await Promise.all([requirePermission("attendance","manage_calculation_policies"),requirePermission("attendance","calculate"),requirePermission("attendance","view"),requirePermission("hr","view")]);\n  if((!manage&&!calculate)||!view||!hr)return NextResponse.json({error:"Attendance calculation and HR view permissions are required."},{status:403});
   const s=await createClient();
   const [e,g,u]=await Promise.all([
    s.rpc("attendance_employee_directory_options"),
@@ -11,6 +11,6 @@ export async function GET(){
    s.from("hr_organisational_units").select("id,unit_code,name,name_ku,name_ar").eq("is_active",true).order("name").limit(2000)
   ]);
   if(e.error||g.error||u.error)throw e.error||g.error||u.error;
-  return NextResponse.json({success:true,employees:e.data??[],groups:g.data??[],departments:u.data??[]},{headers:{"Cache-Control":"no-store"}});
+  return NextResponse.json({success:true,employees:(e.data??[]).map((x:Record<string,unknown>)=>({id:x.id,employee_number:x.employee_number,name:x.full_name})),groups:g.data??[],departments:u.data??[]},{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Attendance calculation policy target options failed.");return NextResponse.json({error:"Unable to retrieve calculation policy targets."},{status:500});}
 }
