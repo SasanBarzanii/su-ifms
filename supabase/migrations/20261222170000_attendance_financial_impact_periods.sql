@@ -382,7 +382,7 @@ BEGIN
  SELECT id INTO v_supersedes FROM public.attendance_financial_impact_periods
  WHERE employee_id=p_employee_id AND period_start=p_period_start AND period_end=p_period_end ORDER BY version DESC LIMIT 1;
  INSERT INTO public.attendance_financial_impact_periods(employee_id,period_start,period_end,version,supersedes_id,period_status,total_amount,currency_code,impact_ids,calculation_run_ids,breakdown,reason,created_by)
- VALUES(p_employee_id,p_period_start,p_period_end,v_version,v_supersedes,v_status,v_total,v_currency,v_impact_ids,v_run_ids,v_breakdown,
+ VALUES(p_employee_id,p_period_start,p_period_end,v_version,v_supersedes,v_status,v_total,v_currency,v_impact_ids,v_run_ids,jsonb_build_object('items',v_breakdown),
   CASE WHEN cardinality(v_reasons)=0 THEN 'All scheduled work dates and approved financial impacts are complete.' ELSE array_to_string(v_reasons,' ') END,auth.uid())
  RETURNING id INTO v_period_id;
  RETURN jsonb_build_object('id',v_period_id,'period_status',v_status,'total_amount',v_total,'currency_code',v_currency,'version',v_version,'reason',CASE WHEN cardinality(v_reasons)=0 THEN 'All scheduled work dates and approved financial impacts are complete.' ELSE array_to_string(v_reasons,' ') END);
