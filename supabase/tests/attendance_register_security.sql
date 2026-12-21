@@ -58,6 +58,8 @@ BEGIN
   OR position('decision' in view_def)=0 OR NOT has_table_privilege('authenticated','public.attendance_effective_daily_records','SELECT') THEN
   RAISE EXCEPTION 'The effective Attendance view must respect invoker permissions and expose approved data only';
  END IF;
+ SELECT pg_get_functiondef('private.audit_attendance_record()'::regprocedure) INTO def;
+ IF position('attendance' in def)=0 OR position('NEW.id' in def)=0 THEN RAISE EXCEPTION 'Attendance audit events must use the dedicated attendance module.'; END IF;
  IF NOT has_function_privilege('authenticated','public.attendance_record_employee_options(date)','EXECUTE') THEN
   RAISE EXCEPTION 'Attendance employee options RPC must be granted to authenticated users';
  END IF;
