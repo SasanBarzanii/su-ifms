@@ -322,7 +322,101 @@ BEGIN
   IF EXISTS(SELECT 1 FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at text,event_kind text)
    WHERE x.source_event_key IS NULL OR length(btrim(x.source_event_key))<>64 OR x.source_event_key !~ '^[0-9a-fA-F]{64}$'
     OR x.device_user_key IS NULL OR length(btrim(x.device_user_key)) NOT BETWEEN 1 AND 200
-    OR x.occurred_at IS NULL OR x.event_kind NOT IN('entry','exit','unknown')) THEN
+    OR x.occurred_at IS NULL OR x.occurred_at !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*(Z|[+-][0-9]{2}:[0-9]{2})
+   RAISE EXCEPTION 'Each event must contain a SHA-256 source fingerprint, device identity key, timestamp and event kind.';
+  END IF;
+  IF EXISTS(SELECT x.source_event_key FROM jsonb_to_recordset(p_events) AS x(source_event_key text)
+   GROUP BY x.source_event_key HAVING count(*)>1) THEN
+   RAISE EXCEPTION 'A batch cannot contain the same source event fingerprint more than once.';
+  END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_device_id::text,0));
+ SELECT count(*) INTO v_duplicates FROM jsonb_to_recordset(p_events) AS x(source_event_key text)
+ WHERE EXISTS(SELECT 1 FROM public.attendance_biometric_events e WHERE e.device_id=p_device_id AND e.source_event_key=x.source_event_key);
+ INSERT INTO public.attendance_biometric_sync_runs(device_id,adapter_key,status,started_at,finished_at,received_count,stored_count,duplicate_count,rejected_count,error_summary,initiated_by)
+ VALUES(p_device_id,p_adapter_key,CASE WHEN p_error_summary IS NULL THEN 'completed' ELSE 'partial' END,
+  p_started_at,p_finished_at,v_received,v_received-v_duplicates,v_duplicates,0,p_error_summary,auth.uid())
+ RETURNING id INTO v_run_id;
+ INSERT INTO public.attendance_biometric_events(sync_run_id,device_id,source_event_key,device_user_key,occurred_at,event_kind,event_status)
+ SELECT v_run_id,p_device_id,x.source_event_key,x.device_user_key,x.occurred_at::timestamptz,x.event_kind,'unmapped'
+ FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at timestamptz,event_kind text)
+ ON CONFLICT(device_id,source_event_key) DO NOTHING;
+ GET DIAGNOSTICS v_stored=ROW_COUNT;
+ IF v_stored<>v_received-v_duplicates THEN RAISE EXCEPTION 'Concurrent event de-duplication changed; retry the batch.'; END IF;
+ RETURN jsonb_build_object('sync_run_id',v_run_id,'received_count',v_received,'stored_count',v_stored,'duplicate_count',v_duplicates,'rejected_count',0);
+END $$;
+ALTER FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,timestamptz,jsonb,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,timestamptz,jsonb,text) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,timestamptz,jsonb,text) TO authenticated;
+) THEN
+  RAISE EXCEPTION 'Each event must contain only a source fingerprint, device identity key, timestamp and event kind.';
+ END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_device_id::text,0));
+ SELECT count(*) INTO v_duplicates FROM jsonb_to_recordset(p_events) AS x(source_event_key text)
+ WHERE EXISTS(SELECT 1 FROM public.attendance_biometric_events e WHERE e.device_id=p_device_id AND e.source_event_key=x.source_event_key);
+ INSERT INTO public.attendance_biometric_sync_runs(device_id,adapter_key,status,started_at,finished_at,received_count,stored_count,duplicate_count,rejected_count,error_summary,initiated_by)
+ VALUES(p_device_id,p_adapter_key,CASE WHEN p_error_summary IS NULL THEN 'completed' ELSE 'partial' END,
+  p_started_at,p_finished_at,v_received,v_received-v_duplicates,v_duplicates,0,p_error_summary,auth.uid())
+ RETURNING id INTO v_run_id;
+ INSERT INTO public.attendance_biometric_events(sync_run_id,device_id,source_event_key,device_user_key,occurred_at,event_kind,event_status)
+ SELECT v_run_id,p_device_id,x.source_event_key,x.device_user_key,x.occurred_at,x.event_kind,'unmapped'
+ FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at timestamptz,event_kind text)
+ ON CONFLICT(device_id,source_event_key) DO NOTHING;
+ GET DIAGNOSTICS v_stored=ROW_COUNT;
+ IF v_stored<>v_received-v_duplicates THEN RAISE EXCEPTION 'Concurrent event de-duplication changed; retry the batch.'; END IF;
+ RETURN jsonb_build_object('sync_run_id',v_run_id,'received_count',v_received,'stored_count',v_stored,'duplicate_count',v_duplicates,'rejected_count',0);
+END $$;
+ALTER FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,timestamptz,jsonb,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,timestamptz,jsonb,text) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,timestamptz,jsonb,text) TO authenticated;
+
+   OR x.device_user_key IS NULL OR length(btrim(x.device_user_key)) NOT BETWEEN 1 AND 200
+   OR x.occurred_at IS NULL OR x.event_kind NOT IN('entry','exit','unknown')) THEN
+  RAISE EXCEPTION 'Each event must contain a SHA-256 source fingerprint, device identity key, timestamp and event kind.';
+ END IF;
+ IF EXISTS(SELECT x.source_event_key FROM jsonb_to_recordset(p_events) AS x(source_event_key text)
+  GROUP BY x.source_event_key HAVING count(*)>1) THEN
+  RAISE EXCEPTION 'A batch cannot contain the same source event fingerprint more than once.';
+ END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_device_id::text,0));
+ SELECT count(*) INTO v_duplicates FROM jsonb_to_recordset(p_events) AS x(source_event_key text)
+ WHERE EXISTS(SELECT 1 FROM public.attendance_biometric_events e WHERE e.device_id=p_device_id AND e.source_event_key=x.source_event_key);
+ INSERT INTO public.attendance_biometric_sync_runs(device_id,adapter_key,status,started_at,finished_at,received_count,stored_count,duplicate_count,rejected_count,error_summary,initiated_by)
+ VALUES(p_device_id,p_adapter_key,CASE WHEN p_error_summary IS NULL THEN 'completed' ELSE 'partial' END,
+  p_started_at,p_finished_at,v_received,v_received-v_duplicates,v_duplicates,0,p_error_summary,auth.uid())
+ RETURNING id INTO v_run_id;
+ INSERT INTO public.attendance_biometric_events(sync_run_id,device_id,source_event_key,device_user_key,occurred_at,event_kind,event_status)
+ SELECT v_run_id,p_device_id,x.source_event_key,x.device_user_key,x.occurred_at,x.event_kind,'unmapped'
+ FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at timestamptz,event_kind text)
+ ON CONFLICT(device_id,source_event_key) DO NOTHING;
+ GET DIAGNOSTICS v_stored=ROW_COUNT;
+ IF v_stored<>v_received-v_duplicates THEN RAISE EXCEPTION 'Concurrent event de-duplication changed; retry the batch.'; END IF;
+ RETURN jsonb_build_object('sync_run_id',v_run_id,'received_count',v_received,'stored_count',v_stored,'duplicate_count',v_duplicates,'rejected_count',0);
+END $$;
+ALTER FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,timestamptz,jsonb,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,timestamptz,jsonb,text) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,timestamptz,jsonb,text) TO authenticated;
+) THEN
+  RAISE EXCEPTION 'Each event must contain only a source fingerprint, device identity key, timestamp and event kind.';
+ END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_device_id::text,0));
+ SELECT count(*) INTO v_duplicates FROM jsonb_to_recordset(p_events) AS x(source_event_key text)
+ WHERE EXISTS(SELECT 1 FROM public.attendance_biometric_events e WHERE e.device_id=p_device_id AND e.source_event_key=x.source_event_key);
+ INSERT INTO public.attendance_biometric_sync_runs(device_id,adapter_key,status,started_at,finished_at,received_count,stored_count,duplicate_count,rejected_count,error_summary,initiated_by)
+ VALUES(p_device_id,p_adapter_key,CASE WHEN p_error_summary IS NULL THEN 'completed' ELSE 'partial' END,
+  p_started_at,p_finished_at,v_received,v_received-v_duplicates,v_duplicates,0,p_error_summary,auth.uid())
+ RETURNING id INTO v_run_id;
+ INSERT INTO public.attendance_biometric_events(sync_run_id,device_id,source_event_key,device_user_key,occurred_at,event_kind,event_status)
+ SELECT v_run_id,p_device_id,x.source_event_key,x.device_user_key,x.occurred_at,x.event_kind,'unmapped'
+ FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at timestamptz,event_kind text)
+ ON CONFLICT(device_id,source_event_key) DO NOTHING;
+ GET DIAGNOSTICS v_stored=ROW_COUNT;
+ IF v_stored<>v_received-v_duplicates THEN RAISE EXCEPTION 'Concurrent event de-duplication changed; retry the batch.'; END IF;
+ RETURN jsonb_build_object('sync_run_id',v_run_id,'received_count',v_received,'stored_count',v_stored,'duplicate_count',v_duplicates,'rejected_count',0);
+END $$;
+ALTER FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,timestamptz,jsonb,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,timestamptz,jsonb,text) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,timestamptz,jsonb,text) TO authenticated;
+ OR x.event_kind NOT IN('entry','exit','unknown')) THEN
    RAISE EXCEPTION 'Each event must contain a SHA-256 source fingerprint, device identity key, timestamp and event kind.';
   END IF;
   IF EXISTS(SELECT x.source_event_key FROM jsonb_to_recordset(p_events) AS x(source_event_key text)
