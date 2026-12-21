@@ -4,7 +4,7 @@ import {requirePermission} from "@/src/lib/authorization";
 const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 export async function POST(request:Request){
  try{
-  if(!(await requirePermission("attendance","approve_financial_policies")))return NextResponse.json({error:"You do not have permission to approve Attendance financial policies."},{status:403});
+  if(!(await requirePermission("attendance","approve_financial_policies"))||!(await requirePermission("attendance","view"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"You do not have permission to approve Attendance financial policies."},{status:403});
   let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   if(!uuid(b.policy_id)||!["approved","rejected"].includes(String(b.decision))||
    (b.decision==="approved"&&(typeof b.approval_reference!=="string"||!b.approval_reference.trim()||b.approval_reference.length>300))||
