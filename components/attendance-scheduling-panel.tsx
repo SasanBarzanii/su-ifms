@@ -20,27 +20,33 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
   AR:{title:"الحضور والجدولة",intro:"قم بإعداد جداول العمل المعتمدة وتعيينات الموظفين. تسجيل الحضور والتصحيحات ضمن التسليم التالي.",schedules:"جداول العمل",assignments:"تعيينات الموظفين",code:"رمز الجدول",name:"اسم الجدول",nameKu:"الاسم الكردي",nameAr:"الاسم العربي",type:"نوع الجدول",zone:"المنطقة الزمنية",from:"ساري من",to:"ساري حتى (اختياري)",pattern:"النمط الأسبوعي (JSON)",patternHint:"يجب تضمين أيام ISO السبعة. اترك مصفوفة shifts فارغة ليوم غير عامل. يتطلب كل دوام shift_type وstart_time وend_time وend_day_offset وbreak_minutes.",create:"إنشاء مسودة جدول",employee:"الموظف",schedule:"الجدول المعتمد",note:"ملاحظة التعيين",assign:"إنشاء مسودة تعيين",save:"حفظ المسودة",approve:"موافقة",reject:"رفض",pending:"قيد الانتظار",approved:"معتمد",rejected:"مرفوض",status:"الحالة",decision:"القرار",register:"سجل الحضور",recordTitle:"تسجيل الحضور اليومي",attendanceDate:"تاريخ الحضور",attendanceStatus:"حالة الحضور",sessions:"الجلسات (JSON)",sessionsHint:"تتطلب كل جلسة طوابع check_in_at وcheck_out_at بصيغة ISO مع إزاحة زمنية صريحة. استخدم [] عند عدم تسجيل جلسة زمنية.",createRecord:"حفظ سجل الحضور",recorded:"مسجل · لا يتطلب موافقة",noRecords:"لا توجد سجلات حضور.",recordPolicyMissing:"يجب تفعيل التسجيل اليدوي وتحديد متطلب الموافقة صراحةً في السياسة المعتمدة.",recordEmployeeAccess:"يتطلب تسجيل الحضور صلاحية عرض سجل الموظفين في الموارد البشرية.",requestCorrection:"طلب تصحيح",correctionTitle:"طلب تصحيح سجل الحضور",proposedStatus:"الحالة المصححة",proposedSessions:"الجلسات المصححة (JSON)",proposedNotes:"الملاحظات المصححة",correctionReason:"سبب التصحيح",submitCorrection:"إرسال طلب التصحيح",noCorrections:"لا توجد طلبات تصحيح.",noSchedules:"لا توجد جداول عمل مسجلة.",noAssignments:"لا توجد تعيينات جداول للموظفين.",loading:"جارٍ تحميل سجلات الحضور…",refresh:"تحديث",policyMissing:"لم تتم تهيئة سياسة الحضور. أنشئ واعتمد attendance.options في الإعدادات المؤسسية قبل إنشاء الجداول.",needPolicy:"قم بإعداد أنواع الجداول والمناطق الزمنية قبل إنشاء الجداول.",employeeAccess:"يتطلب تعيين الموظفين صلاحية تعيين الحضور وصلاحية عرض سجل الموظفين في الموارد البشرية.",error:"تعذر تحميل سجلات الحضور.",saved:"تم حفظ المسودة.",decisionSaved:"تم تسجيل القرار.",failed:"تعذر إكمال العملية.",scheduleInfo:"تحتفظ الجداول بإصدار السياسة المعتمد ولا يمكن تعديلها بصمت. أنشئ إصداراً جديداً عند التغيير.",noPermission:"ليست لديك صلاحية عرض الحضور والجدولة.",empty:"لا توجد سجلات بعد."}
  } as const;
  const t=words[language];
- const [tab,setTab]=useState<"schedules"|"assignments">("schedules");
+ const [tab,setTab]=useState<"schedules"|"assignments"|"records">("schedules");
  const [schedules,setSchedules]=useState<Schedule[]>([]);
  const [assignments,setAssignments]=useState<Assignment[]>([]);
  const [employees,setEmployees]=useState<Employee[]>([]);
+ const [records,setRecords]=useState<AttendanceRecord[]>([]);
+ const [recordEmployees,setRecordEmployees]=useState<Employee[]>([]);
  const [policy,setPolicy]=useState<Policy>({});
+ const [recordPolicy,setRecordPolicy]=useState<Policy>({});
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
+ const [recordDate,setRecordDate]=useState(""),[recordEmployeeId,setRecordEmployeeId]=useState(""),[recordScheduleAssignmentId,setRecordScheduleAssignmentId]=useState(""),[recordStatus,setRecordStatus]=useState(""),[recordSessions,setRecordSessions]=useState("[]"),[recordNotes,setRecordNotes]=useState("");
+ const [correctionRecordId,setCorrectionRecordId]=useState(""),[correctionStatus,setCorrectionStatus]=useState(""),[correctionSessions,setCorrectionSessions]=useState("[]"),[correctionNotes,setCorrectionNotes]=useState(""),[correctionReason,setCorrectionReason]=useState("");
  const [code,setCode]=useState(""),[name,setName]=useState(""),[nameKu,setNameKu]=useState(""),[nameAr,setNameAr]=useState(""),[scheduleType,setScheduleType]=useState(""),[zone,setZone]=useState(""),[from,setFrom]=useState(""),[to,setTo]=useState(""),[pattern,setPattern]=useState(emptyPattern());
  const [employeeId,setEmployeeId]=useState(""),[scheduleId,setScheduleId]=useState(""),[assignmentFrom,setAssignmentFrom]=useState(""),[assignmentTo,setAssignmentTo]=useState(""),[assignmentNote,setAssignmentNote]=useState("");
- const canView=permissions.includes("attendance.view"),canManageSchedules=permissions.includes("attendance.manage_schedules"),canApproveSchedules=permissions.includes("attendance.approve_schedules"),canManageAssignments=permissions.includes("attendance.manage_assignments"),canApproveAssignments=permissions.includes("attendance.approve_assignments"),canAssignWithEmployeeAccess=canManageAssignments&&permissions.includes("hr.view");
- const scheduleOptions=policy.schedule_types??[],zoneOptions=policy.time_zones??[];
+ const canView=permissions.includes("attendance.view"),canManageSchedules=permissions.includes("attendance.manage_schedules"),canApproveSchedules=permissions.includes("attendance.approve_schedules"),canManageAssignments=permissions.includes("attendance.manage_assignments"),canApproveAssignments=permissions.includes("attendance.approve_assignments"),canRecord=permissions.includes("attendance.record"),canReview=permissions.includes("attendance.review"),canCorrect=permissions.includes("attendance.correct"),canApproveCorrections=permissions.includes("attendance.approve_corrections"),canAssignWithEmployeeAccess=canManageAssignments&&permissions.includes("hr.view"),canRecordWithEmployeeAccess=canRecord&&permissions.includes("hr.view");
+ const scheduleOptions=policy.schedule_types??[],zoneOptions=policy.time_zones??[],recordStatusOptions=recordPolicy.attendance_statuses??[],recordAssignments=assignments.filter(a=>a.status==="approved"&&a.employee_id===recordEmployeeId&&a.effective_from<=recordDate&&(!a.effective_to||a.effective_to>=recordDate));
  const load=useCallback(async()=>{
   setLoading(true);setError("");
   try{
-   const [a,b,c]=await Promise.all([
+   const [a,b,c,d]=await Promise.all([
     fetch("/api/attendance/schedules",{cache:"no-store"}),
     fetch("/api/attendance/assignments",{cache:"no-store"}),
-    fetch("/api/attendance/policy-options?date="+(from||dateNow()),{cache:"no-store"})
+    fetch("/api/attendance/policy-options?date="+(from||dateNow()),{cache:"no-store"}),
+    fetch("/api/attendance/records",{cache:"no-store"})
    ]);
-   const [x,y,z]=await Promise.all([a.json(),b.json(),c.json()]);
-   if(!a.ok||!b.ok||!c.ok)throw new Error(x.error||y.error||z.error||t.error);
-   setSchedules(x.schedules??[]);setAssignments(y.assignments??[]);setPolicy(z.policyOptions??{});
+   const [x,y,z,w]=await Promise.all([a.json(),b.json(),c.json(),d.json()]);
+   if(!a.ok||!b.ok||!c.ok||!d.ok)throw new Error(x.error||y.error||z.error||w.error||t.error);
+   setSchedules(x.schedules??[]);setAssignments(y.assignments??[]);setPolicy(z.policyOptions??{});setRecords(w.records??[]);
    if(canAssignWithEmployeeAccess){
     const er=await fetch("/api/attendance/employee-options",{cache:"no-store"}),ed=await er.json();
     if(!er.ok)throw new Error(ed.error||t.employeeAccess);
