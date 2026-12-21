@@ -55,7 +55,7 @@ export async function POST(request:Request){
    return NextResponse.json({error:"Manual sessions require timezone-aware check-in and check-out timestamps."},{status:400});
   const {data,error}=await s.rpc("attendance_calculate_day",{
    p_employee_id:b.employee_id,p_attendance_date:b.attendance_date,p_source_mode:b.source_mode,
-   p_sessions:sessions,p_biometric_event_ids:b.biometric_event_ids??[],p_evidence_complete:b.evidence_complete===true
+   p_sessions:sessions,p_biometric_event_ids:b.biometric_event_ids??[],p_evidence_complete:b.source_mode==='manual'?true:b.evidence_complete===true
   });
   if(error){if(error.code==="42501")return NextResponse.json({error:"You are not authorized to calculate attendance or confirm evidence completeness."},{status:403});if(error.code==="P0001"||error.code==="23514"||error.code==="22P02")return NextResponse.json({error:error.message},{status:400});throw error;}
   return NextResponse.json({success:true,result:{...data,source_record_id:manualRecordId}},{status:201});
