@@ -47,7 +47,7 @@ export default function AttendanceFinancialPoliciesPanel({permissions,language}:
   </div>;};
  if(!canView)return null;
  const approvedValues=values.filter(v=>v.decision?.decision==="approved");
- const approvedRuns=runs.filter(r=>["full_day_absence","partial_absence","late","early_departure","late_and_early_departure"].includes(r.classification));
+ const approvedRuns=runs;
  const valueLabel=(id:string)=>{const v=values.find(x=>x.id===id);return v?v.classification_type+" · "+v.label:id;};
  const employeeLabel=(id:string)=>{const e=employees.find(x=>x.id===id);return e?e.employee_number+" · "+e.full_name:id;};
  return <section className="space-y-5 rounded-xl border bg-white p-4" dir={language==="EN"?"ltr":"rtl"}>
