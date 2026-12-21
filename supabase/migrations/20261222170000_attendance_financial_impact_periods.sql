@@ -53,7 +53,7 @@ REVOKE ALL ON FUNCTION private.validate_attendance_financial_rule(jsonb) FROM PU
 CREATE OR REPLACE FUNCTION private.round_attendance_financial_impact()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
-DECLARE v_scale integer; v_method text; v_factor numeric;
+DECLARE v_scale integer; v_method text; v_factor numeric; v_unrounded numeric;
 BEGIN
  IF NEW.impact_status='calculated' AND NEW.proposed_amount IS NOT NULL THEN
   IF jsonb_typeof(NEW.rule_snapshot->'rounding_scale') IS DISTINCT FROM 'number'
@@ -65,21 +65,23 @@ BEGIN
   IF v_scale NOT BETWEEN 0 AND 8 OR v_method NOT IN('half_up','truncate','ceiling','floor') THEN
    RAISE EXCEPTION 'The financial impact rounding settings are invalid.';
   END IF;
+  v_unrounded:=NEW.proposed_amount;
   v_factor:=power(10::numeric,v_scale);
   CASE v_method
-   WHEN 'half_up' THEN NEW.proposed_amount:=round(NEW.proposed_amount,v_scale);
-   WHEN 'truncate' THEN NEW.proposed_amount:=trunc(NEW.proposed_amount,v_scale);
-   WHEN 'ceiling' THEN NEW.proposed_amount:=ceil(NEW.proposed_amount*v_factor)/v_factor;
-   WHEN 'floor' THEN NEW.proposed_amount:=floor(NEW.proposed_amount*v_factor)/v_factor;
+   WHEN 'half_up' THEN NEW.proposed_amount:=round(v_unrounded,v_scale);
+   WHEN 'truncate' THEN NEW.proposed_amount:=trunc(v_unrounded,v_scale);
+   WHEN 'ceiling' THEN NEW.proposed_amount:=ceil(v_unrounded*v_factor)/v_factor;
+   WHEN 'floor' THEN NEW.proposed_amount:=floor(v_unrounded*v_factor)/v_factor;
   END CASE;
+  NEW.breakdown:=COALESCE(NEW.breakdown,'{}'::jsonb)||jsonb_build_object(
+   'unrounded_amount',v_unrounded,
+   'rounding',jsonb_build_object('scale',v_scale,'method',v_method,'rounded_amount',NEW.proposed_amount)
+  );
  END IF;
  RETURN NEW;
 END $$;
 ALTER FUNCTION private.round_attendance_financial_impact() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.round_attendance_financial_impact() FROM PUBLIC,anon,authenticated,service_role;
-CREATE TRIGGER attendance_financial_impact_rounding BEFORE INSERT ON public.attendance_financial_impacts
- FOR EACH ROW EXECUTE FUNCTION private.round_attendance_financial_impact();
-
 CREATE TABLE public.attendance_financial_impact_periods(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  employee_id uuid NOT NULL REFERENCES public.hr_employees(id) ON DELETE RESTRICT,
