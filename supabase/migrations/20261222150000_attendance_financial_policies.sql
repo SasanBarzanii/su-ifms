@@ -420,6 +420,53 @@ REVOKE ALL ON FUNCTION private.validate_attendance_financial_policy_decision() F
 CREATE TRIGGER attendance_financial_policy_decision_validate BEFORE INSERT ON public.attendance_financial_policy_decisions
  FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_policy_decision();
 
+CREATE OR REPLACE FUNCTION private.validate_attendance_financial_other_event()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $
+DECLARE v_run public.attendance_calculation_runs%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','manage_financial_events') OR NOT public.has_permission('hr','view') OR NEW.created_by<>auth.uid() THEN
+  RAISE EXCEPTION 'Additional Attendance financial event management and HR access are required.' USING ERRCODE='42501';
+ END IF;
+ SELECT r.* INTO v_run FROM public.attendance_calculation_runs r
+ JOIN public.attendance_calculation_decisions d ON d.calculation_run_id=r.id AND d.decision='approved'
+ WHERE r.id=NEW.calculation_run_id;
+ IF NOT FOUND OR v_run.employee_id<>NEW.employee_id OR v_run.attendance_date<>NEW.attendance_date THEN
+  RAISE EXCEPTION 'Additional financial events must reference the same employee and date as an approved Attendance calculation.';
+ END IF;
+ RETURN NEW;
+END $;
+ALTER FUNCTION private.validate_attendance_financial_other_event() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_financial_other_event() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_financial_other_event_validate BEFORE INSERT ON public.attendance_financial_other_events
+ FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_other_event();
+
+CREATE OR REPLACE FUNCTION private.validate_attendance_financial_other_event_decision()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $
+DECLARE v_event public.attendance_financial_other_events%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_financial_events') OR NEW.decided_by<>auth.uid() THEN
+  RAISE EXCEPTION 'Additional Attendance financial event approval permission is required.' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO v_event FROM public.attendance_financial_other_events WHERE id=NEW.other_event_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Additional financial event was not found.'; END IF;
+ IF v_event.created_by=NEW.decided_by THEN RAISE EXCEPTION 'An additional financial event creator cannot approve their own event.'; END IF;
+ RETURN NEW;
+END $;
+ALTER FUNCTION private.validate_attendance_financial_other_event_decision() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_attendance_financial_other_event_decision() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER attendance_financial_other_event_decision_validate BEFORE INSERT ON public.attendance_financial_other_event_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_financial_other_event_decision();
+CREATE TRIGGER attendance_financial_other_events_append_only BEFORE UPDATE OR DELETE ON public.attendance_financial_other_events
+ FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_financial_history_mutation();
+CREATE TRIGGER attendance_financial_other_event_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_financial_other_event_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_financial_history_mutation();
+CREATE TRIGGER attendance_financial_other_events_audit AFTER INSERT ON public.attendance_financial_other_events
+ FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
+CREATE TRIGGER attendance_financial_other_event_decisions_audit AFTER INSERT ON public.attendance_financial_other_event_decisions
+ FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
+
 CREATE OR REPLACE FUNCTION private.validate_attendance_financial_impact_decision()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
@@ -475,7 +522,7 @@ CREATE OR REPLACE FUNCTION public.attendance_calculate_financial_impacts(
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
 DECLARE
- v_run public.attendance_calculation_runs%ROWTYPE; v_event_types text[]:=ARRAY[]::text[]; v_event text;
+ v_run public.attendance_calculation_runs%ROWTYPE; v_event_types text[]:=ARRAY[]::text[]; v_custom_events text[]:=ARRAY[]::text[]; v_event text;
  v_quantity numeric; v_unit text; v_class_count integer; v_policy_count integer; v_class_id uuid; v_policy public.attendance_financial_policy_versions%ROWTYPE;
  v_rule jsonb; v_rules jsonb; v_method text; v_status text; v_reason text; v_amount numeric; v_currency varchar(3);
  v_vars jsonb; v_result jsonb:='[]'::jsonb; v_existing public.attendance_financial_impacts%ROWTYPE; v_impact_id uuid;
@@ -498,7 +545,13 @@ BEGIN
  ELSIF v_run.classification='late' THEN v_event_types:=ARRAY['lateness'];
  ELSIF v_run.classification='early_departure' THEN v_event_types:=ARRAY['early_departure'];
  ELSIF v_run.classification='late_and_early_departure' THEN v_event_types:=ARRAY['lateness','early_departure'];
- ELSE RETURN jsonb_build_array(jsonb_build_object('status','no_impact','reason','The approved attendance classification does not create a financial event.')); END IF;
+ ELSE v_event_types:=ARRAY[]::text[]; END IF;
+ SELECT COALESCE(array_agg(e.event_code ORDER BY e.created_at),'{}'::text[]) INTO v_custom_events
+ FROM public.attendance_financial_other_events e
+ JOIN public.attendance_financial_other_event_decisions ed ON ed.other_event_id=e.id AND ed.decision='approved'
+ WHERE e.calculation_run_id=p_calculation_run_id;
+ v_event_types:=v_event_types||v_custom_events;
+ IF cardinality(v_event_types)=0 THEN RETURN jsonb_build_array(jsonb_build_object('status','no_impact','reason','No approved financial event is associated with this attendance calculation.')); END IF;
  SELECT count(*) INTO v_class_count FROM public.attendance_employee_financial_classifications a
  JOIN public.attendance_employee_financial_classification_decisions d ON d.assignment_id=a.id AND d.decision='approved'
  WHERE a.employee_id=v_run.employee_id AND a.effective_from<=v_run.attendance_date AND (a.effective_to IS NULL OR a.effective_to>=v_run.attendance_date);
@@ -535,10 +588,16 @@ BEGIN
      AND p.effective_from<=v_run.attendance_date AND (p.effective_to IS NULL OR p.effective_to>=v_run.attendance_date)
      AND (v_policy_count=1 OR p.policy_priority=v_top_priority) LIMIT 1;
     v_class_id:=v_policy.classification_value_id;
-    v_rule:=v_policy.rules->v_event;v_method:=v_rule->>'method';v_currency:=v_rule->>'currency_code';
+    IF v_event IN('full_day_absence','partial_absence','lateness','early_departure') THEN v_rule:=v_policy.rules->v_event;
+    ELSE SELECT x.value->'rule' INTO v_rule FROM jsonb_array_elements(v_policy.rules->'other_events') x(value) WHERE x.value->>'event_code'=v_event LIMIT 1; END IF;
+    v_method:=v_rule->>'method';v_currency:=v_rule->>'currency_code';
     IF v_method IS NULL THEN v_status:='needs_configuration';v_reason:='The matching approved financial policy has no configured rule for this event.';
     ELSE
-     IF v_event='full_day_absence' THEN v_quantity:=1;v_unit:='day';
+     IF v_event NOT IN('full_day_absence','partial_absence','lateness','early_departure') THEN
+      SELECT e.quantity,e.quantity_unit INTO v_quantity,v_unit FROM public.attendance_financial_other_events e
+      JOIN public.attendance_financial_other_event_decisions ed ON ed.other_event_id=e.id AND ed.decision='approved'
+      WHERE e.calculation_run_id=p_calculation_run_id AND e.event_code=v_event;
+     ELSIF v_event='full_day_absence' THEN v_quantity:=1;v_unit:='day';
      ELSIF v_event='partial_absence' THEN
       IF v_run.schedule_id IS NOT NULL THEN
        SELECT count(*) INTO v_expected FROM public.attendance_work_schedules s
