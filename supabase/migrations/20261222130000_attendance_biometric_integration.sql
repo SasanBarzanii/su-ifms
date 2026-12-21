@@ -307,7 +307,7 @@ BEGIN
   IF EXISTS(SELECT 1 FROM jsonb_to_recordset(p_events) AS x(source_event_key text,device_user_key text,occurred_at text,event_kind text)
    WHERE x.source_event_key IS NULL OR length(btrim(x.source_event_key))<>64 OR x.source_event_key !~ '^[0-9a-fA-F]{64}$'
     OR x.device_user_key IS NULL OR length(btrim(x.device_user_key)) NOT BETWEEN 1 AND 200
-    OR x.occurred_at IS NULL OR x.occurred_at !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*(Z|[+-][0-9]{2}:[0-9]{2})
+    OR x.occurred_at IS NULL OR x.occurred_at !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*(Z|[+-][0-9]{2}:[0-9]{2})$' OR x.event_kind NOT IN('entry','exit','unknown')) THEN
    RAISE EXCEPTION 'Each event must contain a SHA-256 source fingerprint, device identity key, timestamp and event kind.';
   END IF;
   IF EXISTS(SELECT x.source_event_key FROM jsonb_to_recordset(p_events) AS x(source_event_key text)
@@ -333,42 +333,42 @@ ALTER FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,ti
 REVOKE ALL ON FUNCTION public.attendance_ingest_biometric_batch(uuid,text,timestamptz,timestamptz,jsonb,text) FROM PUBLIC,anon,service_role;
 
 -- One immutable validation and audit trigger set.
-CREATE TRIGGER attendance_biometric_event_decision_validate BEFORE INSERT ON public.attendance_biometric_event_decisions FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_event_decision();;
+CREATE TRIGGER attendance_biometric_event_decision_validate BEFORE INSERT ON public.attendance_biometric_event_decisions FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_event_decision();
 
-CREATE TRIGGER attendance_biometric_devices_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_devices FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();;
+CREATE TRIGGER attendance_biometric_devices_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_devices FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();
 
-CREATE TRIGGER attendance_biometric_device_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_device_decisions FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();;
+CREATE TRIGGER attendance_biometric_device_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_device_decisions FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();
 
-CREATE TRIGGER attendance_biometric_mappings_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_employee_mappings FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();;
+CREATE TRIGGER attendance_biometric_mappings_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_employee_mappings FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();
 
-CREATE TRIGGER attendance_biometric_mapping_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_mapping_decisions FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();;
+CREATE TRIGGER attendance_biometric_mapping_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_mapping_decisions FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();
 
-CREATE TRIGGER attendance_biometric_sync_runs_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_sync_runs FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();;
+CREATE TRIGGER attendance_biometric_sync_runs_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_sync_runs FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();
 
-CREATE TRIGGER attendance_biometric_events_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_events FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();;
+CREATE TRIGGER attendance_biometric_events_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_events FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();
 
-CREATE TRIGGER attendance_biometric_event_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_event_decisions FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();;
+CREATE TRIGGER attendance_biometric_event_decisions_append_only BEFORE UPDATE OR DELETE ON public.attendance_biometric_event_decisions FOR EACH ROW EXECUTE FUNCTION private.prevent_attendance_daily_mutation();
 
-CREATE TRIGGER attendance_biometric_devices_audit AFTER INSERT ON public.attendance_biometric_devices FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();;
+CREATE TRIGGER attendance_biometric_devices_audit AFTER INSERT ON public.attendance_biometric_devices FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
 
-CREATE TRIGGER attendance_biometric_device_decisions_audit AFTER INSERT ON public.attendance_biometric_device_decisions FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();;
+CREATE TRIGGER attendance_biometric_device_decisions_audit AFTER INSERT ON public.attendance_biometric_device_decisions FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
 
-CREATE TRIGGER attendance_biometric_mappings_audit AFTER INSERT ON public.attendance_biometric_employee_mappings FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();;
+CREATE TRIGGER attendance_biometric_mappings_audit AFTER INSERT ON public.attendance_biometric_employee_mappings FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
 
-CREATE TRIGGER attendance_biometric_mapping_decisions_audit AFTER INSERT ON public.attendance_biometric_mapping_decisions FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();;
+CREATE TRIGGER attendance_biometric_mapping_decisions_audit AFTER INSERT ON public.attendance_biometric_mapping_decisions FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
 
-CREATE TRIGGER attendance_biometric_sync_runs_audit AFTER INSERT ON public.attendance_biometric_sync_runs FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();;
+CREATE TRIGGER attendance_biometric_sync_runs_audit AFTER INSERT ON public.attendance_biometric_sync_runs FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
 
-CREATE TRIGGER attendance_biometric_events_audit AFTER INSERT ON public.attendance_biometric_events FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();;
+CREATE TRIGGER attendance_biometric_events_audit AFTER INSERT ON public.attendance_biometric_events FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
 
-CREATE TRIGGER attendance_biometric_event_decisions_audit AFTER INSERT ON public.attendance_biometric_event_decisions FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();;
+CREATE TRIGGER attendance_biometric_event_decisions_audit AFTER INSERT ON public.attendance_biometric_event_decisions FOR EACH ROW EXECUTE FUNCTION private.audit_attendance_record();
 
-CREATE TRIGGER attendance_biometric_device_validate BEFORE INSERT ON public.attendance_biometric_devices FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_device();;
+CREATE TRIGGER attendance_biometric_device_validate BEFORE INSERT ON public.attendance_biometric_devices FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_device();
 
-CREATE TRIGGER attendance_biometric_device_decision_validate BEFORE INSERT ON public.attendance_biometric_device_decisions FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_device_decision();;
+CREATE TRIGGER attendance_biometric_device_decision_validate BEFORE INSERT ON public.attendance_biometric_device_decisions FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_device_decision();
 
-CREATE TRIGGER attendance_biometric_mapping_validate BEFORE INSERT ON public.attendance_biometric_employee_mappings FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_mapping();;
+CREATE TRIGGER attendance_biometric_mapping_validate BEFORE INSERT ON public.attendance_biometric_employee_mappings FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_mapping();
 
-CREATE TRIGGER attendance_biometric_mapping_decision_validate BEFORE INSERT ON public.attendance_biometric_mapping_decisions FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_mapping_decision();;
+CREATE TRIGGER attendance_biometric_mapping_decision_validate BEFORE INSERT ON public.attendance_biometric_mapping_decisions FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_mapping_decision();
 
 CREATE TRIGGER attendance_biometric_event_validate BEFORE INSERT ON public.attendance_biometric_events FOR EACH ROW EXECUTE FUNCTION private.validate_attendance_biometric_event();;
