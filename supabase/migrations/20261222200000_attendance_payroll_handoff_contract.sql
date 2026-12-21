@@ -111,6 +111,10 @@ BEGIN
   RETURN jsonb_build_object('batch_id',v_existing.id,'batch_reference',v_existing.batch_reference,'contract_version',v_existing.contract_version,
    'period_count',v_existing.period_count,'item_count',v_existing.item_count,'payload_hash',v_existing.payload_hash,'reused',true);
  END IF;
+ IF NOT FOUND THEN
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('attendance-financial-period:'||p.employee_id::text,0))
+  FROM public.attendance_financial_impact_periods p WHERE p.id=ANY(v_period_ids) ORDER BY p.employee_id;
+ END IF;
  PERFORM 1 FROM public.attendance_financial_impact_periods p WHERE p.id=ANY(v_period_ids) ORDER BY p.id FOR UPDATE;
  SELECT count(*) INTO v_count
  FROM unnest(v_period_ids) q(id)
