@@ -62,7 +62,6 @@ CREATE TABLE public.attendance_financial_policy_versions(
  description text CHECK(description IS NULL OR length(description)<=2000),
  effective_from date NOT NULL,
  effective_to date CHECK(effective_to IS NULL OR effective_to>=effective_from),
- policy_priority integer CHECK(policy_priority IS NULL OR policy_priority>=0),
  rules jsonb NOT NULL CHECK(jsonb_typeof(rules)='object'),
  created_by uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE RESTRICT,
  created_at timestamptz NOT NULL DEFAULT now(),
@@ -220,7 +219,7 @@ BEGIN
   v_values:=array_append(v_values,private.evaluate_attendance_formula_node(v_child,p_variables,p_depth+1));
  END LOOP;
  IF v_op='add' THEN SELECT sum(x) INTO v_value FROM unnest(v_values) x; RETURN v_value; END IF;
- IF v_op='multiply' THEN SELECT exp(sum(ln(abs(x))))*CASE WHEN (SELECT count(*) FROM unnest(v_values) x WHERE x<0)%2=1 THEN -1 ELSE 1 END INTO v_value FROM unnest(v_values) x; RETURN v_value; END IF;
+ IF v_op='multiply' THEN v_value:=1; FOR i IN 1..array_length(v_values,1) LOOP v_value:=v_value*v_values[i]; END LOOP; RETURN v_value; END IF;
  IF v_op='subtract' THEN RETURN v_values[1]-v_values[2]; END IF;
  IF v_op='divide' THEN IF v_values[2]=0 THEN RAISE EXCEPTION 'Formula division by zero is not permitted.'; END IF; RETURN v_values[1]/v_values[2]; END IF;
  IF v_op='min' THEN SELECT min(x) INTO v_value FROM unnest(v_values) x; RETURN v_value; END IF;
@@ -258,6 +257,9 @@ BEGIN
  IF v_method='formula_based' THEN
   IF jsonb_typeof(p_rule->'formula') IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'Formula-based rules require a structured formula.'; END IF;
   PERFORM private.validate_attendance_formula_node(p_rule->'formula',0);
+  IF private.attendance_formula_uses_variable(p_rule->'formula','base_amount') AND NULLIF(btrim(p_rule->>'base_reference'),'') IS NULL THEN
+   RAISE EXCEPTION 'A formula using base_amount requires an explicit base reference.';
+  END IF;
  END IF;
 END $$;
 ALTER FUNCTION private.validate_attendance_financial_rule(jsonb) OWNER TO postgres;
@@ -503,7 +505,7 @@ BEGIN
    JOIN public.attendance_financial_policy_decisions pd ON pd.policy_version_id=p.id AND pd.decision='approved'
    WHERE a.employee_id=v_run.employee_id AND a.effective_from<=v_run.attendance_date AND (a.effective_to IS NULL OR a.effective_to>=v_run.attendance_date)
     AND p.effective_from<=v_run.attendance_date AND (p.effective_to IS NULL OR p.effective_to>=v_run.attendance_date);
-   IF v_policy_count>1 THEN v_status:='ambiguous_policy';v_reason:='More than one approved classification policy matches this employee and date.';
+   IF v_policy_count>1 THEN v_class_id:=NULL;v_status:='ambiguous_policy';v_reason:='More than one approved classification policy matches this employee and date.';
    ELSIF v_policy_count=0 THEN v_status:='needs_configuration';
    ELSE
     SELECT p.* INTO v_policy FROM public.attendance_employee_financial_classifications a
@@ -541,6 +543,10 @@ BEGIN
      ELSIF v_method='formula_based' THEN
       IF private.attendance_formula_uses_variable(v_rule->'formula','base_amount') AND p_base_amount IS NULL THEN
        v_status:='awaiting_payroll_base';v_reason:='The configured formula requires an external Payroll base.';
+      ELSIF (private.attendance_formula_uses_variable(v_rule->'formula','rate') AND jsonb_typeof(v_rule->'rate') IS DISTINCT FROM 'number')
+       OR (private.attendance_formula_uses_variable(v_rule->'formula','percentage') AND jsonb_typeof(v_rule->'percentage') IS DISTINCT FROM 'number')
+       OR (private.attendance_formula_uses_variable(v_rule->'formula','fixed_amount') AND jsonb_typeof(v_rule->'fixed_amount') IS DISTINCT FROM 'number') THEN
+       v_status:='needs_configuration';v_reason:='The configured formula references a rule input that has not been set.';
       ELSIF private.attendance_formula_uses_variable(v_rule->'formula','base_amount') AND (p_base_reference IS DISTINCT FROM v_rule->>'base_reference' OR p_base_currency_code IS DISTINCT FROM v_currency) THEN
        v_status:='needs_review';v_reason:='The supplied Payroll base does not match the approved formula reference or currency.';
       ELSE
@@ -554,7 +560,7 @@ BEGIN
    END IF;
   END IF;
   SELECT * INTO v_existing FROM public.attendance_financial_impacts WHERE calculation_run_id=p_calculation_run_id AND event_type=v_event;
-  IF FOUND THEN v_impact_id:=v_existing.id;
+  IF FOUND THEN v_impact_id:=v_existing.id;v_status:=v_existing.impact_status;v_amount:=v_existing.proposed_amount;v_currency:=v_existing.currency_code;v_reason:=v_existing.reason;
   ELSE
    INSERT INTO public.attendance_financial_impacts(calculation_run_id,employee_id,attendance_date,event_type,classification_value_id,policy_version_id,rule_snapshot,quantity,quantity_unit,base_reference,base_amount,proposed_amount,currency_code,impact_status,breakdown,reason,created_by)
    VALUES(p_calculation_run_id,v_run.employee_id,v_run.attendance_date,v_event,v_class_id,v_policy.id,v_rule,v_quantity,v_unit,
