@@ -78,7 +78,9 @@ BEGIN
  END LOOP;
 END $$;
 GRANT SELECT,INSERT ON public.attendance_calculation_policies,public.attendance_calculation_policy_decisions,
- public.attendance_calculation_runs,public.attendance_calculation_run_decisions TO authenticated;
+ public.attendance_calculation_run_decisions TO authenticated;
+GRANT SELECT ON public.attendance_calculation_runs TO authenticated;
+REVOKE INSERT,UPDATE,DELETE ON public.attendance_calculation_runs FROM authenticated;
 
 CREATE POLICY attendance_calculation_policies_select ON public.attendance_calculation_policies
  FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
@@ -90,8 +92,6 @@ CREATE POLICY attendance_calculation_policy_decisions_insert ON public.attendanc
  FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_calculation_policies') AND decided_by=auth.uid());
 CREATE POLICY attendance_calculation_runs_select ON public.attendance_calculation_runs
  FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
-CREATE POLICY attendance_calculation_runs_insert ON public.attendance_calculation_runs
- FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','calculate') AND public.has_permission('hr','view') AND created_by=auth.uid());
 CREATE POLICY attendance_calculation_run_decisions_select ON public.attendance_calculation_run_decisions
  FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
 CREATE POLICY attendance_calculation_run_decisions_insert ON public.attendance_calculation_run_decisions
