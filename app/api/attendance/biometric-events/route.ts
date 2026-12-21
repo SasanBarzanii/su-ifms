@@ -5,7 +5,7 @@ const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{
 const timeOk=(v:unknown)=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(v)&&!Number.isNaN(Date.parse(v));
 export async function GET(){
  try{
-  if(!(await requirePermission("attendance","view"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance and HR view permissions are required."},{status:403});
+  if((!(await requirePermission("attendance","import_device_events"))&&!(await requirePermission("attendance","review_device_events")))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance and HR view permissions are required."},{status:403});
   const s=await createClient(),[e,d]=await Promise.all([
    s.from("attendance_biometric_events").select("id,sync_run_id,device_id,source_event_key,device_user_key,occurred_at,event_kind,mapping_id,employee_id,event_status,received_at").order("occurred_at",{ascending:false}).limit(1000),
    s.from("attendance_biometric_event_decisions").select("event_id,decision,decision_note,decided_by,decided_at").limit(1000)
