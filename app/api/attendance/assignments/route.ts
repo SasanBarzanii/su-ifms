@@ -18,7 +18,7 @@ export async function GET(){
 }
 export async function POST(request:Request){
  try{
-  if(!(await requirePermission("attendance","manage_assignments")))return NextResponse.json({error:"You do not have permission to create schedule assignments."},{status:403});
+  if(!(await requirePermission("attendance","manage_assignments"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Schedule assignment requires Attendance management and HR employee-register access."},{status:403});
   let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   if(!uuid(b.employee_id)||!uuid(b.schedule_id)||!dateOk(b.effective_from)||(b.effective_to!==null&&b.effective_to!==undefined&&b.effective_to!==""&&!dateOk(b.effective_to))||
    (b.assignment_note!==undefined&&b.assignment_note!==null&&typeof b.assignment_note!=="string"||typeof b.assignment_note==="string"&&b.assignment_note.length>2000))
