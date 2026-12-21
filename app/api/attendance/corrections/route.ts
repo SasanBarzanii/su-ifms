@@ -14,7 +14,7 @@ export async function POST(request:Request){
    record_id:b.record_id,proposed_status:b.proposed_status.trim(),proposed_sessions:b.proposed_sessions,
    proposed_notes:typeof b.proposed_notes==="string"?b.proposed_notes.trim()||null:null,reason:b.reason.trim()
   }).select("id").single();
-  if(error){if(error.code==="42501")return NextResponse.json({error:error.message},{status:403});if(error.code==="P0001"||error.code==="23514")return NextResponse.json({error:error.message},{status:400});throw error;}
+  if(error){if(error.code==="42501")return NextResponse.json({error:error.message},{status:403});if(error.code==="P0001"||error.code==="23514"||error.code==="22007"||error.code==="22008"||error.code==="22P02")return NextResponse.json({error:error.message},{status:400});throw error;}
   return NextResponse.json({success:true,id:data.id},{status:201});
  }catch{console.error("Attendance correction request failed.");return NextResponse.json({error:"Unable to request attendance correction."},{status:500});}
 }
