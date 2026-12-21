@@ -174,7 +174,8 @@ BEGIN
  NEW.version:=v_next_version;
  IF EXISTS(SELECT 1 FROM public.attendance_work_schedules w WHERE w.schedule_code=NEW.schedule_code
   AND w.effective_from<=COALESCE(NEW.effective_to,'infinity'::date)
-  AND COALESCE(w.effective_to,'infinity'::date)>=NEW.effective_from) THEN
+  AND COALESCE(w.effective_to,'infinity'::date)>=NEW.effective_from
+  AND NOT EXISTS(SELECT 1 FROM public.attendance_work_schedule_decisions d WHERE d.schedule_id=w.id AND d.decision='rejected')) THEN
   RAISE EXCEPTION 'Schedule versions for the same schedule code cannot have overlapping effective dates.';
  END IF;
  SELECT s.value_text::jsonb INTO v_policy FROM public.institutional_policy_settings s
