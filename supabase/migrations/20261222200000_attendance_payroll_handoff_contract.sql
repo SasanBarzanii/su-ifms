@@ -149,7 +149,7 @@ BEGIN
    'calculation_source',jsonb_build_object('source_mode',r.source_mode,'source_record_id',r.source_record_id,
     'source_event_ids',r.source_event_ids,'schedule_id',r.schedule_id,'schedule_assignment_id',r.schedule_assignment_id,
     'operating_mode_assignment_id',r.operating_mode_assignment_id))
- )::text,E'\\n' ORDER BY i.id),'')) INTO v_hash
+ )::text,E'\n' ORDER BY i.id),'')) INTO v_hash
  FROM public.attendance_financial_impacts i
  JOIN public.attendance_financial_impact_decisions d ON d.impact_id=i.id AND d.decision='approved'
  JOIN public.attendance_financial_impact_periods p ON i.id=ANY(p.impact_ids) AND p.id=ANY(v_period_ids)
