@@ -1,9 +1,12 @@
 "use client";
 import {useCallback,useEffect,useState} from "react";
-type Row={id:string;[key:string]:any};
+type Device={id:string;device_code:string;display_name:string;adapter_key:string;timezone_name:string|null;status:string};
+type Mapping={id:string;device_user_key:string;employee_id:string;effective_from:string;status:string};
+type Employee={id:string;employee_number:string;full_name:string};
+type EventRow={id:string;device_user_key:string;employee_id:string|null;occurred_at:string;event_status:string;decision:{decision:string}|null};
 export default function AttendanceBiometricDevicesPanel({permissions,language}:{permissions:string[];language:"EN"|"KU"|"AR"}){
  const canView=permissions.includes("attendance.view")&&permissions.includes("hr.view"),manage=permissions.includes("attendance.manage_devices"),approve=permissions.includes("attendance.approve_devices"),map=permissions.includes("attendance.manage_device_mappings"),mapApprove=permissions.includes("attendance.approve_device_mappings"),imp=permissions.includes("attendance.import_device_events"),review=permissions.includes("attendance.review_device_events");
- const [devices,setDevices]=useState<Row[]>([]),[mappings,setMappings]=useState<Row[]>([]),[events,setEvents]=useState<Row[]>([]),[employees,setEmployees]=useState<Row[]>([]);
+ const [devices,setDevices]=useState<Device[]>([]),[mappings,setMappings]=useState<Mapping[]>([]),[events,setEvents]=useState<EventRow[]>([]),[employees,setEmployees]=useState<Employee[]>([]);
  const [code,setCode]=useState(""),[name,setName]=useState(""),[vendor,setVendor]=useState(""),[adapter,setAdapter]=useState("file_import"),[connection,setConnection]=useState("file"),[endpoint,setEndpoint]=useState(""),[timezone,setTimezone]=useState(""),[vault,setVault]=useState("");
  const [device,setDevice]=useState(""),[deviceKey,setDeviceKey]=useState(""),[employee,setEmployee]=useState(""),[from,setFrom]=useState(""),[to,setTo]=useState("");
  const [batchDevice,setBatchDevice]=useState(""),[started,setStarted]=useState(""),[finished,setFinished]=useState(""),[payload,setPayload]=useState("[]");
