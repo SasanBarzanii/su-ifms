@@ -52,7 +52,7 @@ BEGIN
   RAISE EXCEPTION 'Holiday approval must enforce explicit overlap policy, serialization and maker-checker';
  END IF;
  SELECT pg_get_functiondef('private.validate_attendance_calendar_assignment_decision()'::regprocedure) INTO def;
- IF position('allow_overlapping_calendar_assignments' in def)=0 OR position('FOR UPDATE' in def)=0 OR position('created_by=NEW.decided_by' in def)=0 THEN
+ IF position('allow_overlapping_calendar_assignments' in def)=0 OR position('FOR UPDATE' in def)=0 OR position('created_by=NEW.decided_by' in def)=0 OR position('has_permission(''hr'',''view'')' in def)=0 THEN
   RAISE EXCEPTION 'Calendar assignment approval must enforce explicit overlap policy, serialization and maker-checker';
  END IF;
  SELECT pg_get_viewdef('public.attendance_effective_holidays'::regclass,true) INTO view_def;
