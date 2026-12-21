@@ -387,3 +387,25 @@ END $$;
 ALTER FUNCTION public.attendance_calculate_day(uuid,date,text,jsonb,uuid[],boolean) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.attendance_calculate_day(uuid,date,text,jsonb,uuid[],boolean) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.attendance_calculate_day(uuid,date,text,jsonb,uuid[],boolean) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.attendance_calculation_event_options(p_employee_id uuid,p_attendance_date date)
+RETURNS TABLE(id uuid,occurred_at timestamptz,event_kind text,device_code text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
+AS $$
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','calculate') OR NOT public.has_permission('attendance','view') OR NOT public.has_permission('hr','view') THEN
+  RAISE EXCEPTION 'Attendance calculation and HR view permissions are required.' USING ERRCODE='42501';
+ END IF;
+ IF p_employee_id IS NULL OR p_attendance_date IS NULL THEN RAISE EXCEPTION 'Employee and attendance date are required.'; END IF;
+ RETURN QUERY
+ SELECT e.id,e.occurred_at,e.event_kind,d.device_code
+ FROM public.attendance_biometric_events e
+ JOIN public.attendance_biometric_event_decisions ed ON ed.event_id=e.id AND ed.decision='accepted'
+ JOIN public.attendance_biometric_devices d ON d.id=e.device_id
+ WHERE e.employee_id=p_employee_id AND e.event_status='mapped'
+  AND (e.occurred_at AT TIME ZONE d.timezone_name)::date=p_attendance_date
+ ORDER BY e.occurred_at,e.id;
+END $$;
+ALTER FUNCTION public.attendance_calculation_event_options(uuid,date) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_calculation_event_options(uuid,date) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_calculation_event_options(uuid,date) TO authenticated;
