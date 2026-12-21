@@ -196,6 +196,15 @@ BEGIN
   IF p.calculation_method='percentage' AND (p.percentage IS NULL OR p.base_amount IS NULL) THEN RAISE EXCEPTION 'Percentage and base amount are required for this method.'; END IF;
   IF p.calculation_method='rate_based' AND (p.rate_amount IS NULL OR p.rate_unit IS NULL) THEN RAISE EXCEPTION 'Rate amount and rate unit are required for this method.'; END IF;
   IF p.calculation_method='formula_based' AND (p.formula IS NULL OR NOT private.attendance_formula_is_valid(p.formula,0)) THEN RAISE EXCEPTION 'A valid configured formula is required for this method.'; END IF;
+  IF p.calculation_method='fixed_amount' AND (p.percentage IS NOT NULL OR p.base_amount IS NOT NULL OR p.rate_amount IS NOT NULL OR p.rate_unit IS NOT NULL OR p.formula IS NOT NULL) THEN
+   RAISE EXCEPTION 'Fixed-amount policies cannot contain fields for another calculation method.';
+  ELSIF p.calculation_method='percentage' AND (p.fixed_amount IS NOT NULL OR p.rate_amount IS NOT NULL OR p.rate_unit IS NOT NULL OR p.formula IS NOT NULL) THEN
+   RAISE EXCEPTION 'Percentage policies cannot contain fields for another calculation method.';
+  ELSIF p.calculation_method='rate_based' AND (p.fixed_amount IS NOT NULL OR p.percentage IS NOT NULL OR p.base_amount IS NOT NULL OR p.formula IS NOT NULL) THEN
+   RAISE EXCEPTION 'Rate-based policies cannot contain fields for another calculation method.';
+  ELSIF p.calculation_method='formula_based' AND (p.fixed_amount IS NOT NULL OR p.percentage IS NOT NULL OR p.base_amount IS NOT NULL OR p.rate_amount IS NOT NULL OR p.rate_unit IS NOT NULL) THEN
+   RAISE EXCEPTION 'Formula-based policies cannot contain fields for another calculation method.';
+  END IF;
  END IF;
  RETURN NEW;
 END $$;
@@ -226,7 +235,7 @@ BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('attendance','view') OR NOT public.has_permission('hr','view') THEN
   RAISE EXCEPTION 'Attendance and HR view permissions are required.' USING ERRCODE='42501';
  END IF;
- IF p_event_type NOT IN('full_day_absence','partial_absence','late_arrival','early_departure') OR p_effective_date IS NULL THEN
+ IF p_employee_id IS NULL OR p_event_type IS NULL OR p_event_type NOT IN('full_day_absence','partial_absence','late_arrival','early_departure') OR p_effective_date IS NULL THEN
   RAISE EXCEPTION 'A valid financial event type and effective date are required.';
  END IF;
  WITH latest_employee_assignment AS(
