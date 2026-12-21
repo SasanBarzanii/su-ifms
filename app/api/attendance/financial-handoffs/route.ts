@@ -45,7 +45,7 @@ export async function GET(request:Request){
     return p.impact_ids.every((id:string)=>!exported.has(id));
    }
    return false;
-  }).map(p=>({...p,approval:approved.get(p.id)}));
+  }).map(p=>({...p,impact_count:p.impact_ids.length,approval:approved.get(p.id)}));
   return NextResponse.json({
    success:true,employees:employees.data??[],eligiblePeriods,items:items.data??[],
    batches:(batches.data??[]).map(x=>({...x,acknowledgement:(acks.data??[]).find(a=>a.batch_id===x.id)??null})),
