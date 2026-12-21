@@ -326,6 +326,7 @@ BEGIN
    v_reasons:=array_append(v_reasons,'The latest daily Attendance calculation is not approved for '||v_day::text||'.');CONTINUE;
   END IF;
   IF v_run.schedule_id IS DISTINCT FROM v_schedule_id
+   OR v_run.schedule_assignment_id IS DISTINCT FROM (v_schedule->>'assignment_id')::uuid
    OR v_run.operating_mode_assignment_id IS DISTINCT FROM (v_mode->>'assignment_id')::uuid
    OR v_run.source_mode IS DISTINCT FROM v_mode->>'operating_mode' THEN
    v_status:=CASE WHEN v_status='needs_configuration' THEN v_status ELSE 'needs_review' END;
