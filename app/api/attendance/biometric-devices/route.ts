@@ -25,7 +25,7 @@ export async function POST(request:Request){
    !adapters.includes(String(b.adapter_key))||!["network","file","manual_gateway"].includes(String(b.connection_type))||
    (b.connection_type==="network"&&(typeof b.endpoint_url!=="string"||!/^https?:\/\//i.test(b.endpoint_url)))||
    (b.connection_type!=="network"&&b.endpoint_url!==undefined&&b.endpoint_url!==null&&b.endpoint_url!=="")||
-   (b.timezone_name!==undefined&&b.timezone_name!==null&&b.timezone_name!==""&&!timeZoneOk(b.timezone_name))||
+   !timeZoneOk(b.timezone_name)||
    (b.credential_reference!==undefined&&b.credential_reference!==null&&b.credential_reference!==""&&(typeof b.credential_reference!=="string"||!/^vault:[A-Za-z0-9/_-]{1,180}$/.test(b.credential_reference)))||
    (b.connection_options!==undefined&&(!b.connection_options||typeof b.connection_options!=="object"||Array.isArray(b.connection_options)||JSON.stringify(b.connection_options).length>4096)))
    return NextResponse.json({error:"Enter valid device details. Credentials must be stored externally and referenced only by a vault reference."},{status:400});
