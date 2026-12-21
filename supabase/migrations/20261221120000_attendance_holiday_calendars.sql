@@ -377,7 +377,7 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
 DECLARE v_assignment public.attendance_calendar_assignments%ROWTYPE; v_calendar public.attendance_holiday_calendars%ROWTYPE; v_policy jsonb;
 BEGIN
- IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_calendar_assignments') OR NEW.decided_by<>auth.uid() THEN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_calendar_assignments') OR NOT public.has_permission('hr','view') OR NEW.decided_by<>auth.uid() THEN
   RAISE EXCEPTION 'You do not have permission to decide calendar assignments.' USING ERRCODE='42501';
  END IF;
  SELECT * INTO v_assignment FROM public.attendance_calendar_assignments WHERE id=NEW.assignment_id FOR UPDATE;
