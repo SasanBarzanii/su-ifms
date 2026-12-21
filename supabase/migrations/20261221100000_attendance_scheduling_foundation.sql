@@ -171,7 +171,7 @@ BEGIN
  WHERE s.id=NEW.policy_setting_id AND s.setting_key='attendance.options'
   AND s.status IN('active','superseded') AND s.value_type='json'
   AND s.effective_from<=NEW.effective_from
-  AND (s.effective_to IS NULL OR s.effective_to>=COALESCE(NEW.effective_to,NEW.effective_from))
+  AND ((NEW.effective_to IS NULL AND s.effective_to IS NULL) OR (NEW.effective_to IS NOT NULL AND (s.effective_to IS NULL OR s.effective_to>=NEW.effective_to)))
  ORDER BY s.version DESC LIMIT 1;
  IF v_policy IS NULL THEN RAISE EXCEPTION 'One approved Attendance policy version must cover the schedule effective dates.'; END IF;
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_policy->'schedule_types') x WHERE x->>'value'=NEW.schedule_type)
@@ -331,3 +331,50 @@ CREATE TRIGGER attendance_assignments_audit AFTER INSERT ON public.attendance_sc
  FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
 CREATE TRIGGER attendance_assignment_decisions_audit AFTER INSERT ON public.attendance_schedule_assignment_decisions
  FOR EACH ROW EXECUTE FUNCTION private.audit_hr_record();
+
+
+CREATE OR REPLACE FUNCTION public.attendance_policy_context(p_effective_from date,p_effective_to date DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_setting public.institutional_policy_settings%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR p_effective_from IS NULL OR
+  (p_effective_to IS NOT NULL AND p_effective_to<p_effective_from) OR NOT(
+   public.has_permission('attendance','view') OR
+   public.has_permission('attendance','manage_schedules') OR
+   public.has_permission('attendance','approve_schedules')
+  ) THEN
+  RAISE EXCEPTION 'Attendance policy access is not authorized.' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO v_setting FROM public.institutional_policy_settings s
+ WHERE s.setting_key='attendance.options' AND s.status IN('active','superseded')
+  AND s.value_type='json' AND s.effective_from<=p_effective_from
+  AND ((p_effective_to IS NULL AND s.effective_to IS NULL) OR
+       (p_effective_to IS NOT NULL AND (s.effective_to IS NULL OR s.effective_to>=p_effective_to)))
+ ORDER BY s.effective_from DESC,s.version DESC LIMIT 1;
+ IF NOT FOUND THEN RAISE EXCEPTION 'One approved Attendance policy version must cover the entire effective period.'; END IF;
+ RETURN jsonb_build_object('id',v_setting.id,'options',v_setting.value_text::jsonb);
+END $$;
+ALTER FUNCTION public.attendance_policy_context(date,date) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_policy_context(date,date) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_policy_context(date,date) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.attendance_employee_options()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_result jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','manage_assignments')
+  OR NOT public.has_permission('hr','view') THEN
+  RAISE EXCEPTION 'Attendance assignment employee access is not authorized.' USING ERRCODE='42501';
+ END IF;
+ SELECT COALESCE(jsonb_agg(jsonb_build_object(
+  'id',e.id,'employee_number',e.employee_number,'full_name',e.full_name
+ ) ORDER BY e.employee_number),'[]'::jsonb)
+ INTO v_result FROM public.hr_employees e
+ WHERE e.archived_at IS NULL AND e.separation_date IS NULL;
+ RETURN v_result;
+END $$;
+ALTER FUNCTION public.attendance_employee_options() OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.attendance_employee_options() FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.attendance_employee_options() TO authenticated;
