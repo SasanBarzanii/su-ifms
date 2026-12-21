@@ -27,6 +27,10 @@ CREATE TABLE public.attendance_payroll_handoff_items(
  period_version integer NOT NULL CHECK(period_version>0),
  period_start date NOT NULL,
  period_end date NOT NULL CHECK(period_end>=period_start),
+ period_decision_id uuid NOT NULL REFERENCES public.attendance_financial_impact_period_decisions(id) ON DELETE RESTRICT,
+ period_approved_by uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
+ period_approved_at timestamptz NOT NULL,
+ period_approval_note text,
  impact_id uuid NOT NULL UNIQUE REFERENCES public.attendance_financial_impacts(id) ON DELETE RESTRICT,
  calculation_run_id uuid NOT NULL REFERENCES public.attendance_calculation_runs(id) ON DELETE RESTRICT,
  employee_id uuid NOT NULL REFERENCES public.hr_employees(id) ON DELETE RESTRICT,
@@ -139,6 +143,7 @@ BEGIN
  SELECT md5(COALESCE(string_agg(jsonb_build_object(
   'source_system','SU-IFMS','source_table','attendance_financial_impacts','source_id',i.id,
   'period_id',p.id,'period_version',p.version,'period_start',p.period_start,'period_end',p.period_end,
+  'period_approval',jsonb_build_object('decision','approved','decision_id',pd.id,'decided_by',pd.decided_by,'decided_at',pd.decided_at,'note',pd.decision_note),
   'calculation_run_id',i.calculation_run_id,'employee_id',i.employee_id,'employee_number',e.employee_number,
   'attendance_date',i.attendance_date,'event_type',i.event_type,'quantity',i.quantity,'quantity_unit',i.quantity_unit,
   'proposed_amount',i.proposed_amount,'currency_code',i.currency_code,
@@ -153,6 +158,7 @@ BEGIN
  FROM public.attendance_financial_impacts i
  JOIN public.attendance_financial_impact_decisions d ON d.impact_id=i.id AND d.decision='approved'
  JOIN public.attendance_financial_impact_periods p ON i.id=ANY(p.impact_ids) AND p.id=ANY(v_period_ids)
+ JOIN public.attendance_financial_impact_period_decisions pd ON pd.period_id=p.id AND pd.decision='approved'
  JOIN public.attendance_calculation_runs r ON r.id=i.calculation_run_id
  JOIN public.hr_employees e ON e.id=i.employee_id
  WHERE i.id=ANY(v_impact_ids);
@@ -161,11 +167,11 @@ BEGIN
  VALUES(v_reference,p_idempotency_key,v_period_ids,v_impact_ids,cardinality(v_period_ids),cardinality(v_impact_ids),v_hash,auth.uid())
  RETURNING * INTO v_batch;
  INSERT INTO public.attendance_payroll_handoff_items(
-  batch_id,period_id,period_version,period_start,period_end,impact_id,calculation_run_id,employee_id,employee_number,
+  batch_id,period_id,period_version,period_start,period_end,period_decision_id,period_approved_by,period_approved_at,period_approval_note,impact_id,calculation_run_id,employee_id,employee_number,
   attendance_date,event_type,quantity,quantity_unit,proposed_amount,currency_code,classification_value_id,policy_version_id,
   impact_decision_id,impact_approved_by,impact_approved_at,impact_approval_note,source_record_id,source_event_ids,source_mode,source_snapshot
  )
- SELECT v_batch.id,p.id,p.version,p.period_start,p.period_end,i.id,i.calculation_run_id,i.employee_id,e.employee_number,
+ SELECT v_batch.id,p.id,p.version,p.period_start,p.period_end,pd.id,pd.decided_by,pd.decided_at,pd.decision_note,i.id,i.calculation_run_id,i.employee_id,e.employee_number,
   i.attendance_date,i.event_type,i.quantity,i.quantity_unit,i.proposed_amount,i.currency_code,i.classification_value_id,
   i.policy_version_id,d.id,d.decided_by,d.decided_at,d.decision_note,r.source_record_id,COALESCE(r.source_event_ids,'[]'::jsonb),r.source_mode,
   jsonb_build_object('impact_status',i.impact_status,'base_reference',i.base_reference,'rule_snapshot',i.rule_snapshot,
