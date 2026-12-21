@@ -182,6 +182,7 @@ BEGIN
  FROM public.attendance_financial_impacts i
  JOIN public.attendance_financial_impact_decisions d ON d.impact_id=i.id AND d.decision='approved'
  JOIN public.attendance_financial_impact_periods p ON i.id=ANY(p.impact_ids) AND p.id=ANY(v_period_ids)
+ JOIN public.attendance_financial_impact_period_decisions pd ON pd.period_id=p.id AND pd.decision='approved'
  JOIN public.attendance_calculation_runs r ON r.id=i.calculation_run_id
  JOIN public.hr_employees e ON e.id=i.employee_id
  WHERE i.id=ANY(v_impact_ids);
