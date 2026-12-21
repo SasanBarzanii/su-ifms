@@ -66,7 +66,7 @@ CREATE POLICY attendance_financial_policies_insert ON public.attendance_financia
 CREATE POLICY attendance_financial_policy_decisions_select ON public.attendance_financial_policy_decisions
  FOR SELECT TO authenticated USING(public.has_permission('attendance','view') AND public.has_permission('hr','view'));
 CREATE POLICY attendance_financial_policy_decisions_insert ON public.attendance_financial_policy_decisions
- FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_financial_policies') AND decided_by=auth.uid());
+ FOR INSERT TO authenticated WITH CHECK(public.has_permission('attendance','approve_financial_policies') AND public.has_permission('attendance','view') AND public.has_permission('hr','view') AND decided_by=auth.uid());
 
 CREATE OR REPLACE FUNCTION private.attendance_formula_is_valid(p_node jsonb,p_depth integer DEFAULT 0)
 RETURNS boolean LANGUAGE plpgsql IMMUTABLE SET search_path=''
@@ -179,7 +179,7 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
 DECLARE p public.attendance_financial_policies%ROWTYPE;
 BEGIN
- IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_financial_policies') OR NEW.decided_by<>auth.uid() THEN
+ IF auth.uid() IS NULL OR NOT public.has_permission('attendance','approve_financial_policies') OR NOT public.has_permission('attendance','view') OR NOT public.has_permission('hr','view') OR NEW.decided_by<>auth.uid() THEN
   RAISE EXCEPTION 'Attendance financial policy approval permission is required.' USING ERRCODE='42501';
  END IF;
  SELECT * INTO p FROM public.attendance_financial_policies WHERE id=NEW.policy_id FOR UPDATE;
