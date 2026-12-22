@@ -284,4 +284,55 @@ BEGIN
   multiple_ok:=private.tuition_payment_correction_policy_boolean(policy_id,'allow_multiple_refunds');
   closed_ok:=private.tuition_payment_correction_policy_boolean(policy_id,'allow_refund_after_period_close');
   IF require_settlement IS NULL OR partial_ok IS NULL OR multiple_ok IS NULL OR closed_ok IS NULL THEN RAISE EXCEPTION 'Refund policy is incomplete.' USING ERRCODE='22023'; END IF;
-  IF require_settleme
+  IF require_settlement AND NULLIF(btrim(p_settlement_evidence_reference),'') IS NULL THEN RAISE EXCEPTION 'Settlement evidence is required by policy.' USING ERRCODE='22023'; END IF;
+  IF original_period IN('closed','locked') AND NOT closed_ok THEN RAISE EXCEPTION 'Policy does not permit refunds against a closed or locked original period.' USING ERRCODE='22023'; END IF;
+  IF EXISTS(SELECT 1 FROM public.tuition_payment_correction_events WHERE payment_id=p_payment AND event_type IN('payment_reversal','receipt_void')) THEN RAISE EXCEPTION 'A reversed or voided receipt cannot be refunded.' USING ERRCODE='22023'; END IF;
+  SELECT COALESCE(sum(amount),0) INTO refunded FROM public.tuition_payment_correction_events WHERE payment_id=p_payment AND event_type='refund';
+  remaining:=p.amount-refunded;
+  IF remaining<=0 OR p_amount>remaining THEN RAISE EXCEPTION 'Refund amount exceeds the remaining refundable amount.' USING ERRCODE='22023'; END IF;
+  IF refunded>0 AND NOT multiple_ok THEN RAISE EXCEPTION 'Policy does not permit multiple refunds for one receipt.' USING ERRCODE='22023'; END IF;
+  IF NOT partial_ok AND p_amount<>remaining THEN RAISE EXCEPTION 'Policy requires a full refund of the remaining amount.' USING ERRCODE='22023'; END IF;
+ ELSIF p_type='payment_reversal' THEN
+  IF p_amount IS NOT NULL OR p_refund_method IS NOT NULL OR NOT private.tuition_payment_correction_policy_option_allowed(policy_id,'reversal_reasons',p_reason_code) THEN RAISE EXCEPTION 'Invalid payment-reversal request.' USING ERRCODE='22023'; END IF;
+  closed_ok:=private.tuition_payment_correction_policy_boolean(policy_id,'allow_reversal_after_period_close');
+  IF closed_ok IS NULL OR (original_period IN('closed','locked') AND NOT closed_ok) THEN RAISE EXCEPTION 'Policy does not permit this payment reversal.' USING ERRCODE='22023'; END IF;
+  IF EXISTS(SELECT 1 FROM public.tuition_payment_correction_events WHERE payment_id=p_payment) THEN RAISE EXCEPTION 'A receipt with prior correction events cannot be reversed.' USING ERRCODE='22023'; END IF;
+ ELSE
+  IF p_amount IS NOT NULL OR p_refund_method IS NOT NULL OR NOT private.tuition_payment_correction_policy_option_allowed(policy_id,'receipt_void_reasons',p_reason_code) THEN RAISE EXCEPTION 'Invalid receipt-void request.' USING ERRCODE='22023'; END IF;
+  closed_ok:=private.tuition_payment_correction_policy_boolean(policy_id,'allow_receipt_void_after_period_close');
+  IF closed_ok IS NULL OR (original_period IN('closed','locked') AND NOT closed_ok) THEN RAISE EXCEPTION 'Policy does not permit this receipt void.' USING ERRCODE='22023'; END IF;
+  IF EXISTS(SELECT 1 FROM public.tuition_payment_correction_events WHERE payment_id=p_payment) THEN RAISE EXCEPTION 'A receipt with prior correction events cannot be voided.' USING ERRCODE='22023'; END IF;
+ END IF;
+ INSERT INTO public.tuition_payment_correction_requests(payment_id,request_type,requested_amount,currency,refund_method,reason_code,reason_details,
+  policy_reference,supporting_document_reference,settlement_evidence_reference,request_date,policy_setting_id,currency_policy_setting_id,requested_by)
+ VALUES(p_payment,p_type,p_amount,p.currency,NULLIF(btrim(p_refund_method),''),btrim(p_reason_code),btrim(p_reason_details),
+  NULLIF(btrim(p_policy_reference),''),NULLIF(btrim(p_supporting_document_reference),''),NULLIF(btrim(p_settlement_evidence_reference),''),
+  CURRENT_DATE,policy_id,currency_policy_id,auth.uid()) RETURNING id INTO new_id;
+ INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description,new_values)
+ VALUES(auth.uid(),'TUITION_PAYMENT_CORRECTION_REQUESTED','tuition','tuition_payment_correction_requests',new_id,
+  'Tuition payment correction submitted for independent approval',jsonb_build_object('payment_id',p_payment,'request_type',p_type,'amount',p_amount::text,
+   'currency',p.currency,'policy_setting_id',policy_id,'currency_policy_setting_id',currency_policy_id,'request_date',CURRENT_DATE));
+ RETURN new_id;
+END;
+$function$;
+ALTER FUNCTION public.request_tuition_payment_correction(uuid,text,numeric,text,text,text,text,text,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.request_tuition_payment_correction(uuid,text,numeric,text,text,text,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.request_tuition_payment_correction(uuid,text,numeric,text,text,text,text,text,text) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.approve_tuition_payment_correction(p_request uuid,p_approval_reference text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
+DECLARE
+ r public.tuition_payment_correction_requests%ROWTYPE;p public.tuition_payments%ROWTYPE;pid uuid;inst uuid;
+ original_period text;current_period text;refunded numeric;remaining numeric;
+ req_policy boolean;req_doc boolean;req_settlement boolean;partial_ok boolean;multiple_ok boolean;closed_ok boolean;event_amount numeric;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('tuition','approve_payment_corrections')
+  OR NOT public.has_permission('tuition','view') OR NOT public.has_permission('student_finance','view') THEN RAISE EXCEPTION 'Payment-correction approval permission required.' USING ERRCODE='42501'; END IF;
+ IF p_request IS NULL OR p_approval_reference IS NULL OR length(btrim(p_approval_reference)) NOT BETWEEN 1 AND 120 THEN RAISE EXCEPTION 'A valid request and approval reference are required.' USING ERRCODE='22023'; END IF;
+ SELECT payment_id INTO pid FROM public.tuition_payment_correction_requests WHERE id=p_request;
+ IF pid IS NULL THEN RAISE EXCEPTION 'Pending payment-correction request not found.' USING ERRCODE='P0002'; END IF;
+ SELECT installment_id INTO inst FROM public.tuition_payments WHERE id=pid;
+ IF inst IS NULL THEN RAISE EXCEPTION 'Original payment not found.' USING ERRCODE='P0002'; END IF;
+ PERFORM 1 FROM public.tuition_installments WHERE id=inst FOR UPDATE;
+ SELECT * INTO p FROM public.tuition_payments WHERE id=pid FOR UPDATE;
+ SELECT * INTO r FROM public.
