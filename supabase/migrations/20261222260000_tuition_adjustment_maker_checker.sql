@@ -307,7 +307,9 @@ AS $function$
 DECLARE
   v_request public.tuition_adjustment_requests%ROWTYPE;
 BEGIN
-  IF auth.uid() IS NULL OR NOT public.has_permission('tuition','approve_adjustments') THEN
+  IF auth.uid() IS NULL OR NOT public.has_permission('tuition','approve_adjustments')
+     OR NOT public.has_permission('tuition','view')
+     OR NOT public.has_permission('student_finance','view') THEN
     RAISE EXCEPTION 'Tuition adjustment approval permission required.' USING ERRCODE = '42501';
   END IF;
   IF p_rejection_reason IS NULL OR length(btrim(p_rejection_reason)) NOT BETWEEN 5 AND 1000 THEN
@@ -355,7 +357,9 @@ AS $function$
 DECLARE
   v_request public.tuition_adjustment_requests%ROWTYPE;
 BEGIN
-  IF auth.uid() IS NULL OR NOT public.has_permission('tuition','adjust') THEN
+  IF auth.uid() IS NULL OR NOT public.has_permission('tuition','adjust')
+     OR NOT public.has_permission('tuition','view')
+     OR NOT public.has_permission('student_finance','view') THEN
     RAISE EXCEPTION 'Tuition adjustment request permission required.' USING ERRCODE = '42501';
   END IF;
   SELECT * INTO v_request
