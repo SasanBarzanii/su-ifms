@@ -53,6 +53,32 @@ INSERT INTO public.user_roles(user_id,role_id)
 SELECT 'bbbbbbbb-6000-4000-8000-000000000022',id FROM public.roles WHERE name='fee-approver-approval-test';
 
 SELECT set_config('test.tuition_policy_setting_id',(SELECT id::text FROM public.institutional_policy_settings WHERE setting_key='tuition.options' AND version=9001),true);
+CREATE FUNCTION public.test_mutate_approved_tuition_plan_line(p_plan_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $function$
+BEGIN
+  UPDATE public.tuition_installment_plan_lines
+  SET label = 'Synthetic tamper attempt'
+  WHERE plan_id = p_plan_id;
+END;
+$function$;
+ALTER FUNCTION public.test_mutate_approved_tuition_plan_line(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.test_mutate_approved_tuition_plan_line(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.test_mutate_approved_tuition_plan_line(uuid) TO authenticated;
+
+CREATE FUNCTION public.test_mutate_approved_tuition_plan_metadata(p_plan_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $function$
+BEGIN
+  UPDATE public.tuition_installment_plans
+  SET effective_from = effective_from + 1
+  WHERE id = p_plan_id;
+END;
+$function$;
+ALTER FUNCTION public.test_mutate_approved_tuition_plan_metadata(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.test_mutate_approved_tuition_plan_metadata(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.test_mutate_approved_tuition_plan_metadata(uuid) TO authenticated;
+
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
 
@@ -172,6 +198,25 @@ BEGIN
   END IF;
   PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000022',true);
   PERFORM public.activate_tuition_installment_plan(v_plan_v2,'PLAN-APPROVAL-2027-01');
+
+  v_rejected := false;
+  BEGIN
+    PERFORM public.test_mutate_approved_tuition_plan_line(v_plan);
+  EXCEPTION WHEN check_violation THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'Approved Tuition plan installment lines could be modified';
+  END IF;
+  v_rejected := false;
+  BEGIN
+    PERFORM public.test_mutate_approved_tuition_plan_metadata(v_plan);
+  EXCEPTION WHEN check_violation THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'Approved Tuition plan effective dates could be modified';
+  END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM public.tuition_installment_plans older
