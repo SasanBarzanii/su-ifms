@@ -21,7 +21,7 @@ ALTER TABLE public.tuition_installment_plans
 
 CREATE UNIQUE INDEX tuition_installment_plans_successor_unique_idx
   ON public.tuition_installment_plans(supersedes_plan_id)
-  WHERE supersedes_plan_id IS NOT NULL;
+  WHERE supersedes_plan_id IS NOT NULL AND status <> 'withdrawn';
 CREATE INDEX tuition_installment_plans_series_effective_idx
   ON public.tuition_installment_plans(series_id, effective_from, version_no DESC);
 CREATE INDEX tuition_installment_plans_effective_year_idx
@@ -202,7 +202,10 @@ BEGIN
         USING ERRCODE = '23505';
     END IF;
     v_series_id := v_previous.series_id;
-    v_version_no := v_previous.version_no + 1;
+    SELECT coalesce(max(version_no),v_previous.version_no) + 1
+      INTO v_version_no
+    FROM public.tuition_installment_plans
+    WHERE series_id = v_previous.series_id;
   END IF;
 
   INSERT INTO public.tuition_installment_plans(
@@ -314,7 +317,7 @@ BEGIN
     IF NOT FOUND
        OR v_previous.status <> 'active'
        OR v_previous.series_id <> v_plan.series_id
-       OR v_previous.version_no + 1 <> v_plan.version_no
+       OR v_previous.version_no >= v_plan.version_no
        OR v_previous.approved_by IS NULL
        OR v_previous.approved_at IS NULL
        OR v_previous.created_by = v_previous.approved_by
