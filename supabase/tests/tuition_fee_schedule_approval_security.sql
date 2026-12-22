@@ -65,7 +65,10 @@ DECLARE
   v_revision uuid;
   v_installment uuid;
   v_adjustment_request uuid;
+  v_other_request uuid;
   v_adjustment uuid;
+  v_visible_count integer;
+  v_visible_requests jsonb;
   v_rejected boolean;
 BEGIN
   v_rejected := false;
@@ -170,6 +173,26 @@ BEGIN
     v_installment,'discount','percentage',5,DATE '2026-09-01',NULL,
     'Synthetic maker checker adjustment','POLICY-TEST'
   );
+  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000022',true);
+  v_other_request:=public.request_tuition_adjustment(
+    (SELECT id FROM public.student_tuition_accounts WHERE student_id=v_student),
+    v_installment,'discount','percentage',2,DATE '2026-09-01',NULL,
+    'Synthetic second requester adjustment','POLICY-TEST'
+  );
+  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
+  SELECT count(*) INTO v_visible_count FROM public.tuition_adjustment_requests;
+  v_visible_requests:=public.get_tuition_adjustment_requests('pending');
+  IF v_visible_count<>1 OR jsonb_array_length(v_visible_requests)<>1
+     OR v_visible_requests->0->>'id'<>v_adjustment_request::text THEN
+    RAISE EXCEPTION 'A requester could view another user''s Tuition adjustment request';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000022',true);
+  SELECT count(*) INTO v_visible_count FROM public.tuition_adjustment_requests;
+  IF v_visible_count<>2 THEN
+    RAISE EXCEPTION 'An authorized Tuition approver could not view all pending adjustment requests';
+  END IF;
+  PERFORM public.cancel_tuition_adjustment_request(v_other_request);
+  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
   v_rejected:=false;
   BEGIN
     PERFORM public.approve_tuition_adjustment_request(v_adjustment_request,'MANAGER-CANNOT-APPROVE');
