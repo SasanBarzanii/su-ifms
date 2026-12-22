@@ -51,7 +51,7 @@ BEGIN
   RAISE EXCEPTION 'Blank other-income mapping became active';
  EXCEPTION WHEN check_violation THEN IF SQLERRM<>'report_other_income_policy_required' THEN RAISE; END IF; END;
  INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,created_by,approved_by,approved_at,approval_reference)
- VALUES('reports.other_income','Accounting','Synthetic approved mapping','{"account_ids":["b3000000-0000-4000-8000-000000000022"]}','json','2025-02-01',1,'active',
+ VALUES('reports.other_income','Accounting','Synthetic approved mapping','{"account_ids":["B3000000-0000-4000-8000-000000000022"]}','json','2025-02-01',1,'active',
   'b3000000-0000-4000-8000-000000000001','b3000000-0000-4000-8000-000000000002',now(),'TEST-APPROVED-MAPPING');
 END $$;
 
