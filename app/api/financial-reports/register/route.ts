@@ -1,0 +1,42 @@
+import { getUserAuthorization } from "@/src/lib/authorization";
+import { createClient } from "@/src/lib/supabase-server";
+import { encodeRegisterCsv, mayExportRegister, mayReadRegister, printRegisterHtml, privateReportHeaders, readRegisterQuery } from "@/src/lib/reporting-workspace";
+
+const reject = (error:string,status:number) => Response.json({error},{status,headers:privateReportHeaders});
+export async function GET(request:Request) {
+  try {
+    const auth=await getUserAuthorization();
+    if (!auth) return reject("report_unauthenticated",401);
+    const query=readRegisterQuery(request.url);
+    if (!query) return reject("report_invalid_filters",400);
+    const {report,format,filters,page,language}=query;
+    if (!mayReadRegister(report,auth.permissions) || (format!=="view" && !mayExportRegister(report,auth.permissions))) {
+      return reject("report_forbidden",403);
+    }
+    const db=await createClient();
+    const audit=await db.rpc("record_financial_report_request",{
+      p_report_id:`financial-${String(report.n).padStart(2,"0")}-${report.slug}`,p_output_format:format,p_filters:filters,
+    });
+    if (audit.error) return reject("report_audit_unavailable",503);
+    const {data,error}=await db.rpc("get_financial_report_page",{
+      p_report_number:report.n,p_filters:filters,p_limit:100,p_offset:format!=="view"?0:(page-1)*100,
+    });
+    if (error) return reject(error.code==="42501"?"report_forbidden":"report_query_failed",error.code==="42501"?403:500);
+    if(!data||!Array.isArray(data.rows)||!data.rows.every((x:unknown)=>x!==null&&typeof x==="object"&&!Array.isArray(x))||
+       !Number.isSafeInteger(data.count)||data.count<0) return reject("report_query_failed",500);
+    if(format!=="view") {
+      if(data.count>100 || data.rows.length!==data.count) return reject("report_export_narrow_range",422);
+      if(format==="pdf") return new Response(printRegisterHtml(report,data.rows,filters,language),{headers:{
+        ...privateReportHeaders,"Content-Type":"text/html; charset=utf-8",
+        "Content-Security-Policy":"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+      }});
+      return new Response(encodeRegisterCsv(report,data.rows,language),{headers:{
+        ...privateReportHeaders,"Content-Type":"text/csv; charset=utf-8","Content-Disposition":`attachment; filename="su-ifms-report-${report.n}.csv"`,
+      }});
+    }
+    // Do not return incidental IDs or other data the register does not display.
+    const keys=new Set([...report.columns,...(report.columns.includes("account_name")?["account_name_ku","account_name_ar"]:[])]);
+    const rows=data.rows.map((row:Record<string,unknown>)=>Object.fromEntries(Object.entries(row).filter(([k])=>keys.has(k))));
+    return Response.json({rows,count:data.count,totals:data.totals??{},provisional:!!report.provisional},{headers:privateReportHeaders});
+  } catch { return reject("report_query_failed",500); }
+}

@@ -1,0 +1,100 @@
+"use client";
+
+import { useRef, useState, type FormEvent } from "react";
+import { mayReadRegister,mayExportRegister,reportRegisters,reportFields,registerCell,tReport } from "@/src/lib/reporting-workspace";
+
+const labels = {
+ title:["Financial registers","تۆمارە داراییەکان","السجلات المالية"], select:["Choose a report","ڕاپۆرتێک هەڵبژێرە","اختر تقريراً"],
+ run:["Run report","ڕاپۆرت دروست بکە","تشغيل التقرير"], loading:["Loading…","بارکردن…","جارٍ التحميل…"],
+ none:["No records match these filters.","هیچ تۆمارێک لەگەڵ ئەم پاڵێوەرانە ناگونجێت.","لا توجد سجلات تطابق هذه المرشحات."],
+ denied:["Your role does not have access to these report registers.","ڕۆڵەکەت دەسەڵاتی ئەم تۆمارانەی نییە.","لا يملك دورك صلاحية الوصول إلى هذه السجلات."],
+ invalid:["Enter a valid date range of up to 366 days, or a four-digit financial year.","مەودایەکی دروست تا ٣٦٦ ڕۆژ یان ساڵێکی دارایی چوار ژمارەیی بنووسە.","أدخل نطاقاً صالحاً حتى 366 يوماً أو سنة مالية من أربعة أرقام."],
+ failure:["The report could not be generated. Try again or contact your administrator.","ڕاپۆرت دروست نەبوو. دووبارە هەوڵ بدە یان پەیوەندی بە بەڕێوەبەرەوە بکە.","تعذّر إنشاء التقرير. أعد المحاولة أو اتصل بالمسؤول."],
+ csv:["Download CSV","داگرتنی CSV","تنزيل CSV"], print:["Print / Save as PDF","چاپکردن / پاشەکەوتکردن وەک PDF","طباعة / حفظ PDF"],
+ limit:["Select a date range with no more than 100 records to export the full result.","بۆ هەناردەکردنی هەموو ئەنجامەکان، مەودایەک هەڵبژێرە کە لە ١٠٠ تۆمار زیاتر نەبێت.","اختر نطاقاً لا يتجاوز 100 سجل لتصدير النتيجة كاملة."],
+ count:["Matching records","تۆمارە گونجاوەکان","السجلات المطابقة"], page:["Page","لاپەڕە","الصفحة"],
+ next:["Next","دواتر","التالي"], previous:["Previous","پێشوو","السابق"],
+ movements:["These are recorded movements and registers, not certified financial statements. No currency is assumed for historical ledger amounts.","ئەمە جوڵە و تۆمارە تۆمارکراوەکانن، نەک بڕوانامەی دارایی. پارەی بڕەکانی مێژوویی مەزەندە ناکرێت.","هذه حركات وسجلات مثبتة وليست قوائم مالية معتمدة. لا تُفترض عملة لمبالغ دفتر الأستاذ التاريخية."],
+ provisional:["Provisional: only stored planned amounts and matching posted expense accounts are included.","کاتییە: تەنها بڕە پلانکراوە هەڵگیراوەکان و هەژمارە خەرجییە تۆمارکراوە هاوتاکان دەگرێتەوە.","مؤقت: يشمل فقط المبالغ المخططة المخزنة وحسابات المصروفات المرحلة المطابقة."],
+} as const;
+
+type Result={rows:Record<string,unknown>[];count:number;provisional:boolean;totals:Record<string,unknown>};
+const pageSize=100;
+const input="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
+const button="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50";
+
+export default function FinancialRegisterPanel({language,permissions}:{language:string;permissions:string[]}) {
+ const t=(k:keyof typeof labels)=>tReport(labels[k],language);
+ const reports=reportRegisters.filter(r=>mayReadRegister(r,permissions));
+ const [reportNumber,setReportNumber]=useState<number|null>(null);
+ const report=reports.find(r=>r.n===reportNumber)??reports[0];
+ const [start,setStart]=useState(""),[end,setEnd]=useState(""),[year,setYear]=useState("");
+ const [result,setResult]=useState<{query:string;page:number;data:Result}|null>(null);
+ const [error,setError]=useState(""),[loading,setLoading]=useState(false);
+ const generation=useRef(0);
+ const param=new URLSearchParams({report:report?String(report.n):""});
+ if(report?.domain==="budget")param.set("year",year);
+ else{param.set("start_date",start);param.set("end_date",end);}
+ const filterKey=param.toString();
+ const visible=result?.query===filterKey?result:null;
+
+ async function load(page:number) {
+   const id=++generation.current;
+   setError("");setLoading(true);
+   try {
+    const query=new URLSearchParams(filterKey);query.set("page",String(page));
+    const response=await fetch("/api/financial-reports/register?"+query,{cache:"no-store"});
+    if(!response.ok)throw new Error(response.status===400?"invalid":response.status===403?"denied":"failure");
+    const payload=await response.json() as Result;
+    if(id===generation.current)setResult({query:filterKey,page,data:payload});
+   } catch(e) {
+    if(id===generation.current){setResult(null);setError(e instanceof Error?e.message:"failure");}
+   } finally {if(id===generation.current)setLoading(false);}
+ }
+ function submit(event:FormEvent<HTMLFormElement>){event.preventDefault();void load(1);}
+ function reset(){generation.current++;setError("");setLoading(false);setResult(null);}
+ const exportQuery=new URLSearchParams(filterKey);exportQuery.set("lang",language);exportQuery.set("format","csv");
+ const printQuery=new URLSearchParams(exportQuery);printQuery.set("format","pdf");
+ const canExport=!!report&&mayExportRegister(report,permissions);
+ return <section className="mb-6 min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-6" aria-label={t("title")}>
+  <h3 className="text-lg font-bold text-[#10294b]">{t("title")}</h3>
+  <p className="mt-2 text-sm text-slate-600">{t("movements")}</p>
+  {!report ? <p className="mt-4 text-sm">{t("denied")}</p> : <>
+   <form className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4" onSubmit={submit}>
+    <label className="min-w-0 text-sm">{t("select")}
+      <select className={input} value={report.n} onChange={event=>{reset();setReportNumber(Number(event.target.value));}}>
+       {reports.map(x=><option key={x.n} value={x.n}>{tReport(x.name,language)}</option>)}
+      </select>
+    </label>
+    {report.domain==="budget"
+     ? <label className="text-sm">{tReport(reportFields.financial_year,language)}<input className={input} inputMode="numeric" value={year} onChange={e=>{reset();setYear(e.target.value);}} maxLength={4} pattern="[0-9]{4}" required /></label>
+     : <>
+       <label className="min-w-0 text-sm">{tReport(reportFields.start_date,language)}<input className={input} type="date" value={start} max={end||undefined} onChange={e=>{reset();setStart(e.target.value);}} required /></label>
+       <label className="min-w-0 text-sm">{tReport(reportFields.end_date,language)}<input className={input} type="date" value={end} min={start||undefined} onChange={e=>{reset();setEnd(e.target.value);}} required /></label>
+      </>}
+     <button className={button+" self-end bg-[#10294b] text-white"} disabled={loading}>{loading?t("loading"):t("run")}</button>
+   </form>
+   {error&&<p className="mt-3 text-sm text-red-800" role="alert">{t(error==="invalid"||error==="denied"?error:"failure")}</p>}
+   {visible&&<div className="mt-5">
+    <div className="mb-2 flex flex-wrap items-center gap-3">
+     <p className="text-sm" role="status">{t("count")}: <bdi>{visible.data.count}</bdi></p>
+     {canExport&&visible.data.count>0&&visible.data.count<=100&&<a className={button} href={"/api/financial-reports/register?"+exportQuery}>{t("csv")}</a>}
+     {canExport&&visible.data.count>0&&visible.data.count<=100&&<a className={button} href={"/api/financial-reports/register?"+printQuery} target="_blank" rel="noreferrer">{t("print")}</a>}
+     {canExport&&visible.data.count>100&&<p className="text-xs text-amber-800">{t("limit")}</p>}
+    </div>
+    {visible.data.provisional&&<p className="mb-3 text-sm text-amber-800">{t("provisional")}</p>}
+    {visible.data.rows.length===0?<p className="text-sm">{t("none")}</p>:<div className="max-w-full overflow-x-auto">
+     <table className="min-w-full whitespace-nowrap text-start text-sm">
+      <thead><tr className="bg-slate-100">{report.columns.map(c=><th scope="col" key={c} className="px-3 py-2 text-start">{tReport(reportFields[c],language)}</th>)}</tr></thead>
+      <tbody>{visible.data.rows.map((row,i)=><tr key={i} className="border-b border-slate-100">{report.columns.map(c=><td key={c} className="max-w-72 whitespace-normal break-words px-3 py-2"><bdi>{registerCell(row,c,language)||"—"}</bdi></td>)}</tr>)}</tbody>
+     </table>
+    </div>}
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+     <button className={button} type="button" disabled={loading||visible.page<=1} onClick={()=>void load(visible.page-1)}>{t("previous")}</button>
+     <span className="text-sm">{t("page")} <bdi>{visible.page}</bdi></span>
+     <button className={button} type="button" disabled={loading||visible.page*pageSize>=visible.data.count} onClick={()=>void load(visible.page+1)}>{t("next")}</button>
+    </div>
+   </div>}
+  </>}
+ </section>;
+}

@@ -1,0 +1,53 @@
+import { beforeEach,describe,expect,it,vi } from "vitest";
+
+const { auth,rpc }=vi.hoisted(()=>({auth:vi.fn(),rpc:vi.fn()}));
+vi.mock("@/src/lib/authorization",()=>({getUserAuthorization:auth}));
+vi.mock("@/src/lib/supabase-server",()=>({createClient:async()=>({rpc})}));
+import { GET as registers } from "./financial-reports/register/route";
+import { GET as dashboard } from "./dashboard/summary/route";
+
+const report=(suffix="")=>new Request("http://test.invalid/api/financial-reports/register?report=4&start_date=2025-02-01&end_date=2025-02-28"+suffix);
+const dashboardRequest=new Request("http://test.invalid/api/dashboard/summary?start_date=2025-02-01&end_date=2025-02-28");
+const reader=["reports.view","reports.view_accounting","accounting.view"];
+describe("release reporting API boundaries",()=>{
+ beforeEach(()=>{auth.mockReset();rpc.mockReset();});
+ it("fails closed for catalogue-only users and viewer-only exports",async()=>{
+   auth.mockResolvedValue({permissions:["reports.view"]});
+   expect((await registers(report())).status).toBe(403);
+   auth.mockResolvedValue({permissions:reader});
+   expect((await registers(report("&format=csv"))).status).toBe(403);
+   expect((await registers(report("&format=pdf"))).status).toBe(403);
+   expect(rpc).not.toHaveBeenCalled();
+ });
+ it("records each request before running a scoped query and strips incidental fields",async()=>{
+   auth.mockResolvedValue({permissions:reader});
+   rpc.mockResolvedValueOnce({data:"synthetic-run"}).mockResolvedValueOnce({data:{rows:[{account_code:"SYN", account_name:"Synthetic",debit:"0.01",internal_id:"not-a-display-field"}],count:1}});
+   const response=await registers(report());
+   expect(response.status).toBe(200);
+   expect(response.headers.get("cache-control")).toContain("no-store");
+   expect(rpc.mock.calls.map(c=>c[0])).toEqual(["record_financial_report_request","get_financial_report_page"]);
+   expect((await response.json()).rows[0]).toEqual({account_code:"SYN",account_name:"Synthetic",debit:"0.01"});
+ });
+ it("does not run a report if its request history cannot be recorded",async()=>{
+   auth.mockResolvedValue({permissions:reader});
+   rpc.mockResolvedValue({error:{code:"synthetic"}});
+   expect((await registers(report())).status).toBe(503);
+   expect(rpc).toHaveBeenCalledTimes(1);
+ });
+ it("refuses to download a misleading partial export and records its format",async()=>{
+   auth.mockResolvedValue({permissions:[...reader,"reports.export_accounting"]});
+   rpc.mockResolvedValueOnce({data:"synthetic-run"}).mockResolvedValueOnce({data:{rows:[],count:101}});
+   expect((await registers(report("&format=csv"))).status).toBe(422);
+   expect(rpc.mock.calls[0][1].p_output_format).toBe("csv");
+ });
+ it("blocks dashboard-only users from accounting totals and returns exact strings to authorized roles",async()=>{
+   auth.mockResolvedValue({permissions:["dashboard.view"]});
+   expect((await dashboard(dashboardRequest)).status).toBe(403);
+   expect(rpc).not.toHaveBeenCalled();
+   auth.mockResolvedValue({permissions:["dashboard.view","accounting.view"]});
+   rpc.mockResolvedValue({data:{revenue:"900719925474099.01",months:[]}});
+   const result=await dashboard(dashboardRequest);
+   expect(result.status).toBe(200);
+   expect((await result.json()).summary.revenue).toBe("900719925474099.01");
+ });
+});
