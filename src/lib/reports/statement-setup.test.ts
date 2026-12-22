@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import {parseStatementCsv,statementNumbers,statementSetups} from "./statement-setup";
-import {readRegisterQuery,reportRegisters,registerCell} from "@/src/lib/reporting-workspace";
+import {readRegisterQuery,reportRegisters,registerCell,printRegisterHtml} from "@/src/lib/reporting-workspace";
 
 describe("financial statement input and reporting contracts",()=>{
  it("ships five blank setups with no approved amounts, dates or Yes defaults",()=>{
@@ -26,5 +26,9 @@ describe("financial statement input and reporting contracts",()=>{
   expect(readRegisterQuery(base+"&start_date=2025-06-01&report=4&statement_version=3")).toBeNull();
   expect(readRegisterQuery(base+"&report=2&statement_version=0")).toBeNull();
   expect(registerCell({section:"liabilities"},"section","AR")).toBe("الالتزامات");
+  const report=reportRegisters.find(r=>r.n===2)!;
+  const html=printRegisterHtml(report,[],{statement_version:"4"},"EN");
+  expect(html).toContain("Approved version: 4");
+  expect(html).toContain("Independently approved report version. Not an audited statutory filing.");
  });
 });

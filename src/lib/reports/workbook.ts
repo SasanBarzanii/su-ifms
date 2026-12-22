@@ -1,5 +1,5 @@
 import JSZip from "jszip";
-import { monetaryReportColumns,registerCell,reportFields,tReport,type Register } from "@/src/lib/reporting-workspace";
+import { monetaryReportColumns,registerCell,reportAssurance,reportFields,tReport,type Register } from "@/src/lib/reporting-workspace";
 
 const escapeXml=(s:string)=>s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,"")
   .replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]!));
@@ -19,7 +19,7 @@ export async function writeReportWorkbook(report:Register,rows:Record<string,unk
    ?`<c t="n"><v>${text}</v></c>`:inline(text);
  const title=tReport(report.name,language);
  const scopeText=Object.entries(scope).filter(([key])=>key!=="org_unit_id").map(([key,value])=>`${tReport(reportFields[key],language)}: ${value}`).join(" · ");
- const caveat=report.note?tReport(report.note,language):tReport(["Operational register, not a certified statement.","تۆماری کارگێڕییە، نەک بڕوانامەی دارایی.","سجل تشغيلي وليس قائمة مالية معتمدة."],language);
+ const caveat=[reportAssurance(report,language),...(report.note?[tReport(report.note,language)]:[])].join(" ");
  const rowsXml=[
   line([inline("SU-IFMS · "+title)]),line([inline(scopeText)]),line([inline(caveat)]),
   line(report.columns.map(c=>inline(tReport(reportFields[c],language)))),

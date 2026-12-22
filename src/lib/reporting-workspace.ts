@@ -204,6 +204,10 @@ export function encodeRegisterCsv(report:Register,rows:Record<string,unknown>[],
   }).join(","))].join("\r\n")+"\r\n";
 }
 
+export const reportAssurance=(report:Register,language:string)=>isStatementNumber(report.n)
+ ? tReport(["Independently approved report version. Not an audited statutory filing.","وەشانی ڕاپۆرت بە سەربەخۆیی پەسەند کراوە؛ بەڵگەنامەی یاسایی پشکنراو نییە.","إصدار تقرير معتمد بمراجعة مستقلة، وليس إقراراً نظامياً مدققاً."],language)
+ : tReport(["Operational register, not a certified statement.","تۆماری کارگێڕییە، نەک بڕوانامەی دارایی.","سجل تشغيلي وليس قائمة مالية معتمدة."],language);
+
 export const privateReportHeaders={"Cache-Control":"private, no-store, max-age=0","X-Content-Type-Options":"nosniff"};
 
 const escapeHtml=(value:string)=>value.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]??c));
@@ -220,7 +224,7 @@ export function printRegisterHtml(report:Register,rows:Record<string,unknown>[],
  table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #d3dbe6;text-align:start;padding:6px;overflow-wrap:anywhere}
  th{background:#eef2f7}thead{display:table-header-group}tr,header{break-inside:avoid}@media print{body{padding:0}}
  </style></head><body><header><img src="/brand/soran-university.jpg" alt=""><div><strong>${escapeHtml(institution)} · SU-IFMS</strong><h1>${title}</h1></div></header>
- <p>${scope}</p><p>${escapeHtml(tReport(["Operational register, not a certified statement.","تۆماری کارگێڕییە، نەک بڕوانامەی دارایی.","سجل تشغيلي وليس قائمة مالية معتمدة."],language))}</p>
+ <p>${scope}</p><p>${escapeHtml(reportAssurance(report,language))}</p>
  ${report.note?`<p>${escapeHtml(tReport(report.note,language))}</p>`:""}<table><thead><tr>${report.columns.map(c=>`<th scope="col">${escapeHtml(tReport(reportFields[c],language))}</th>`).join("")}</tr></thead>
  <tbody>${rows.map(row=>`<tr>${report.columns.map(c=>`<td><bdi>${escapeHtml(registerCell(row,c,language))}</bdi></td>`).join("")}</tr>`).join("")}</tbody></table></body></html>`;
 }
