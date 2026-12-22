@@ -26,7 +26,7 @@ The current owner-agreed working rules govern development direction over older, 
 
 ## Resume instructions
 
-See the latest [Tuition settlement review](PROJECT_STATUS.md#tuition-settlement-review--22-december-2026) for the localization repair, browser checks, financial regressions and development catalog check. The current active task is development database migration reconciliation, as recorded in the latest status and roadmap. The original 22 December 2026 resume point was: [PR #69](https://github.com/SasanBarzanii/su-ifms/pull/69), Tuition correction approval versus execution and settlement. Check live state first. If still open, reproduce/repair reported Kurdish localization defects, inspect all language dictionaries and RTL, independently review financial and authorization safeguards, validate and merge only when ready; then reconcile development database compatibility. If already merged, verify what actually changed and resume the next incomplete task. Do not modify Budget Management or production. See status and roadmap for details.
+[PR #69](https://github.com/SasanBarzanii/su-ifms/pull/69) is merged and passed application and disposable database CI. Continue from the [development reconciliation](operations/tuition-development-reconciliation.md). The hosted ledger has been mapped to source and inspected for Tuition adjustment effects. Verify provider recovery evidence and rehearse the two settlement migrations against the recovered development baseline before applying them to development. See the roadmap for follow-on work.
 
 A minimal prompt for any future session is: **Read AGENTS.md and docs/CODEX_HANDOFF.md, synchronize with the latest SU-IFMS state, and continue the next agreed task.**
 

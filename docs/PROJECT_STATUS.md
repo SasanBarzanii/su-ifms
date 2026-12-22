@@ -11,6 +11,10 @@ PR #69 was synchronized with main `98d7f52454c0c65f14f16cc55d1e03917855c960`. Im
 - Application and disposable database jobs passed on the [first repair commit](https://github.com/SasanBarzanii/su-ifms/actions/runs/51092939633). Use the [current PR checks](https://github.com/SasanBarzanii/su-ifms/pull/69/checks) for the final reviewed head. Local Vitest ran 468 tests; the local production build was blocked by Turbopack's port-binding restriction.
 - Read-only development catalog inspection confirmed 43 ledger entries, the original correction event table and approval RPC. The settlement table and execution RPC are absent. Eleven existing Tuition function bodies matched the pre-PR main definitions after whitespace normalization, including approval, request, receipt, balance and policy helpers. Of the 43 hosted ledger entries, four matched source name and version, 32 shared a name at a different version, and seven had hosted-only names. The PR has 74 source migrations. Verify table constraints, triggers, privileges and a recoverable development snapshot before applying the two settlement migrations. A matching function body does not establish a matching ledger or backup.
 
+## Development reconciliation • 22 December 2026
+
+At merged source `2c56519`, 34 hosted SQL records matched current files and two matched historical Git blobs. Both effective-date entries match the same file. Seven records lack a byte-level match. Catalog checks confirmed the current Tuition adjustment requests and provenance controls, and ten routine bodies matched source. The settlement table is still absent. The connected provider tools could not verify a recovery snapshot. The mapping and two-file rollout plan are recorded in the [development reconciliation](operations/tuition-development-reconciliation.md).
+
 ## Earlier resume point
 
 - [PR #69](https://github.com/SasanBarzanii/su-ifms/pull/69) — merged as `2c56519a82619fd27d00db6cd5c3f52b467f6685`. Application and disposable database CI passed on the reviewed head and merged main. See the review checkpoint above.

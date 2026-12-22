@@ -4,7 +4,7 @@
 
 ## Next active work: Tuition development database reconciliation
 
-PR #69 is merged and verified. Continue by mapping the hosted development migration ledger to source history and schema effects. The ledger contains 43 entries, including two `tuition_adjustment_effective_dates` entries at different versions. Source has 74 migrations. Compare migration SQL and current object definitions, identify duplicate or renamed effects, then document and verify a recoverable development plan before applying changes. No production or Budget Management work is authorized.
+PR #69 is merged and verified. The hosted ledger and Tuition catalog comparison is recorded in the [development reconciliation](operations/tuition-development-reconciliation.md). The next step is to verify a development backup and rehearse recovery and the two settlement migrations on a separate authorized target. The rest of the hosted ledger still contains unresolved drift.
 
 After reconciliation, finish Tuition configuration and design configurable accounting mapping management with required values unset. Enable financial postings only with approved mappings and accounting policy, plus idempotency and reconciliation.
 
