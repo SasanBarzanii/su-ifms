@@ -15,7 +15,8 @@ export async function GET(request:Request){
    db.from("tuition_fee_schedules").select("id,academic_year,faculty_name,department_name,study_level,study_mode,annual_fee,currency,currency_policy_setting_id,version,status,effective_from,effective_to,approval_reference,approved_by,approved_at").limit(500),
    db.from("tuition_installment_plans").select("id,name,academic_year,status,approved_by,approved_at,approval_reference,tuition_installment_plan_lines(sequence_no,percentage,due_date,label)").limit(100),
    db.rpc("get_tuition_receipt_register",{p_query:q||null,p_year:u.searchParams.get("year"),p_start:u.searchParams.get("start_date"),p_end:u.searchParams.get("end_date")}),
-   db.rpc("tuition_policy_options",{p_on_date:policyDate}),\n   db.rpc("get_tuition_adjustment_requests",{p_status:"pending"})
+   db.rpc("tuition_policy_options",{p_on_date:policyDate}),
+   db.rpc("get_tuition_adjustment_requests",{p_status:"pending"})
   ]);
   if(r.error||s.error||f.error||p.error||receiptRegister.error||policy.error||adjustmentRequests.error)return fail("Unable to load tuition records, requests or effective policy options.",500);
   const {data:{user}}=await db.auth.getUser();
