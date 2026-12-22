@@ -188,13 +188,11 @@ BEGIN
  END;
  RESET ROLE;
  -- Synthetic historical approved header: model an imported pre-matching record only.
- PERFORM set_config('session_replication_role','replica',true);
  INSERT INTO public.expense_records(reference_number,expense_type,category,description,expense_date,amount,
    currency_code,supplier_id,purchase_order_id,supplier_invoice_number,supporting_reference,status,created_by,submitted_by,approved_by,approved_at)
  VALUES('TEST-LEGACY-EXP','supplier_invoice','fixture_category','Synthetic historical approved record',CURRENT_DATE,
    10,'IQD',supplier,po,'TEST-HISTORICAL-INVOICE','TEST-HISTORICAL-EVIDENCE','approved',maker,maker,reviewer,now())
  RETURNING id,approved_at INTO history,approval_time;
- PERFORM set_config('session_replication_role','origin',true);
  SET LOCAL ROLE authenticated;
  PERFORM set_config('request.jwt.claim.sub',maker::text,true);
  next_invoice:=public.create_expense_record('TEST-AFTER-LEGACY','supplier_invoice','fixture_category','Synthetic invoice after history',CURRENT_DATE,
