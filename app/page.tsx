@@ -1191,6 +1191,8 @@ export default function Home() {
               <TuitionReportsPanel language={language} canView={(permissions?.includes("reports.view") ?? false) && (permissions?.includes("reports.view_student_finance") ?? false) && (permissions?.includes("student_finance.view") ?? false) && (permissions?.includes("tuition.view") ?? false)} />
             ) : displayedActive === "Procurement" ? (
               <ProcurementPanel
+                language={language}
+                permissions={permissions ?? []}
                 canCreate={permissions?.includes("procurement.create") ?? false}
               />
             ) : displayedActive === "Expenses & Suppliers" ? (
