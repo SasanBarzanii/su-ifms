@@ -399,6 +399,15 @@ BEGIN
   END IF;
 
   IF v_request.adjustment_policy_setting_id IS NULL
+     OR NOT EXISTS (
+       SELECT 1 FROM public.institutional_policy_settings AS policy
+       WHERE policy.id = v_request.adjustment_policy_setting_id
+         AND policy.setting_key = 'tuition.adjustments'
+         AND policy.status IN ('active','superseded')
+         AND policy.value_type = 'json'
+         AND policy.effective_from <= v_request.effective_from
+         AND (policy.effective_to IS NULL OR policy.effective_to >= v_request.effective_from)
+     )
      OR NOT private.tuition_adjustment_policy_option_allowed(v_request.adjustment_policy_setting_id,'adjustment_types',v_request.adjustment_type)
      OR NOT private.tuition_adjustment_policy_option_allowed(v_request.adjustment_policy_setting_id,'calculation_types',v_request.calculation_type) THEN
     RAISE EXCEPTION 'The recorded Tuition adjustment policy version is missing or invalid.' USING ERRCODE = '22023';
