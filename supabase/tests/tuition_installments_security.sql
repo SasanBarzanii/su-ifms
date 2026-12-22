@@ -72,6 +72,7 @@ SELECT u.user_id,r.id FROM public.roles r CROSS JOIN (VALUES
  ('bbbbbbbb-6000-4000-8000-000000000002'::uuid)
 ) AS u(user_id) WHERE r.name='tuition-admin-test';
 SELECT set_config('test.tuition_policy_setting_id',(SELECT id::text FROM public.institutional_policy_settings WHERE setting_key='tuition.options' AND version=9001),true);
+SELECT set_config('test.tuition_adjustment_policy_setting_id',(SELECT id::text FROM public.institutional_policy_settings WHERE setting_key='tuition.adjustments' AND version=9002),true);
 SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
 DO $workflow$
 DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;inst2 uuid;pay uuid;adjustment uuid;rejected_adjustment uuid;receipt jsonb;rep jsonb;register jsonb;rejected boolean;
@@ -92,7 +93,7 @@ BEGIN
  acc:=public.assess_student_tuition(sid,sch,pl);
  SELECT id INTO inst FROM public.tuition_installments WHERE account_id=acc AND sequence_no=1;
  adjustment:=public.add_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Approved early payment discount','POLICY-TEST');
- IF NOT EXISTS(SELECT 1 FROM public.tuition_adjustments WHERE id=adjustment AND status='pending' AND adjustment_policy_setting_id=(SELECT id FROM public.institutional_policy_settings WHERE setting_key='tuition.adjustments' AND version=9002)) THEN
+ IF NOT EXISTS(SELECT 1 FROM public.tuition_adjustments WHERE id=adjustment AND status='pending' AND adjustment_policy_setting_id=current_setting('test.tuition_adjustment_policy_setting_id')::uuid) THEN
   RAISE EXCEPTION 'Adjustment request was not saved as pending with policy provenance';
  END IF;
  IF EXISTS(SELECT 1 FROM public.tuition_installments WHERE account_id=acc AND installment_type='discount') THEN
