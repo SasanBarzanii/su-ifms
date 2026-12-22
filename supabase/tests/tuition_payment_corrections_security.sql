@@ -136,6 +136,7 @@ BEGIN
   RAISE EXCEPTION 'Approval alone incorrectly changed the paid balance: %',v_receipt;
  END IF;
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
+ v_self_denied:=false;
  v_execution:=public.record_tuition_payment_correction_execution(
   (SELECT id FROM public.tuition_payment_correction_events WHERE request_id=v_req1),
   'SYNTHETIC-REFUND-EXECUTION-1',NULL,now());
