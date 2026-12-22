@@ -29,8 +29,9 @@ export async function PUT(request:Request){
    work_email:b.work_email?String(b.work_email).trim():null,work_phone:b.work_phone?String(b.work_phone).trim():null,
    job_title:b.job_title?String(b.job_title).trim():null,employment_type:String(b.employment_type).trim(),
    employment_status:String(b.employment_status).trim(),appointment_date:b.appointment_date,
-   source_reference:b.source_reference?String(b.source_reference).trim():null,
-   notes:b.notes?String(b.notes).trim():null,updated_by:(await s.auth.getUser()).data.user?.id,updated_at:new Date().toISOString()
+   ...(b.source_reference!==undefined?{source_reference:b.source_reference?String(b.source_reference).trim():null}:{}),
+   ...(b.notes!==undefined?{notes:b.notes?String(b.notes).trim():null}:{}),
+   updated_by:(await s.auth.getUser()).data.user?.id,updated_at:new Date().toISOString()
   }).eq("id",b.id).is("archived_at",null).select("id").maybeSingle();
   if(error){
    if(error.code==="42501")return NextResponse.json({error:"Approved HR policy or permission requirements were not met."},{status:403});
