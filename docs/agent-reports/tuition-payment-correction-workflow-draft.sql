@@ -662,4 +662,45 @@ BEGIN
  IF (p_query IS NOT NULL AND length(p_query)>80) OR (p_year IS NOT NULL AND p_year !~ '^[0-9]{4}-[0-9]{4}$')
   OR (p_start IS NOT NULL AND p_end IS NOT NULL AND p_start>p_end) THEN RAISE EXCEPTION 'Invalid receipt filters.' USING ERRCODE='22023'; END IF;
  WITH pt AS (
-  SELECT p.id,p.receipt_number,p.amount,p.currency,p.pa
+  SELECT p.id,p.receipt_number,p.amount,p.currency,p.payment_date,p.payment_method,p.reference_number,p.installment_id,
+   COALESCE((SELECT sum(e.amount) FROM public.tuition_payment_correction_events e WHERE e.payment_id=p.id AND e.event_type='refund'),0) refunded,
+   COALESCE((SELECT sum(e.amount) FROM public.tuition_payment_correction_events e WHERE e.payment_id=p.id AND e.event_type='payment_reversal'),0) reversed,
+   EXISTS(SELECT 1 FROM public.tuition_payment_correction_events e WHERE e.payment_id=p.id AND e.event_type='receipt_void') voided
+  FROM public.tuition_payments p
+ )
+ SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x.payment_date DESC,x.receipt_number),'[]'::jsonb) INTO rows
+ FROM (
+  SELECT p.id AS receipt_id,p.receipt_number,p.amount::text AS amount,p.currency,p.payment_date,p.payment_method,p.reference_number,
+   p.refunded::text AS refunded_amount,p.reversed::text AS reversed_amount,(p.amount-p.refunded-p.reversed)::text AS net_amount,
+   CASE WHEN p.voided THEN 'voided' WHEN p.reversed>0 THEN 'reversed' WHEN p.refunded>0 AND p.refunded>=p.amount THEN 'refunded'
+    WHEN p.refunded>0 THEN 'partially_refunded' ELSE 'valid' END AS receipt_status,
+   s.student_number,s.full_name,a.academic_year,e.faculty_name,e.department_name,e.study_mode,i.label AS installment_label
+  FROM pt p JOIN public.tuition_installments i ON i.id=p.installment_id
+  JOIN public.student_tuition_accounts a ON a.id=i.account_id JOIN public.students s ON s.id=a.student_id
+  JOIN public.student_enrollments e ON e.id=a.enrollment_id
+  WHERE (p_query IS NULL OR s.student_number ILIKE '%'||p_query||'%' OR s.full_name ILIKE '%'||p_query||'%' OR p.receipt_number ILIKE '%'||p_query||'%')
+   AND (p_year IS NULL OR a.academic_year=p_year) AND (p_start IS NULL OR p.payment_date>=p_start) AND (p_end IS NULL OR p.payment_date<=p_end)
+  ORDER BY p.payment_date DESC,p.receipt_number LIMIT 500
+ ) x;
+ SELECT count(*) INTO total FROM public.tuition_payments p JOIN public.tuition_installments i ON i.id=p.installment_id
+ JOIN public.student_tuition_accounts a ON a.id=i.account_id JOIN public.students s ON s.id=a.student_id
+ WHERE (p_query IS NULL OR s.student_number ILIKE '%'||p_query||'%' OR s.full_name ILIKE '%'||p_query||'%' OR p.receipt_number ILIKE '%'||p_query||'%')
+  AND (p_year IS NULL OR a.academic_year=p_year) AND (p_start IS NULL OR p.payment_date>=p_start) AND (p_end IS NULL OR p.payment_date<=p_end);
+ WITH pt AS (
+  SELECT p.id,p.amount,p.currency,
+   COALESCE((SELECT sum(e.amount) FROM public.tuition_payment_correction_events e WHERE e.payment_id=p.id AND e.event_type='refund'),0) refunded,
+   COALESCE((SELECT sum(e.amount) FROM public.tuition_payment_correction_events e WHERE e.payment_id=p.id AND e.event_type='payment_reversal'),0) reversed
+  FROM public.tuition_payments p JOIN public.tuition_installments i ON i.id=p.installment_id
+  JOIN public.student_tuition_accounts a ON a.id=i.account_id JOIN public.students s ON s.id=a.student_id
+  WHERE (p_query IS NULL OR s.student_number ILIKE '%'||p_query||'%' OR s.full_name ILIKE '%'||p_query||'%' OR p.receipt_number ILIKE '%'||p_query||'%')
+   AND (p_year IS NULL OR a.academic_year=p_year) AND (p_start IS NULL OR p.payment_date>=p_start) AND (p_end IS NULL OR p.payment_date<=p_end)
+ )
+ SELECT COALESCE(jsonb_agg(jsonb_build_object('currency',x.currency,'gross_collected',x.gross::text,
+  'refunded',x.refunded::text,'reversed',x.reversed::text,'net_collected',(x.gross-x.refunded-x.reversed)::text) ORDER BY x.currency),'[]'::jsonb)
+ INTO by_currency FROM (SELECT currency,sum(amount) gross,sum(refunded) refunded,sum(reversed) reversed FROM pt GROUP BY currency) x;
+ RETURN jsonb_build_object('rows',rows,'count',total,'by_currency',by_currency);
+END;
+$function$;
+ALTER FUNCTION public.get_tuition_receipt_register(text,text,date,date) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.get_tuition_receipt_register(text,text,date,date) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.get_tuition_receipt_register(text,text,date,date) TO authenticated;
