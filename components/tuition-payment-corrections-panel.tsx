@@ -44,7 +44,7 @@ export default function TuitionPaymentCorrectionsPanel({language,receipts,policy
    <label className="text-sm sm:col-span-2">{t.details}<textarea required minLength={5} maxLength={1000} value={details} onChange={e=>setDetails(e.target.value)} className="mt-1 w-full rounded-lg border p-2" rows={2}/></label>
    {field(t.policy,policyReference,setPolicyReference,options?.require_policy_reference===true)}
    {field(t.document,documentReference,setDocumentReference,options?.require_supporting_document===true)}
-   {type==="refund"&&field(t.settlement,settlementReference,setSettlementReference,options.require_settlement_evidence===true)}
+   {type==="refund"&&field(t.settlement,settlementReference,setSettlementReference,options?.require_settlement_evidence===true)}
    <button disabled={busy||!selected||!type||!reasonCode||details.trim().length<5} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2 xl:col-span-3">{t.submit}</button>
   </form>}</div>}
   <div className="space-y-3"><h4 className="font-semibold text-[#10294b]">{t.title}</h4>{requests.length===0?<p className="text-sm text-slate-500">{t.none}</p>:requests.map(x=><article key={x.id} className="rounded-lg border p-3">
