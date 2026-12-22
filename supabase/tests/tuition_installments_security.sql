@@ -62,6 +62,7 @@ SELECT u.user_id,r.id FROM public.roles r CROSS JOIN (VALUES
  ('bbbbbbbb-6000-4000-8000-000000000001'::uuid),
  ('bbbbbbbb-6000-4000-8000-000000000002'::uuid)
 ) AS u(user_id) WHERE r.name='tuition-admin-test';
+SELECT set_config('test.tuition_policy_setting_id',(SELECT id::text FROM public.institutional_policy_settings WHERE setting_key='tuition.options' AND version=9001),true);
 SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
 DO $workflow$
 DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;inst2 uuid;pay uuid;receipt jsonb;rep jsonb;register jsonb;rejected boolean;
@@ -96,7 +97,7 @@ BEGIN
  receipt:=public.get_tuition_receipt(pay);
  IF receipt->>'receipt_number' IS NULL OR receipt->>'student_number'<>'TUITION-TEST-1' OR receipt->>'amount'<>'540000.00' THEN RAISE EXCEPTION 'Receipt incomplete: %',receipt; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.tuition_payments WHERE id=pay
-  AND payment_method_policy_setting_id=(SELECT id FROM public.institutional_policy_settings WHERE setting_key='tuition.options' AND version=9001)
+  AND payment_method_policy_setting_id=current_setting('test.tuition_policy_setting_id')::uuid
   AND currency_policy_setting_id=(SELECT currency_policy_setting_id FROM public.student_tuition_accounts WHERE id=acc)) THEN
   RAISE EXCEPTION 'Tuition payment did not retain exact policy-version provenance';
  END IF;
