@@ -99,7 +99,7 @@ BEGIN
  policy_id:=private.tuition_payment_correction_policy_setting_id(CURRENT_DATE);
  IF policy_id IS NULL OR NOT private.tuition_payment_correction_policy_option_allowed(policy_id,'request_types',p_type) THEN RAISE EXCEPTION 'No effective approved policy permits this correction type.' USING ERRCODE='22023'; END IF;
  IF p_type IN('refund','payment_reversal')
-  AND private.tuition_payment_correction_effective_stage(policy_id,p_type) NOT IN('approval','settlement_confirmation') THEN
+  AND COALESCE(private.tuition_payment_correction_effective_stage(policy_id,p_type),'') NOT IN('approval','settlement_confirmation') THEN
   RAISE EXCEPTION 'The effective policy must explicitly define when this correction changes the student balance.' USING ERRCODE='22023';
  END IF;
  require_policy:=private.tuition_payment_correction_policy_boolean(policy_id,'require_policy_reference');
@@ -181,6 +181,10 @@ BEGIN
   AND s.status IN('active','superseded') AND s.value_type='json' AND s.effective_from<=r.request_date
   AND (s.effective_to IS NULL OR s.effective_to>=r.request_date)) THEN RAISE EXCEPTION 'Recorded payment-correction policy version is invalid.' USING ERRCODE='22023'; END IF;
  IF NOT private.tuition_payment_correction_policy_option_allowed(r.policy_setting_id,'request_types',r.request_type) THEN RAISE EXCEPTION 'Recorded policy does not permit this correction type.' USING ERRCODE='22023'; END IF;
+ IF r.request_type IN('refund','payment_reversal')
+  AND COALESCE(private.tuition_payment_correction_effective_stage(r.policy_setting_id,r.request_type),'') NOT IN('approval','settlement_confirmation') THEN
+  RAISE EXCEPTION 'Recorded policy does not define when this correction changes the student balance.' USING ERRCODE='22023';
+ END IF;
  req_policy:=private.tuition_payment_correction_policy_boolean(r.policy_setting_id,'require_policy_reference');
  req_doc:=private.tuition_payment_correction_policy_boolean(r.policy_setting_id,'require_supporting_document');
  IF req_policy IS NULL OR req_doc IS NULL OR (req_policy AND r.policy_reference IS NULL) OR (req_doc AND r.supporting_document_reference IS NULL) THEN RAISE EXCEPTION 'Recorded policy reference/document requirements are not satisfied.' USING ERRCODE='22023'; END IF;
