@@ -155,4 +155,74 @@ BEGIN
   FOREACH g IN ARRAY ARRAY['refund_methods','refund_reasons'] LOOP
    IF jsonb_typeof(v->g) IS DISTINCT FROM 'array' OR jsonb_array_length(v->g)=0 THEN RAISE EXCEPTION 'Configure at least one % before enabling refunds.',g USING ERRCODE='23514'; END IF;
    n:=0; FOR item IN SELECT value FROM jsonb_array_elements(v->g) LOOP
-    n:=n+1; IF jsonb_typeof(item) IS DISTINCT FROM 'string' OR NULL
+    n:=n+1; IF jsonb_typeof(item) IS DISTINCT FROM 'string' OR NULLIF(btrim(item #>> '{}'),'') IS NULL THEN RAISE EXCEPTION 'Each % option must be a non-empty string.',g USING ERRCODE='23514'; END IF;
+   END LOOP;
+   SELECT count(DISTINCT x #>> '{}') INTO d FROM jsonb_array_elements(v->g) x;
+   IF n<>d THEN RAISE EXCEPTION '% options must be unique.',g USING ERRCODE='23514'; END IF;
+  END LOOP;
+  FOREACH g IN ARRAY required LOOP IF jsonb_typeof(v->g) IS DISTINCT FROM 'boolean' THEN RAISE EXCEPTION 'Choose explicitly whether % is enabled.',g USING ERRCODE='23514'; END IF; END LOOP;
+ END IF;
+ IF v->'request_types' @> '["payment_reversal"]'::jsonb THEN
+  IF jsonb_typeof(v->'reversal_reasons') IS DISTINCT FROM 'array' OR jsonb_array_length(v->'reversal_reasons')=0
+   OR jsonb_typeof(v->'allow_reversal_after_period_close') IS DISTINCT FROM 'boolean' THEN
+   RAISE EXCEPTION 'Configure reversal reasons and the closed-period reversal rule.' USING ERRCODE='23514';
+  END IF;
+  n:=0;FOR item IN SELECT value FROM jsonb_array_elements(v->'reversal_reasons') LOOP n:=n+1;IF jsonb_typeof(item) IS DISTINCT FROM 'string' OR NULLIF(btrim(item #>> '{}'),'') IS NULL THEN RAISE EXCEPTION 'Reversal reasons must be non-empty strings.' USING ERRCODE='23514';END IF;END LOOP;
+  SELECT count(DISTINCT x #>> '{}') INTO d FROM jsonb_array_elements(v->'reversal_reasons') x;IF n<>d THEN RAISE EXCEPTION 'Reversal reasons must be unique.' USING ERRCODE='23514';END IF;
+ END IF;
+ IF v->'request_types' @> '["receipt_void"]'::jsonb THEN
+  IF jsonb_typeof(v->'receipt_void_reasons') IS DISTINCT FROM 'array' OR jsonb_array_length(v->'receipt_void_reasons')=0
+   OR jsonb_typeof(v->'allow_receipt_void_after_period_close') IS DISTINCT FROM 'boolean' THEN
+   RAISE EXCEPTION 'Configure receipt-void reasons and the closed-period receipt-void rule.' USING ERRCODE='23514';
+  END IF;
+  n:=0;FOR item IN SELECT value FROM jsonb_array_elements(v->'receipt_void_reasons') LOOP n:=n+1;IF jsonb_typeof(item) IS DISTINCT FROM 'string' OR NULLIF(btrim(item #>> '{}'),'') IS NULL THEN RAISE EXCEPTION 'Receipt-void reasons must be non-empty strings.' USING ERRCODE='23514';END IF;END LOOP;
+  SELECT count(DISTINCT x #>> '{}') INTO d FROM jsonb_array_elements(v->'receipt_void_reasons') x;IF n<>d THEN RAISE EXCEPTION 'Receipt-void reasons must be unique.' USING ERRCODE='23514';END IF;
+ END IF;
+ RETURN NEW;
+END;
+$function$;
+ALTER FUNCTION private.validate_tuition_payment_correction_policy_activation() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.validate_tuition_payment_correction_policy_activation() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER institutional_policy_validate_tuition_payment_correction_activation
+BEFORE INSERT OR UPDATE ON public.institutional_policy_settings
+FOR EACH ROW WHEN(NEW.setting_key='tuition.payment_corrections' AND NEW.status='active')
+EXECUTE FUNCTION private.validate_tuition_payment_correction_policy_activation();
+
+CREATE OR REPLACE FUNCTION private.tuition_payment_correction_request_guard()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
+BEGIN
+ IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Tuition payment-correction requests cannot be deleted.' USING ERRCODE='23514'; END IF;
+ IF OLD.status<>'pending' OR NEW.payment_id IS DISTINCT FROM OLD.payment_id OR NEW.request_type IS DISTINCT FROM OLD.request_type
+  OR NEW.requested_amount IS DISTINCT FROM OLD.requested_amount OR NEW.currency IS DISTINCT FROM OLD.currency
+  OR NEW.refund_method IS DISTINCT FROM OLD.refund_method OR NEW.reason_code IS DISTINCT FROM OLD.reason_code
+  OR NEW.reason_details IS DISTINCT FROM OLD.reason_details OR NEW.policy_reference IS DISTINCT FROM OLD.policy_reference
+  OR NEW.supporting_document_reference IS DISTINCT FROM OLD.supporting_document_reference
+  OR NEW.settlement_evidence_reference IS DISTINCT FROM OLD.settlement_evidence_reference
+  OR NEW.request_date IS DISTINCT FROM OLD.request_date OR NEW.policy_setting_id IS DISTINCT FROM OLD.policy_setting_id
+  OR NEW.currency_policy_setting_id IS DISTINCT FROM OLD.currency_policy_setting_id
+  OR NEW.requested_by IS DISTINCT FROM OLD.requested_by OR NEW.created_at IS DISTINCT FROM OLD.created_at
+  OR NEW.status NOT IN('approved','rejected','cancelled') THEN
+  RAISE EXCEPTION 'Only a pending correction request may receive one final decision; request details are immutable.' USING ERRCODE='23514';
+ END IF;
+ IF NEW.status='approved' AND NOT EXISTS(SELECT 1 FROM public.tuition_payment_correction_events e WHERE e.request_id=OLD.id AND e.approved_by=NEW.reviewed_by) THEN
+  RAISE EXCEPTION 'Independent approval event is required.' USING ERRCODE='23514';
+ END IF;
+ IF NEW.status='cancelled' AND OLD.requested_by IS DISTINCT FROM (SELECT auth.uid()) THEN RAISE EXCEPTION 'Only the requester may cancel a pending correction.' USING ERRCODE='42501'; END IF;
+ RETURN NEW;
+END;
+$function$;
+ALTER FUNCTION private.tuition_payment_correction_request_guard() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.tuition_payment_correction_request_guard() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER tuition_payment_correction_request_guard BEFORE UPDATE OR DELETE ON public.tuition_payment_correction_requests
+FOR EACH ROW EXECUTE FUNCTION private.tuition_payment_correction_request_guard();
+
+CREATE OR REPLACE FUNCTION private.tuition_payment_correction_event_immutable()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
+BEGIN RAISE EXCEPTION 'Tuition payment-correction events are immutable.' USING ERRCODE='23514'; END;
+$function$;
+ALTER FUNCTION private.tuition_payment_correction_event_immutable() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.tuition_payment_correction_event_immutable() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER tuition_payment_correction_event_immutable BEFORE UPDATE OR DELETE ON public.tuition_payment_correction_events
+FOR EACH ROW EXECUTE FUNCTION private.tuition_payment_correction_event_immutable();
+
+CREATE OR REPLACE FUNCTION private.tuition_payment_net_paid_for_i
