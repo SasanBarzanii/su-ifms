@@ -65,7 +65,7 @@ SELECT u.user_id,r.id FROM public.roles r CROSS JOIN (VALUES
 SELECT set_config('test.tuition_policy_setting_id',(SELECT id::text FROM public.institutional_policy_settings WHERE setting_key='tuition.options' AND version=9001),true);
 SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
 DO $workflow$
-DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;inst2 uuid;pay uuid;receipt jsonb;rep jsonb;register jsonb;rejected boolean;
+DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;inst2 uuid;pay uuid;req uuid;req2 uuid;receipt jsonb;rep jsonb;register jsonb;rejected boolean;
 BEGIN
  sid:=public.create_student_record('TUITION-TEST-1','Tuition Test Student',NULL,NULL,NULL,NULL,DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',DATE '2026-09-15',true);
  sch:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Bachelor','morning',1000000,'IQD',DATE '2026-09-01',NULL,'Synthetic test schedule');
@@ -82,14 +82,37 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  acc:=public.assess_student_tuition(sid,sch,pl);
  SELECT id INTO inst FROM public.tuition_installments WHERE account_id=acc AND sequence_no=1;
- PERFORM public.add_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Approved early payment discount','POLICY-TEST','APPROVAL-TEST');
- rejected:=false;BEGIN PERFORM public.add_tuition_adjustment(acc,inst,'discount','percentage',95,DATE '2026-09-01',NULL,'Excess cumulative discount','POLICY-TEST','APPROVAL-TEST');EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
+ req:=public.request_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Approved early payment discount','POLICY-TEST');
+ IF EXISTS(SELECT 1 FROM public.tuition_adjustments WHERE request_id=req)
+    OR EXISTS(SELECT 1 FROM public.tuition_installments WHERE account_id=acc AND installment_type='discount') THEN
+  RAISE EXCEPTION 'Adjustment request was applied before independent approval';
+ END IF;
+ rejected:=false;BEGIN PERFORM public.approve_tuition_adjustment_request(req,'SELF-APPROVAL');EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Adjustment requester approved their own request';END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
+ rejected:=false;BEGIN PERFORM public.approve_tuition_adjustment_request(req,NULL);EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Adjustment approval without reference was accepted';END IF;
+ PERFORM public.approve_tuition_adjustment_request(req,'APPROVAL-TEST');
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
+ IF NOT EXISTS(SELECT 1 FROM public.tuition_adjustments WHERE request_id=req AND amount=60000
+   AND created_by='bbbbbbbb-6000-4000-8000-000000000001'
+   AND approved_by='bbbbbbbb-6000-4000-8000-000000000002' AND approved_at IS NOT NULL
+   AND approval_reference='APPROVAL-TEST') THEN
+  RAISE EXCEPTION 'Adjustment approval evidence was not retained';
+ END IF;
+ req2:=public.request_tuition_adjustment(acc,inst,'discount','percentage',95,DATE '2026-09-01',NULL,'Excess cumulative discount','POLICY-TEST');
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
+ rejected:=false;BEGIN PERFORM public.approve_tuition_adjustment_request(req2,'APPROVAL-EXCESS');EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Cumulative discounts exceeded installment value';END IF;
- rejected:=false;BEGIN PERFORM public.add_tuition_adjustment(acc,inst,'discount','percentage',1,DATE '2026-09-01',NULL,'Missing approval reference','POLICY-TEST',NULL);EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
- IF NOT rejected THEN RAISE EXCEPTION 'Adjustment without approval reference accepted';END IF;
+ PERFORM public.reject_tuition_adjustment_request(req2,'Combined discounts would exceed the installment amount');
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
+ IF NOT EXISTS(SELECT 1 FROM public.tuition_adjustment_requests WHERE id=req2 AND status='rejected'
+   AND reviewed_by='bbbbbbbb-6000-4000-8000-000000000002' AND rejection_reason IS NOT NULL) THEN
+  RAISE EXCEPTION 'Rejected adjustment request did not retain reviewer evidence';
+ END IF;
  IF NOT EXISTS(SELECT 1 FROM public.tuition_installments WHERE account_id=acc AND installment_type='discount' AND original_amount=-60000) THEN RAISE EXCEPTION 'Discount adjustment missing'; END IF;
  SELECT id INTO inst2 FROM public.tuition_installments WHERE account_id=acc AND sequence_no=2;
- rejected:=false;BEGIN PERFORM public.add_tuition_adjustment(acc,inst2,'increase','percentage',5,DATE '2027-02-01',NULL,'Out of period increase test','POLICY-TEST','APPROVAL-TEST');EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
+ rejected:=false;BEGIN PERFORM public.request_tuition_adjustment(acc,inst2,'increase','percentage',5,DATE '2027-02-01',NULL,'Out of period increase test','POLICY-TEST');EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Tuition increase outside its effective month was accepted';END IF;
  rejected:=false;BEGIN PERFORM public.record_tuition_payment(inst,1,DATE '2026-10-05','unconfigured_method',NULL);EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Payment method outside the approved Tuition policy was accepted';END IF;
