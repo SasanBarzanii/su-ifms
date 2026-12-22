@@ -163,7 +163,7 @@ describe("Tuition payment-correction API", () => {
       action: "request_payment_correction",
       payment_id: planId,
       type: "refund",
-      amount: "25.5000",
+      amount: "25.50",
       refund_method: "configured_method",
       reason_code: "configured_reason",
       reason_details: "Refund requested with supporting evidence",
@@ -175,7 +175,7 @@ describe("Tuition payment-correction API", () => {
     expect(rpcMock).toHaveBeenCalledWith("request_tuition_payment_correction", {
       p_payment: planId,
       p_type: "refund",
-      p_amount: "25.5000",
+      p_amount: "25.50",
       p_refund_method: "configured_method",
       p_reason_code: "configured_reason",
       p_reason_details: "Refund requested with supporting evidence",
