@@ -19,8 +19,7 @@ export async function GET(request:Request){
    db.rpc("get_tuition_adjustment_requests",{p_status:"pending"})
   ]);
   if(r.error||s.error||f.error||p.error||receiptRegister.error||policy.error||adjustmentRequests.error)return fail("Unable to load tuition records, requests or effective policy options.",500);
-  const {data:{user}}=await db.auth.getUser();
-  return NextResponse.json({success:true,rows:r.data?.rows??[],students:s.data??[],schedules:f.data??[],plans:p.data??[],receipts:receiptRegister.data?.rows??[],policyOptions:policy.data??{},adjustmentRequests:(adjustmentRequests.data??[]).map((item:Record<string,unknown>)=>({...item,can_cancel:item.requested_by===user?.id}))});
+  return NextResponse.json({success:true,rows:r.data?.rows??[],students:s.data??[],schedules:f.data??[],plans:p.data??[],receipts:receiptRegister.data?.rows??[],policyOptions:policy.data??{},adjustmentRequests:adjustmentRequests.data??[]});
  }catch{return fail("Unable to load tuition records.",500);}
 }
 export async function POST(request:Request){
