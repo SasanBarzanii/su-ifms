@@ -54,6 +54,19 @@ DECLARE
   v_revision uuid;
   v_rejected boolean;
 BEGIN
+  v_rejected := false;
+  BEGIN
+    PERFORM public.create_tuition_fee_schedule(
+      '2025-2026','Faculty of Science','Computer Science','Master''s','morning',
+      900000,'IQD',DATE '2025-09-01',DATE '2026-06-30','NO-EFFECTIVE-POLICY'
+    );
+  EXCEPTION WHEN invalid_parameter_value THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'Fee schedule creation succeeded without an effective approved currency policy';
+  END IF;
+
   v_student := public.create_student_record(
     'FEE-APPROVAL-1','Fee Approval Student',NULL,NULL,NULL,NULL,DATE '2026-09-01',
     '2026-2027','Faculty of Science','Computer Science','Master''s','morning',DATE '2026-09-15',true
@@ -100,6 +113,15 @@ BEGIN
 
   PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000022',true);
   PERFORM public.activate_tuition_fee_schedule(v_schedule,'APPROVAL-2026-01');
+  IF NOT EXISTS (
+    SELECT 1 FROM public.tuition_fee_schedules
+    WHERE id=v_schedule AND currency_policy_setting_id=(
+      SELECT id FROM public.institutional_policy_settings
+      WHERE setting_key='tuition.options' AND version=9001
+    )
+  ) THEN
+    RAISE EXCEPTION 'Fee schedule did not retain the currency policy version used';
+  END IF;
   PERFORM public.activate_tuition_installment_plan(v_plan,'PLAN-APPROVAL-2026-01');
 
   IF NOT EXISTS (
