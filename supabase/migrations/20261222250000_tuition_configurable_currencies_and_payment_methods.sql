@@ -194,7 +194,7 @@ BEGIN
           RAISE EXCEPTION 'Each Tuition currency must use a three-letter uppercase code.'
             USING ERRCODE = '23514';
         END IF;
-      ELSIF v_value !~ '^[a-z][a-z0-9_]{1,63}$' THEN
+      ELSIF v_value !~ '^[a-z][a-z0-9_-]{0,63}$' THEN
         RAISE EXCEPTION 'Each Tuition payment method must use a lowercase identifier.'
           USING ERRCODE = '23514';
       END IF;
