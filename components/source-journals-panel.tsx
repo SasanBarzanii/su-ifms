@@ -1,0 +1,173 @@
+"use client";
+
+import Link from "next/link";
+import { useState, type FormEvent } from "react";
+import { canViewSourceKind, sourceKinds, type SourceJournalRow, type SourceKind } from "@/src/lib/source-journals";
+
+const copy = {
+  EN: {
+    title: "Source journal reconciliation", kind: "Financial event", from: "From", to: "To", search: "Find events",
+    date: "Event date", reference: "Reference", source: "Source amount", journal: "Journal", status: "Status",
+    mapping: "Mapping version", postingDate: "Journal date (optional)", generate: "Generate draft", pending: "Working…",
+    empty: "No events were found in this date range.", previous: "Previous", next: "Next", reversal: "Reversal",
+    kinds: ["Tuition receipt", "Tuition refund", "Tuition reversal", "University grant disbursement", "Expense recognition", "Expense payment", "Asset acquisition", "Asset depreciation", "Asset disposal"],
+    states: { unlinked: "Unlinked", draft: "Draft", submitted: "Submitted", posted: "Posted", reversed: "Reversed", mismatch: "Difference detected" },
+    errors: {
+      source_forbidden: "You do not have permission for this operation.", source_missing: "This event is unavailable.",
+      source_invalid: "Select a valid event and journal date.", source_date_range: "Enter a valid date range of up to 366 days.",
+      source_original_required: "Post the original source journal and resolve any journal reversal first.",
+      source_mapping_required: "An approved, effective account mapping is required for this event and currency.",
+      source_account_unavailable: "The mapping must use active, postable accounts.",
+      source_posting_date: "The journal date does not meet the approved posting date rule.",
+      source_open_period: "The journal date must fall in an open accounting period.",
+      source_rate_required: "An approved exchange rate and rounding rule are required.",
+      source_amount_precision: "The amount cannot be posted under the approved rounding rule.",
+      source_ledger_currency: "The mapping currency differs from the configured ledger currency.",
+      source_failure: "Could not complete the source journal operation.",
+    },
+  },
+  KU: {
+    title: "تێکڕاکردنەوەی تۆمارە ژمێریارییەکانی سەرچاوە", kind: "ڕووداوی دارایی", from: "لە", to: "تا", search: "گەڕان بەدوای ڕووداو",
+    date: "بەرواری ڕووداو", reference: "ژمارەی بەڵگە", source: "بڕی سەرچاوە", journal: "تۆماری ژمێریاری", status: "دۆخ",
+    mapping: "وەشانی بەستنەوەی هەژمار", postingDate: "بەرواری تۆمار (ئارەزوومەندانە)", generate: "دروستکردنی ڕەشنووس", pending: "چاوەڕوان بە…",
+    empty: "هیچ ڕووداوێک لەم ماوەیەدا نەدۆزرایەوە.", previous: "پێشوو", next: "دواتر", reversal: "پێچەوانەکردنەوە",
+    kinds: ["پسولەی کرێی خوێندن", "گەڕاندنەوەی کرێی خوێندن", "پێچەوانەکردنەوەی کرێی خوێندن", "خەرجکردنی بەخشینی زانکۆ", "دانپێدانانی خەرجی", "پارەدانی خەرجی", "بەدەستهێنانی سامان", "دابەزینی بەهای سامان", "دەرهێنانی سامان"],
+    states: { unlinked: "نەبەستراوەتەوە", draft: "ڕەشنووس", submitted: "پێشکەشکراو", posted: "تۆمارکراو", reversed: "پێچەوانە کراوەتەوە", mismatch: "جیاوازی هەیە" },
+    errors: {
+      source_forbidden: "مۆڵەتی ئەم کردارەت نییە.", source_missing: "ئەم ڕووداوە بەردەست نییە.",
+      source_invalid: "ڕووداو و بەرواری تۆمارێکی دروست هەڵبژێرە.", source_date_range: "ماوەیەکی دروست تا ٣٦٦ ڕۆژ بنووسە.",
+      source_original_required: "سەرەتا تۆماری سەرچاوەکە تۆمار بکە و پێچەوانەکردنەوەکە چارەسەر بکە.",
+      source_mapping_required: "بەستنەوەی هەژماری پەسەندکراو و کاریگەر بۆ ئەم ڕووداوە و دراوە پێویستە.",
+      source_account_unavailable: "هەژمارەکان دەبێت چالاک و ئامادەی تۆمارکردن بن.",
+      source_posting_date: "بەرواری تۆمار لەگەڵ یاسای پەسەندکراو ناگونجێت.",
+      source_open_period: "بەروارەکە دەبێت لە ماوەیەکی ژمێریاری کراوەدا بێت.",
+      source_rate_required: "نرخی ئاڵوگۆڕ و یاسای خڕکردنەوەی پەسەندکراو پێویستن.",
+      source_amount_precision: "بڕەکە بە یاسای خڕکردنەوەی پەسەندکراو تۆمار ناکرێت.",
+      source_ledger_currency: "دراوی بەستنەوە لە دراوی دەفتەری گشتی جیاوازە.",
+      source_failure: "کرداری تۆماری سەرچاوە تەواو نەبوو.",
+    },
+  },
+  AR: {
+    title: "تسوية قيود المصادر المالية", kind: "الحدث المالي", from: "من", to: "إلى", search: "بحث عن الأحداث",
+    date: "تاريخ الحدث", reference: "المرجع", source: "مبلغ المصدر", journal: "القيد", status: "الحالة",
+    mapping: "إصدار ربط الحسابات", postingDate: "تاريخ القيد (اختياري)", generate: "إنشاء مسودة", pending: "جارٍ التنفيذ…",
+    empty: "لم تُعثر على أحداث في هذه الفترة.", previous: "السابق", next: "التالي", reversal: "القيد العكسي",
+    kinds: ["إيصال الرسوم الدراسية", "رد الرسوم الدراسية", "عكس دفعة الرسوم الدراسية", "صرف منحة جامعية", "إثبات المصروف", "دفع المصروف", "اقتناء أصل", "إهلاك أصل", "استبعاد أصل"],
+    states: { unlinked: "غير مرتبط", draft: "مسودة", submitted: "مقدّم", posted: "مرحّل", reversed: "معكوس", mismatch: "يوجد فرق" },
+    errors: {
+      source_forbidden: "ليست لديك صلاحية لهذه العملية.", source_missing: "هذا الحدث غير متاح.",
+      source_invalid: "اختر حدثاً وتاريخ قيد صالحين.", source_date_range: "أدخل فترة صالحة مدتها ٣٦٦ يوماً أو أقل.",
+      source_original_required: "رحّل القيد الأصلي للمصدر وعالج أي قيد عكسي أولاً.",
+      source_mapping_required: "يلزم ربط حسابات معتمد وساري لهذا الحدث والعملة.",
+      source_account_unavailable: "يلزم استخدام حسابات نشطة قابلة للترحيل.",
+      source_posting_date: "تاريخ القيد لا يطابق قاعدة التاريخ المعتمدة.",
+      source_open_period: "يجب أن يقع تاريخ القيد ضمن فترة محاسبية مفتوحة.",
+      source_rate_required: "يلزم سعر صرف وقاعدة تقريب معتمدان.",
+      source_amount_precision: "لا يمكن ترحيل المبلغ بموجب قاعدة التقريب المعتمدة.",
+      source_ledger_currency: "تختلف عملة الربط عن عملة دفتر الأستاذ المحددة.",
+      source_failure: "تعذر إتمام عملية قيد المصدر.",
+    },
+  },
+} as const;
+
+const inputClass = "mt-1 block w-full rounded-lg border border-slate-300 p-2 text-sm";
+const buttonClass = "rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-50";
+
+export default function SourceJournalsPanel({ language, permissions }: { language: string; permissions: string[] }) {
+  const t = copy[language as keyof typeof copy] ?? copy.EN;
+  const available = sourceKinds.filter((kind) => canViewSourceKind(kind, permissions));
+  const [kind, setKind] = useState<SourceKind | "">("");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [journalDate, setJournalDate] = useState("");
+  const [results, setResults] = useState<{ kind: SourceKind; start: string; end: string; page: number; rows: SourceJournalRow[]; hasMore: boolean }>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (!available.length) return null;
+
+  async function load(query: { kind: SourceKind; start: string; end: string }, page: number) {
+    const params = new URLSearchParams({ kind: query.kind, start: query.start, end: query.end, page: String(page) });
+    const response = await fetch(`/api/accounting/source-journals?${params}`, { cache: "no-store" });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error);
+    setResults({ kind: query.kind, start: query.start, end: query.end, page, rows: payload.rows, hasMore: payload.has_more });
+  }
+
+  async function run(operation: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try {
+      await operation();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "source_failure");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function search(event: FormEvent) {
+    event.preventDefault();
+    if (kind) void run(() => load({ kind, start, end }, 1));
+  }
+
+  function generate(eventId: string) {
+    if (!results) return;
+    void run(async () => {
+      const response = await fetch("/api/accounting/source-journals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: results.kind, event_id: eventId, journal_date: journalDate || null }),
+      });
+      if (!response.ok) throw new Error((await response.json()).error);
+      await load(results, results.page);
+    });
+  }
+
+  return (
+    <section dir={language === "KU" || language === "AR" ? "rtl" : "ltr"} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+      <h3 className="font-semibold text-[#10294b]">{t.title}</h3>
+      <form onSubmit={search} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
+        <label>{t.kind}
+          <select required value={kind} className={inputClass} onChange={(event) => setKind(event.target.value as SourceKind | "")}>
+            <option value="">{t.kind}</option>
+            {available.map((value) => <option key={value} value={value}>{t.kinds[sourceKinds.indexOf(value)]}</option>)}
+          </select>
+        </label>
+        <label>{t.from}<input required type="date" className={inputClass} value={start} onChange={(event) => setStart(event.target.value)} /></label>
+        <label>{t.to}<input required type="date" min={start} className={inputClass} value={end} onChange={(event) => setEnd(event.target.value)} /></label>
+        <button className={buttonClass} disabled={busy}>{busy ? t.pending : t.search}</button>
+      </form>
+      {error && <p role="alert" className="text-sm text-red-700">{t.errors[error as keyof typeof t.errors] ?? t.errors.source_failure}</p>}
+      {results && (results.rows.length ? <>
+        {permissions.includes("accounting.create") && results.rows.some((row) => row.status === "unlinked") &&
+          <label className="inline-block">{t.postingDate}<input type="date" className={inputClass} value={journalDate} onChange={(event) => setJournalDate(event.target.value)} /></label>}
+        <div className="overflow-x-auto">
+          <table className="w-full text-start text-sm">
+            <thead><tr>{[t.date, t.reference, t.source, t.journal, t.mapping, t.status].map((heading) =>
+              <th key={heading} scope="col" className="whitespace-nowrap p-2 text-start">{heading}</th>)}</tr></thead>
+            <tbody>
+              {results.rows.map((row) => <tr key={row.event_id} className="border-t border-slate-200">
+                <td className="p-2"><bdi>{row.event_date}</bdi></td>
+                <td className="p-2"><bdi>{row.reference}</bdi></td>
+                <td className="p-2"><bdi>{row.source_amount} {row.source_currency}</bdi></td>
+                <td className="p-2">
+                  {row.journal_id && <><Link className="underline" href={`/journal-entries/${row.journal_id}`}>{row.journal_number}</Link>
+                    <div><bdi>{row.journal_date} · {row.journal_amount} {row.journal_currency}</bdi></div></>}
+                  {row.reversal_id && row.reversal_status && <Link className="block underline" href={`/journal-entries/${row.reversal_id}`}>{t.reversal} · {t.states[row.reversal_status]}</Link>}
+                  {row.status === "unlinked" && permissions.includes("accounting.create") &&
+                    <button type="button" disabled={busy} onClick={() => generate(row.event_id)} className={buttonClass}>{t.generate}</button>}
+                </td>
+                <td className="p-2">{row.mapping_version ?? "—"}</td>
+                <td className="p-2">{t.states[row.status]}</td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" className={buttonClass} disabled={busy || results.page <= 1} onClick={() => run(() => load(results, results.page - 1))}>{t.previous}</button>
+          <button type="button" className={buttonClass} disabled={busy || !results.hasMore || results.page >= 2001} onClick={() => run(() => load(results, results.page + 1))}>{t.next}</button>
+        </div>
+      </> : <p>{t.empty}</p>)}
+    </section>
+  );
+}

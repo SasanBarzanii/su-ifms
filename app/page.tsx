@@ -1,6 +1,7 @@
 
 "use client";
 
+import SourceJournalsPanel from "@/components/source-journals-panel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import LogoutButton from "@/components/logout-button";
@@ -1148,7 +1149,10 @@ export default function Home() {
                 </p>
               </div>
             ) : displayedActive === "General Ledger" ? (
-              <GeneralLedgerPanel />
+              <div className="space-y-6">
+                <GeneralLedgerPanel />
+                <SourceJournalsPanel language={language} permissions={permissions ?? []} />
+              </div>
             ) : displayedActive === "Journal Entries" ? (
               <JournalEntriesPanel
                 canCreate={permissions?.includes("accounting.create") ?? false}

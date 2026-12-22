@@ -12,6 +12,7 @@ INSERT INTO public.permissions(module,action,description) VALUES
  ('tuition','approve_plans','test'),('tuition','create_accounts','test'),('tuition','record_payments','test'),
  ('tuition','request_payment_corrections','test'),('tuition','approve_payment_corrections','test'),
  ('tuition','record_payment_correction_execution','test'),('tuition','confirm_payment_correction_settlement','test'),
+ ('accounting','view','test'),('accounting','create','test'),('accounting','edit','test'),('accounting','approve','test'),
  ('student_finance','view','test'),('student_finance','create','test'),('student_finance','manage_enrollments','test')
 ON CONFLICT(module,action) DO NOTHING;
 
@@ -75,12 +76,24 @@ BEGIN
 END;
 $invalid_policy$;
 
+INSERT INTO public.chart_of_accounts(id,account_code,account_name,account_type,normal_balance,is_postable,is_active)
+VALUES
+ ('cccccccc-6000-4000-8000-000000000044','SYN-TUITION-CASH','Synthetic cash','asset','debit',true,true),
+ ('cccccccc-6000-4000-8000-000000000045','SYN-TUITION-FEE','Synthetic fee','revenue','credit',true,true);
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE (r.name='tuition-correction-maker-test' AND (p.module,p.action) IN
+       (('accounting','view'),('accounting','create'),('accounting','edit'),('accounting','approve'),('policy_settings','manage')))
+   OR (r.name='tuition-correction-approver-test' AND (p.module,p.action) IN
+       (('accounting','view'),('accounting','approve'),('policy_settings','approve')))
+   OR (r.name='tuition-correction-viewer-test' AND (p.module,p.action) = ('accounting','view'));
+
 SELECT set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
 
 INSERT INTO public.accounting_periods(
  period_name,financial_year,period_type,start_date,end_date,status,created_by
 ) VALUES(
- 'Synthetic Tuition correction test period','SYNTHETIC-2026','monthly',CURRENT_DATE,CURRENT_DATE,'open',
+ 'Synthetic Tuition correction test period','SYNTHETIC-2026','monthly',LEAST(CURRENT_DATE,DATE '2026-12-22'),GREATEST(CURRENT_DATE,DATE '2026-12-22'),'open',
  'cccccccc-6000-4000-8000-000000000041'
 );
 
@@ -101,6 +114,7 @@ DECLARE
  v_payments uuid[]:=ARRAY[]::uuid[];v_id uuid;v_req1 uuid;v_req2 uuid;v_reversal uuid;v_void uuid;v_cancel uuid;v_reject uuid;
  v_register jsonb;v_receipt jsonb;v_receipts jsonb;v_requests jsonb;v_self_denied boolean:=false;
  v_i integer;v_execution uuid;v_settlement uuid;
+ v_mapping uuid; v_journal uuid; v_source_rows jsonb;
 BEGIN
  v_student:=public.create_student_record(
   'TUITION-PAYMENT-CORRECTION-TEST','Payment Correction Test Student',NULL,NULL,NULL,NULL,
@@ -129,6 +143,49 @@ BEGIN
   v_payments:=array_append(v_payments,v_id);
  END LOOP;
 
+ -- Financial source journals use an independently approved mapping and immutable lines.
+ IF has_table_privilege('authenticated','private.financial_journal_links','INSERT')
+    OR has_function_privilege('anon','public.generate_source_journal(text,uuid,date)','EXECUTE') THEN
+  RAISE EXCEPTION 'Source journal privileges permit direct writes or anonymous generation';
+ END IF;
+ BEGIN
+  PERFORM public.generate_source_journal('tuition_receipt',v_payments[1]);
+  RAISE EXCEPTION 'Generated a source draft without a mapping';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM <> 'source_mapping_required' THEN RAISE; END IF;
+ END;
+ v_mapping:=public.policy_settings_create_draft('tuition.accounting_mappings','Accounting','Synthetic mapping',NULL,
+  '{"ledger_currency":"IQD","posting_date_rule":"source_date","mappings":[{"event":"tuition_receipt","currency":"IQD","debit_account_id":"cccccccc-6000-4000-8000-000000000044","credit_account_id":"cccccccc-6000-4000-8000-000000000045"}]}',
+  'json',DATE '2026-12-01',NULL);
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
+ PERFORM public.policy_settings_approve(v_mapping,'SYNTHETIC-MAPPING-APPROVAL');
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000043',true);
+ BEGIN
+  PERFORM public.generate_source_journal('tuition_receipt',v_payments[1]);
+  RAISE EXCEPTION 'A reader generated a source journal';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
+ v_journal:=public.generate_source_journal('tuition_receipt',v_payments[1]);
+ IF v_journal IS DISTINCT FROM public.generate_source_journal('tuition_receipt',v_payments[1]) THEN
+  RAISE EXCEPTION 'Source journal retry created a different draft';
+ END IF;
+ BEGIN
+  UPDATE public.journal_entry_lines SET debit=debit+1 WHERE journal_entry_id=v_journal AND debit>0;
+  RAISE EXCEPTION 'Source draft lines were editable';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ UPDATE public.journal_entries SET status='submitted' WHERE id=v_journal;
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
+ UPDATE public.journal_entries SET status='posted' WHERE id=v_journal;
+ v_source_rows:=public.reconcile_source_journals('tuition_receipt',DATE '2026-12-22',DATE '2026-12-22');
+ IF NOT EXISTS (SELECT FROM jsonb_array_elements(v_source_rows) x
+   WHERE x->>'journal_id'=v_journal::text AND x->>'status'='posted'
+      AND (x->>'journal_amount')::numeric=1000 AND x->>'mapping_version'='1') THEN
+  RAISE EXCEPTION 'Posted source journal did not reconcile to the original receipt';
+ END IF;
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
+
  -- Refund request: pending does not change the balance.
  v_req1:=public.request_tuition_payment_correction(v_payments[1],'refund',200,'cash','overpayment',
   'Synthetic partial refund request',NULL,NULL,NULL);
@@ -145,6 +202,9 @@ BEGIN
 
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
  PERFORM public.approve_tuition_payment_correction(v_req1,'SYNTHETIC-REFUND-APPROVAL-1');
+ IF public.reconcile_source_journals('tuition_refund',CURRENT_DATE,CURRENT_DATE) <> '[]'::jsonb THEN
+  RAISE EXCEPTION 'An approved refund awaiting settlement was available for journal generation';
+ END IF;
  v_receipt:=public.get_tuition_receipt(v_payments[1]);
  IF v_receipt->>'receipt_status'<>'refund_pending_settlement' OR COALESCE((v_receipt->>'refunded_amount')::numeric,0)<>0
   OR COALESCE((v_receipt->>'net_amount')::numeric,0)<>1000 THEN
