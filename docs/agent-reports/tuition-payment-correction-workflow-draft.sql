@@ -376,4 +376,65 @@ BEGIN
   IF NOT private.tuition_payment_correction_policy_option_allowed(r.policy_setting_id,'receipt_void_reasons',r.reason_code) THEN RAISE EXCEPTION 'Recorded policy does not permit this void reason.' USING ERRCODE='22023'; END IF;
   closed_ok:=private.tuition_payment_correction_policy_boolean(r.policy_setting_id,'allow_receipt_void_after_period_close');
   IF closed_ok IS NULL OR (original_period IN('closed','locked') AND NOT closed_ok) THEN RAISE EXCEPTION 'Recorded policy does not permit this receipt void.' USING ERRCODE='22023'; END IF;
-  IF EXISTS(SELECT 1 FROM public.tuition_payment_correction_events WHERE payment_id=p.id) THEN RAISE EXCEPT
+  IF EXISTS(SELECT 1 FROM public.tuition_payment_correction_events WHERE payment_id=p.id) THEN RAISE EXCEPTION 'Receipt with prior correction events cannot be voided.' USING ERRCODE='22023'; END IF;
+  event_amount:=NULL;
+ END IF;
+ INSERT INTO public.tuition_payment_correction_events(payment_id,request_id,event_type,amount,currency,refund_method,reason_code,reason_details,
+  policy_reference,supporting_document_reference,settlement_evidence_reference,policy_setting_id,currency_policy_setting_id,
+  event_date,requested_by,approved_by,approved_at,approval_reference)
+ VALUES(p.id,r.id,r.request_type,event_amount,p.currency,r.refund_method,r.reason_code,r.reason_details,r.policy_reference,
+  r.supporting_document_reference,r.settlement_evidence_reference,r.policy_setting_id,r.currency_policy_setting_id,
+  CURRENT_DATE,r.requested_by,auth.uid(),now(),btrim(p_approval_reference));
+ UPDATE public.tuition_payment_correction_requests SET status='approved',reviewed_by=auth.uid(),reviewed_at=now(),approval_reference=btrim(p_approval_reference) WHERE id=r.id;
+ INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description,new_values)
+ VALUES(auth.uid(),'TUITION_PAYMENT_CORRECTION_APPROVED','tuition','tuition_payment_correction_requests',r.id,
+  'Tuition payment correction independently approved and applied',
+  jsonb_build_object('payment_id',p.id,'request_type',r.request_type,'amount',event_amount::text,'currency',p.currency,
+   'policy_setting_id',r.policy_setting_id,'currency_policy_setting_id',r.currency_policy_setting_id,'approval_reference',btrim(p_approval_reference)));
+END;
+$function$;
+ALTER FUNCTION public.approve_tuition_payment_correction(uuid,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.approve_tuition_payment_correction(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.approve_tuition_payment_correction(uuid,text) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.reject_tuition_payment_correction(p_request uuid,p_decision_reference text,p_reason text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
+DECLARE r public.tuition_payment_correction_requests%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('tuition','approve_payment_corrections') OR NOT public.has_permission('tuition','view') OR NOT public.has_permission('student_finance','view') THEN RAISE EXCEPTION 'Permission denied' USING ERRCODE='42501'; END IF;
+ IF p_request IS NULL OR p_decision_reference IS NULL OR length(btrim(p_decision_reference)) NOT BETWEEN 1 AND 120 OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 5 AND 1000 THEN RAISE EXCEPTION 'Decision reference and rejection reason are required.' USING ERRCODE='22023'; END IF;
+ SELECT * INTO r FROM public.tuition_payment_correction_requests WHERE id=p_request AND status='pending' FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Pending correction request not found.' USING ERRCODE='P0002'; END IF;
+ IF r.requested_by=auth.uid() THEN RAISE EXCEPTION 'The requester cannot reject their own correction.' USING ERRCODE='42501'; END IF;
+ UPDATE public.tuition_payment_correction_requests SET status='rejected',reviewed_by=auth.uid(),reviewed_at=now(),approval_reference=btrim(p_decision_reference),rejection_reason=btrim(p_reason) WHERE id=r.id;
+ INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description,new_values)
+ VALUES(auth.uid(),'TUITION_PAYMENT_CORRECTION_REJECTED','tuition','tuition_payment_correction_requests',r.id,'Tuition payment correction rejected',jsonb_build_object('payment_id',r.payment_id,'reason',btrim(p_reason),'decision_reference',btrim(p_decision_reference)));
+END;
+$function$;
+ALTER FUNCTION public.reject_tuition_payment_correction(uuid,text,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.reject_tuition_payment_correction(uuid,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.reject_tuition_payment_correction(uuid,text,text) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.cancel_tuition_payment_correction(p_request uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
+DECLARE r public.tuition_payment_correction_requests%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('tuition','request_payment_corrections') OR NOT public.has_permission('tuition','view') OR NOT public.has_permission('student_finance','view') THEN RAISE EXCEPTION 'Permission denied' USING ERRCODE='42501'; END IF;
+ SELECT * INTO r FROM public.tuition_payment_correction_requests WHERE id=p_request AND status='pending' FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Pending correction request not found.' USING ERRCODE='P0002'; END IF;
+ IF r.requested_by<>auth.uid() THEN RAISE EXCEPTION 'Only the requester may cancel a pending correction.' USING ERRCODE='42501'; END IF;
+ UPDATE public.tuition_payment_correction_requests SET status='cancelled' WHERE id=r.id;
+ INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description,new_values)
+ VALUES(auth.uid(),'TUITION_PAYMENT_CORRECTION_CANCELLED','tuition','tuition_payment_correction_requests',r.id,'Tuition payment correction cancelled',jsonb_build_object('payment_id',r.payment_id,'request_type',r.request_type));
+END;
+$function$;
+ALTER FUNCTION public.cancel_tuition_payment_correction(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.cancel_tuition_payment_correction(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.cancel_tuition_payment_correction(uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.get_tuition_payment_correction_requests(p_status text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
+DECLARE rows jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('tuition','view') OR NOT public.has_permission('student_finance','view') THEN RAISE EXCEPTION 'Permission denied' USING ERRCODE='42501'; END IF;
+ IF p_status IS NOT NULL AND p_status NOT IN('pending','approved','rejected','cancelle
