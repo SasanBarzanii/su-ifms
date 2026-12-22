@@ -58,6 +58,15 @@ export async function POST(request:Request){
   if(!(await requirePermission("tuition","approve_payment_corrections"))||!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Payment-correction approval permission required.",403);
   if(!uuid(s("id"))||s("decision_reference").length<1||s("decision_reference").length>120||s("rejection_reason").length<5||s("rejection_reason").length>1000)return fail("A valid decision reference and rejection reason are required.");
   r=await db.rpc("reject_tuition_payment_correction",{p_request:s("id"),p_decision_reference:s("decision_reference"),p_reason:s("rejection_reason")});break;
+
+ case "record_payment_correction_execution":
+  if(!(await requirePermission("tuition","record_payment_correction_execution"))||!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Payment-correction execution permission required.",403);
+  if(!uuid(s("correction_event_id"))||s("execution_reference").length<1||s("execution_reference").length>120||s("execution_evidence_reference").length>1024||!s("executed_at").includes("T")||!Number.isFinite(Date.parse(s("executed_at")) ))return fail("A valid correction event, execution reference and date are required.");
+  r=await db.rpc("record_tuition_payment_correction_execution",{p_correction_event:s("correction_event_id"),p_execution_reference:s("execution_reference"),p_evidence_reference:s("execution_evidence_reference")||null,p_executed_at:s("executed_at")});break;
+ case "confirm_payment_correction_settlement":
+  if(!(await requirePermission("tuition","confirm_payment_correction_settlement"))||!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Payment-correction settlement permission required.",403);
+  if(!uuid(s("execution_event_id"))||!["confirmed","failed"].includes(s("outcome"))||s("decision_reference").length<1||s("decision_reference").length>120||s("settlement_evidence_reference").length>1024)return fail("A valid execution attempt, outcome and decision reference are required.");
+  r=await db.rpc("confirm_tuition_payment_correction_settlement",{p_execution_event:s("execution_event_id"),p_outcome:s("outcome"),p_decision_reference:s("decision_reference"),p_evidence_reference:s("settlement_evidence_reference")||null});break;
  case "cancel_payment_correction":
   if(!(await requirePermission("tuition","request_payment_corrections"))||!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Payment-correction request permission required.",403);
   if(!uuid(s("id")))return fail("Invalid correction request.");

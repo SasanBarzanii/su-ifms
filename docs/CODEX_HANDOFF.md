@@ -26,7 +26,7 @@ The current owner-agreed working rules govern development direction over older, 
 
 ## Resume instructions
 
-As of the 22 December 2026 snapshot, next active task: [PR #69](https://github.com/SasanBarzanii/su-ifms/pull/69), Tuition correction approval versus execution and settlement. Check live state first. If still open, reproduce/repair reported Kurdish localization defects, inspect all language dictionaries and RTL, independently review financial and authorization safeguards, validate and merge only when ready; then reconcile development database compatibility. If already merged, verify what actually changed and resume the next incomplete task. Do not modify Budget Management or production. See status and roadmap for details.
+See the latest [Tuition settlement review](PROJECT_STATUS.md#tuition-settlement-review--22-december-2026) for the localization repair, browser checks, financial regressions and development catalog check. The original 22 December 2026 resume point was: [PR #69](https://github.com/SasanBarzanii/su-ifms/pull/69), Tuition correction approval versus execution and settlement. Check live state first. If still open, reproduce/repair reported Kurdish localization defects, inspect all language dictionaries and RTL, independently review financial and authorization safeguards, validate and merge only when ready; then reconcile development database compatibility. If already merged, verify what actually changed and resume the next incomplete task. Do not modify Budget Management or production. See status and roadmap for details.
 
 A minimal prompt for any future session is: **Read AGENTS.md and docs/CODEX_HANDOFF.md, synchronize with the latest SU-IFMS state, and continue the next agreed task.**
 
