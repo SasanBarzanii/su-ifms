@@ -8,7 +8,7 @@ type Allocation = { id: string; account_code: string; account_name: string; acco
 type BudgetRequest = { id: string; action: Operation; amount: string | null; reference: string; effective_date: string;
   approval_action: string; decision: "approved" | "rejected" | null; decision_reference: string | null;
   created_by: string; policy_version: number; account_code: string; currency: string };
-type BudgetEvent = { id: string; action: keyof typeof words.EN.events; event_date: string; source_type: "purchase_order" | "expense";
+type BudgetEvent = { id: string; action: keyof typeof words.EN.events; event_date: string; source_type: "purchase_order" | "expense" | "payroll";
   source_id: string; amount: string; currency: string; account_code: string; policy_version: number };
 type Register = { actor: string; allocations: Allocation[]; requests: BudgetRequest[]; events: BudgetEvent[];
   currency_options: string[]; units: { id: string; name: string }[] };
@@ -23,8 +23,8 @@ const words = {
     approved: "Approved", rejected: "Rejected", awaiting: "Awaiting approval", approve: "Approve", reject: "Reject", decision: "Decision reference",
     previous: "Previous", next: "Next", empty: "No entries for this fiscal year.", policy: "Policy version",
     ops: { allocate: "New allocation", revise: "Revise allocation", transfer: "Transfer or carry forward", close: "Close allocation" },
-    events: { reserve: "Reserve", commit: "Commit", release_reservation: "Release reservation", release_commitment: "Release commitment", spend: "Use commitment", spend_direct: "Use allocation" },
-    sources: { purchase_order: "Purchase order", expense: "Expense" },
+    events: { reserve: "Reserve", commit: "Commit", release_reservation: "Release reservation", release_commitment: "Release commitment", spend: "Use commitment", spend_direct: "Use allocation", recover_spend: "Recover expense", reverse_spend: "Reverse payroll expenditure" },
+    sources: { payroll: "Payroll", purchase_order: "Purchase order", expense: "Expense" },
     errors: {
       budget_forbidden: "You do not have permission for this operation.", budget_invalid: "Check the request fields.",
       budget_policy_required: "An approved, effective Budget Management policy is required.",
@@ -44,8 +44,8 @@ const words = {
     approved: "پەسەندکراو", rejected: "ڕەتکراوە", awaiting: "چاوەڕێی پەسەندکردن", approve: "پەسەندکردن", reject: "ڕەتکردنەوە", decision: "بەڵگەی بڕیار",
     previous: "پێشوو", next: "دواتر", empty: "هیچ تۆمارێک بۆ ئەم ساڵە داراییە نییە.", policy: "وەشانی سیاسەت",
     ops: { allocate: "تەرخانکردنی نوێ", revise: "هەموارکردنی تەرخانکراو", transfer: "گواستنەوە بۆ هەژمار یان ساڵی داهاتوو", close: "داخستنی تەرخانکراو" },
-    events: { reserve: "پاشەکەوتکردن", commit: "پابەندکردن", release_reservation: "ئازادکردنی پاشەکەوت", release_commitment: "ئازادکردنی پابەندی", spend: "بەکارهێنانی پابەندی", spend_direct: "بەکارهێنانی تەرخانکراو" },
-    sources: { purchase_order: "فەرمانی کڕین", expense: "خەرجی" },
+    events: { reserve: "پاشەکەوتکردن", commit: "پابەندکردن", release_reservation: "ئازادکردنی پاشەکەوت", release_commitment: "ئازادکردنی پابەندی", spend: "بەکارهێنانی پابەندی", spend_direct: "بەکارهێنانی تەرخانکراو", recover_spend: "گەڕاندنەوەی خەرجی", reverse_spend: "پێچەوانەکردنەوەی خەرجی مووچە" },
+    sources: { payroll: "مووچە", purchase_order: "فەرمانی کڕین", expense: "خەرجی" },
     errors: {
       budget_forbidden: "مۆڵەتی ئەم کردارەت نییە.", budget_invalid: "خانەکانی داواکاری بپشکنە.",
       budget_policy_required: "سیاسەتێکی پەسەندکراو و کاریگەری بودجە پێویستە.",
@@ -65,8 +65,8 @@ const words = {
     approved: "معتمد", rejected: "مرفوض", awaiting: "بانتظار الاعتماد", approve: "اعتماد", reject: "رفض", decision: "مرجع القرار",
     previous: "السابق", next: "التالي", empty: "لا توجد سجلات لهذه السنة المالية.", policy: "إصدار السياسة",
     ops: { allocate: "مخصص جديد", revise: "تعديل المخصص", transfer: "مناقلة أو ترحيل للسنة التالية", close: "إقفال المخصص" },
-    events: { reserve: "حجز", commit: "التزام", release_reservation: "تحرير حجز", release_commitment: "تحرير التزام", spend: "استخدام التزام", spend_direct: "استخدام المخصص" },
-    sources: { purchase_order: "أمر شراء", expense: "مصروف" },
+    events: { reserve: "حجز", commit: "التزام", release_reservation: "تحرير حجز", release_commitment: "تحرير التزام", spend: "استخدام التزام", spend_direct: "استخدام المخصص", recover_spend: "استرداد مصروف", reverse_spend: "عكس إنفاق الرواتب" },
+    sources: { payroll: "الرواتب", purchase_order: "أمر شراء", expense: "مصروف" },
     errors: {
       budget_forbidden: "ليست لديك صلاحية لهذه العملية.", budget_invalid: "تحقق من حقول الطلب.",
       budget_policy_required: "يلزم وجود سياسة موازنة معتمدة وسارية.",

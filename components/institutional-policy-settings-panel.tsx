@@ -76,9 +76,25 @@ const accountingMappingText = {
  },
 } as const;
 
+const payrollMappingText = {
+ EN: {
+  title: "Payroll budget and journal mappings",
+  hint: "Set the ledger currency and the posting-date rule (source_date or open_period_date). Add one mapping per organization and currency. Set budget_control explicitly to required or disabled. Map each approved component code to its kind and active accounts. For foreign amounts, enter an approved rate and exact or round_2.",
+ },
+ KU: {
+  title: "بەستنەوەی بودجە و تۆمارە ژمێریارییەکانی مووچە",
+  hint: "دراوی دەفتەر و ڕێسای ڕێکەوتی تۆمارکردن (source_date یان open_period_date) دیاری بکە. بۆ هەر یەکە و دراو بەستنەوەیەک زیاد بکە. budget_control بە ڕوونی required یان disabled دابنێ. کۆدی هەر پێکهاتەیەکی پەسەندکراو بە جۆر و هەژمارە چالاکەکانی ببەستەوە. بۆ دراوی بیانی، نرخی ئاڵوگۆڕی پەسەندکراو و exact یان round_2 دیاری بکە.",
+ },
+ AR: {
+  title: "ربط الموازنة والقيود المحاسبية للرواتب",
+  hint: "حدد عملة الأستاذ وقاعدة تاريخ التسجيل (source_date أو open_period_date). أضف ربطاً لكل وحدة تنظيمية وعملة. عيّن budget_control صراحة إلى required أو disabled. اربط كل رمز مكوّن معتمد بنوعه والحسابات النشطة. للعملات الأجنبية، أدخل سعر صرف معتمداً واختر exact أو round_2.",
+ },
+} as const;
+
 export default function InstitutionalPolicySettingsPanel({permissions,language="EN"}:{permissions:string[];language?:string}) {
  const t=words[language as keyof typeof words]??words.EN;
  const mappingText=accountingMappingText[language as keyof typeof accountingMappingText]??accountingMappingText.EN;
+ const payrollText=payrollMappingText[language as keyof typeof payrollMappingText]??payrollMappingText.EN;
  const canView=permissions.some(x=>["policy_settings.view","policy_settings.manage","policy_settings.approve"].includes(x));
  const canManage=permissions.includes("policy_settings.manage");
  const canApprove=permissions.includes("policy_settings.approve");
@@ -129,6 +145,17 @@ export default function InstitutionalPolicySettingsPanel({permissions,language="
     {settingKey.trim()==="tuition.options"&&valueType==="json"&&<div className="md:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3"><p className="text-sm font-semibold text-[#10294b]">{t.tuitionTemplateTitle}</p><p className="mt-1 text-xs text-slate-600">{t.tuitionTemplateHint}</p><pre className="mt-2 overflow-x-auto rounded bg-white p-3 text-xs text-slate-700">{t.tuitionTemplate}</pre></div>}
     {settingKey.trim()==="tuition.adjustments"&&valueType==="json"&&<div className="md:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3"><p className="text-sm font-semibold text-[#10294b]">{t.tuitionAdjustmentTemplateTitle}</p><p className="mt-1 text-xs text-slate-600">{t.tuitionAdjustmentTemplateHint}</p><pre className="mt-2 overflow-x-auto rounded bg-white p-3 text-xs text-slate-700">{t.tuitionAdjustmentTemplate}</pre></div>}
     {settingKey.trim()==="tuition.payment_corrections"&&valueType==="json"&&<div className="md:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3"><p className="text-sm font-semibold text-[#10294b]">{t.tuitionPaymentCorrectionTemplateTitle}</p><p className="mt-1 text-xs text-slate-600">{t.tuitionPaymentCorrectionTemplateHint}</p><pre className="mt-2 overflow-x-auto rounded bg-white p-3 text-xs text-slate-700">{t.tuitionPaymentCorrectionTemplate}</pre></div>}
+    {settingKey.trim()==="payroll.accounting_mappings"&&valueType==="json"&&<div className="md:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <p className="text-sm font-semibold text-[#10294b]">{payrollText.title}</p>
+      <p className="mt-1 text-xs text-slate-600">{payrollText.hint}</p>
+      <button type="button" className="mt-2 rounded border px-3 py-1 text-sm" onClick={() => setValue(JSON.stringify({
+        ledger_currency:null, posting_date_rule:null, mappings:[{
+          organizational_unit_id:null, currency:null, net_payable_account_id:null, cash_account_id:null,
+          budget_control:null, exchange_rate_id:null, rounding:null,
+          components:{"":{ kind:null, expense_account_id:null, liability_account_id:null }},
+        }],
+      }, null, 2))}>{mappingText.insert}</button>
+    </div>}
     {accountingMappingEvents[settingKey.trim()] && valueType==="json" && <div className="md:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
       <p className="text-sm font-semibold text-[#10294b]">{mappingText.title}</p>
       <p className="mt-1 text-xs text-slate-600">{mappingText.hint}</p>
