@@ -116,6 +116,18 @@ describe("Tuition adjustment maker-checker API", () => {
     });
   });
 
+
+  it("cancels a pending adjustment request through the requester RPC", async () => {
+    const response = await POST(request({
+      action: "cancel_adjustment",
+      id: requestId,
+    }));
+    expect(response.status).toBe(200);
+    expect(rpcMock).toHaveBeenCalledWith("cancel_tuition_adjustment_request", {
+      p_request: requestId,
+    });
+  });
+
   it("rejects an adjustment request with a recorded reason", async () => {
     const response = await POST(request({
       action: "reject_adjustment",
