@@ -14,6 +14,16 @@ INSERT INTO public.institutional_policy_settings(
  'json',DATE '2026-01-01',NULL,9001,'active',
  'bbbbbbbb-6000-4000-8000-000000000021','bbbbbbbb-6000-4000-8000-000000000022',now(),'SYNTHETIC-TUITION-OPTIONS'
 );
+INSERT INTO public.institutional_policy_settings(
+ setting_key,category,label,value_text,value_type,effective_from,effective_to,version,status,
+ created_by,approved_by,approved_at,approval_reference
+) VALUES (
+ 'tuition.adjustments','Student Finance','Synthetic Tuition adjustment options',
+ '{"adjustment_types":["discount","waiver","increase"],"calculation_types":["percentage","fixed"],"require_policy_reference":true}',
+ 'json',DATE '2026-01-01',NULL,9002,'active',
+ 'bbbbbbbb-6000-4000-8000-000000000021','bbbbbbbb-6000-4000-8000-000000000022',now(),'SYNTHETIC-TUITION-ADJUSTMENTS'
+);
+
 
 INSERT INTO public.permissions(module,action,description) VALUES
  ('student_finance','view','test'),('student_finance','create','test'),('student_finance','manage_enrollments','test'),
