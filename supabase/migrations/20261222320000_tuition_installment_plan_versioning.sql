@@ -36,9 +36,8 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 BEGIN
-  IF OLD.status IN ('active','superseded') THEN
-    IF NEW.status <> 'superseded'
-       OR NEW.name IS DISTINCT FROM OLD.name
+  IF OLD.status IN ('active','superseded','withdrawn') THEN
+    IF NEW.name IS DISTINCT FROM OLD.name
        OR NEW.academic_year IS DISTINCT FROM OLD.academic_year
        OR NEW.source_reference IS DISTINCT FROM OLD.source_reference
        OR NEW.created_by IS DISTINCT FROM OLD.created_by
@@ -51,11 +50,14 @@ BEGIN
        OR NEW.supersedes_plan_id IS DISTINCT FROM OLD.supersedes_plan_id
        OR NEW.effective_from IS DISTINCT FROM OLD.effective_from
        OR NEW.effective_to IS DISTINCT FROM OLD.effective_to THEN
-      RAISE EXCEPTION 'Approved Tuition installment plan versions are immutable; create a new version instead.'
+      RAISE EXCEPTION 'Tuition installment plan versions are immutable; create a new version instead.'
         USING ERRCODE = '23514';
     END IF;
-    IF OLD.status = 'superseded' AND NEW.status <> 'superseded' THEN
-      RAISE EXCEPTION 'A superseded Tuition installment plan version cannot be reactivated.'
+    IF OLD.status = 'active' AND NEW.status <> 'superseded' THEN
+      RAISE EXCEPTION 'An approved Tuition installment plan can only become superseded by an approved successor.'
+        USING ERRCODE = '23514';
+    ELSIF OLD.status IN ('superseded','withdrawn') AND NEW.status <> OLD.status THEN
+      RAISE EXCEPTION 'A superseded or withdrawn Tuition installment plan version cannot be reactivated or changed.'
         USING ERRCODE = '23514';
     END IF;
   END IF;
