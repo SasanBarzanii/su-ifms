@@ -186,7 +186,7 @@ BEGIN
 
   IF NOT EXISTS (
     SELECT 1 FROM public.tuition_installment_plans
-    WHERE id=v_plan AND status='active'
+    WHERE id=v_plan AND status='superseded'
       AND approval_reference='PLAN-APPROVAL-2026-01'
       AND approved_by=auth.uid() AND approved_at IS NOT NULL
   ) THEN
