@@ -171,10 +171,10 @@ BEGIN
  rejected:=false;
  BEGIN
   IF to_regprocedure('public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text)') IS NOT NULL THEN
-   EXECUTE 'SELECT public.add_tuition_adjustment($1,$2,$3,$4,$5::numeric,$6,$7,$8,$9,$10)'
+   EXECUTE 'SELECT public.add_tuition_adjustment($1::uuid,$2::uuid,$3::text,$4::text,$5::numeric,$6::date,$7::date,$8::text,$9::text,$10::text)'
     USING acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Legacy direct adjustment','POLICY-TEST','BYPASS';
   ELSIF to_regprocedure('public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text)') IS NOT NULL THEN
-   EXECUTE 'SELECT public.add_tuition_adjustment($1,$2,$3,$4,$5::numeric,$6,$7,$8,$9)'
+   EXECUTE 'SELECT public.add_tuition_adjustment($1::uuid,$2::uuid,$3::text,$4::text,$5::numeric,$6::date,$7::date,$8::text,$9::text)'
     USING acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Legacy direct adjustment','POLICY-TEST';
   ELSE
    rejected:=true;
