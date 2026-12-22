@@ -55,8 +55,10 @@ BEGIN
  sch2:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Bachelor','morning',1100000,'IQD',DATE '2026-09-01',NULL,'Second version test');
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
  PERFORM public.activate_tuition_fee_schedule(sch2,'TEST-APPROVAL-002');
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  sid2:=public.create_student_record('TUITION-TEST-2','Tuition Rounding Student',NULL,NULL,NULL,NULL,DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',DATE '2026-09-15',true);
  pl2:=public.create_tuition_installment_plan('Three-part exact allocation','2026-2027',NULL,'[{"percentage":33.3333,"due_date":"2026-09-01","label":"Third 1"},{"percentage":33.3333,"due_date":"2027-01-01","label":"Third 2"},{"percentage":33.3334,"due_date":"2027-05-01","label":"Third 3"}]'::jsonb);
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
  PERFORM public.activate_tuition_installment_plan(pl2,'TEST-PLAN-APPROVAL-002');
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  acc2:=public.assess_student_tuition(sid2,sch2,pl2);
