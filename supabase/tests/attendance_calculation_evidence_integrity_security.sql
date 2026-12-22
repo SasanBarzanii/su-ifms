@@ -12,7 +12,7 @@ BEGIN
  SELECT pg_get_functiondef('private.validate_attendance_calculation_evidence()'::regprocedure) INTO def;
  IF position('attendance_effective_daily_records' in def)=0
   OR position('source_sessions IS DISTINCT FROM' in def)=0
-  OR position('approved manual Attendance Register record' in def)=0
+  OR position('approved Attendance Register record for this employee and date' in def)=0
   OR position('full_day_absence' in def)=0
   OR position('partial_absence' in def)=0
   OR position('attendance_biometric_event_decisions' in def)=0

@@ -14,17 +14,12 @@ BEGIN
  END LOOP;
  IF has_table_privilege('authenticated','public.attendance_biometric_sync_runs','INSERT')
   OR has_table_privilege('authenticated','public.attendance_biometric_events','INSERT') THEN
-  RAISE EXCEPTION 'Biometric event writes must be restricted to the atomic batch RPC';
- END IF;
- IF has_table_privilege('authenticated','public.attendance_biometric_sync_runs','INSERT') OR has_table_privilege('authenticated','public.attendance_biometric_events','INSERT') THEN
-  RAISE EXCEPTION 'Biometric event intake must be restricted to the atomic batch RPC';
- END IF;
- IF has_table_privilege('authenticated','public.attendance_biometric_sync_runs','INSERT')
-  OR has_table_privilege('authenticated','public.attendance_biometric_events','INSERT') THEN
   RAISE EXCEPTION 'Biometric event intake must be available only through the atomic sanitized RPC';
  END IF;
- IF NOT has_function_privilege('authenticated','public.attendance_ingest_biometric_batch(uuid,text,timestamp with time zone,timestamp with time zone,jsonb,text)','EXECUTE') THEN
-  RAISE EXCEPTION 'Authenticated importers need the permission-checked batch intake function';
+ IF NOT has_function_privilege('authenticated','public.attendance_ingest_biometric_batch(uuid,text,timestamp with time zone,timestamp with time zone,jsonb,text)','EXECUTE')
+  OR has_function_privilege('anon','public.attendance_ingest_biometric_batch(uuid,text,timestamp with time zone,timestamp with time zone,jsonb,text)','EXECUTE')
+  OR has_function_privilege('service_role','public.attendance_ingest_biometric_batch(uuid,text,timestamp with time zone,timestamp with time zone,jsonb,text)','EXECUTE') THEN
+  RAISE EXCEPTION 'Only authenticated, permission-checked importers can invoke the batch intake function';
  END IF;
  SELECT pg_get_functiondef('private.validate_attendance_biometric_device_decision()'::regprocedure) INTO def;
  IF position('created_by=NEW.decided_by' in def)=0 THEN RAISE EXCEPTION 'Device creator self-approval must be blocked'; END IF;

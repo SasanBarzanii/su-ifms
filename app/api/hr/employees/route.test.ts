@@ -81,3 +81,11 @@ describe("HR employee update API", () => {
     });
   });
 });
+
+it("does not allow HR edit alone to change restricted metadata", async () => {
+  requirePermissionMock.mockImplementation((_module: string, action: string) => Promise.resolve(action === "edit"));
+  const response = await PUT(request({ ...validEmployee, notes: "Restricted note" }));
+  expect(requirePermissionMock).toHaveBeenCalledWith("hr", "manage_sensitive");
+  expect(response.status).toBe(403);
+  expect(updateMock).not.toHaveBeenCalled();
+});
