@@ -458,6 +458,7 @@ BEGIN
 
   IF e.id IS NULL OR s.id IS NULL OR pl.id IS NULL
      OR s.approval_reference IS NULL OR s.approved_by IS NULL OR s.approved_at IS NULL
+     OR s.currency_policy_setting_id IS NULL
      OR pl.approval_reference IS NULL OR pl.approved_by IS NULL OR pl.approved_at IS NULL
      OR pl.created_by = pl.approved_by
      OR EXISTS (
@@ -492,9 +493,9 @@ BEGIN
 
   INSERT INTO public.student_tuition_accounts(
     student_id, enrollment_id, fee_schedule_id, plan_id,
-    academic_year, annual_fee, currency, assessed_by
+    academic_year, annual_fee, currency, currency_policy_setting_id, assessed_by
   )
-  VALUES (p_student, e.id, s.id, pl.id, e.academic_year, s.annual_fee, s.currency, auth.uid())
+  VALUES (p_student, e.id, s.id, pl.id, e.academic_year, s.annual_fee, s.currency, s.currency_policy_setting_id, auth.uid())
   RETURNING id INTO v_id;
 
   WITH plan_lines AS (
@@ -525,6 +526,7 @@ BEGIN
       'fee_schedule_id', s.id,
       'fee_schedule_version', s.version,
       'fee_schedule_approval_reference', s.approval_reference,
+      'currency_policy_setting_id', s.currency_policy_setting_id,
       'installment_plan_id', pl.id,
       'installment_plan_series_id', pl.series_id,
       'installment_plan_version_no', pl.version_no,
