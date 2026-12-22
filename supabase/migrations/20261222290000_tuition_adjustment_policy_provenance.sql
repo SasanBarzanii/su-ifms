@@ -15,6 +15,20 @@ ALTER TABLE public.tuition_adjustment_requests
       (adjustment_policy_setting_id IS NULL AND currency_policy_setting_id IS NULL AND amount IS NULL AND currency IS NULL)
       OR (adjustment_policy_setting_id IS NOT NULL AND currency_policy_setting_id IS NOT NULL AND amount IS NOT NULL AND currency IS NOT NULL AND length(btrim(currency)) > 0)
     );
+ALTER TABLE public.tuition_adjustments
+  ADD COLUMN adjustment_policy_setting_id uuid
+    REFERENCES public.institutional_policy_settings(id) ON DELETE RESTRICT,
+  ADD COLUMN currency_policy_setting_id uuid
+    REFERENCES public.institutional_policy_settings(id) ON DELETE RESTRICT,
+  ADD CONSTRAINT tuition_adjustments_policy_provenance_check
+    CHECK (
+      (request_id IS NULL AND adjustment_policy_setting_id IS NULL AND currency_policy_setting_id IS NULL)
+      OR (request_id IS NOT NULL AND adjustment_policy_setting_id IS NOT NULL AND currency_policy_setting_id IS NOT NULL)
+    );
+CREATE INDEX tuition_adjustments_adjustment_policy_idx
+  ON public.tuition_adjustments(adjustment_policy_setting_id);
+CREATE INDEX tuition_adjustments_currency_policy_idx
+  ON public.tuition_adjustments(currency_policy_setting_id);
 CREATE INDEX tuition_adjustment_requests_adjustment_policy_idx
   ON public.tuition_adjustment_requests(adjustment_policy_setting_id);
 CREATE INDEX tuition_adjustment_requests_currency_policy_idx
@@ -336,7 +350,7 @@ BEGIN
   );
   RETURN v_id;
 END;
-$function$;;
+$function$;
 ALTER FUNCTION public.request_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.request_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.request_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text) TO authenticated;
@@ -459,14 +473,16 @@ BEGIN
   INSERT INTO public.tuition_adjustments(
     account_id, installment_id, adjustment_type, calculation_type, rate, amount,
     currency, effective_from, effective_to, reason, policy_reference, approval_reference,
-    created_by, request_id, approved_by, approved_at
+    created_by, request_id, approved_by, approved_at,
+    adjustment_policy_setting_id, currency_policy_setting_id
   )
   VALUES (
     v_request.account_id, v_request.installment_id, v_request.adjustment_type,
     v_request.calculation_type, v_request.rate, v_amount, v_account.currency,
     v_request.effective_from, v_request.effective_to, v_request.reason,
     v_request.policy_reference, btrim(p_approval_reference),
-    v_request.requested_by, v_request.id, auth.uid(), pg_catalog.now()
+    v_request.requested_by, v_request.id, auth.uid(), pg_catalog.now(),
+    v_request.adjustment_policy_setting_id, v_request.currency_policy_setting_id
   )
   RETURNING id INTO v_adjustment_id;
 
@@ -506,7 +522,7 @@ BEGIN
   );
   RETURN v_adjustment_id;
 END;
-$function$;;
+$function$;
 ALTER FUNCTION public.approve_tuition_adjustment_request(uuid,text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.approve_tuition_adjustment_request(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.approve_tuition_adjustment_request(uuid,text) TO authenticated;
@@ -566,7 +582,7 @@ BEGIN
 
   RETURN v_rows;
 END;
-$function$;;
+$function$;
 ALTER FUNCTION public.get_tuition_adjustment_requests(text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.get_tuition_adjustment_requests(text) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.get_tuition_adjustment_requests(text) TO authenticated;
