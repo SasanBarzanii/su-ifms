@@ -4,6 +4,10 @@
 
 **Snapshot:** 22 December 2026. Source baseline: [main e8d95e8](https://github.com/SasanBarzanii/su-ifms/commit/e8d95e8dc8c5880e15fef644fe3079a00af64f47). This is a dated reconciliation of the owner-supplied progress, current repository inventory and earlier read-only development database inspection in the same session. It is not a complete independent workflow audit.
 
+## Development acceptance follow-up
+
+See [report and money-workflow acceptance](operations/report-acceptance-closure.md). It reconciles the recovered 63-report catalogue with the current verified data sources, documents which institutional prerequisites prevent five named reports, and records the independently controlled historical supplier-invoice remediation.
+
 ## Final development verification
 
 Batches 1 and 2 are on main via [PR #72](https://github.com/SasanBarzanii/su-ifms/pull/72). The final development review adds the posted-activity dashboard, scoped financial registers and authorized CSV/print export; fixes Chart of Accounts navigation and the localized workspace shell; and hardens auth profile provisioning and private API caching. Keep prior dated planning tables as historical context, not active instructions.
