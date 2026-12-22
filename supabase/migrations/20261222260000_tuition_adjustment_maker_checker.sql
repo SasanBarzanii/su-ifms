@@ -44,7 +44,9 @@ ALTER TABLE public.tuition_adjustments
 ALTER TABLE public.tuition_adjustments
   ADD CONSTRAINT tuition_adjustments_approval_evidence_check CHECK (
     (request_id IS NULL AND approved_by IS NULL AND approved_at IS NULL)
-    OR (request_id IS NOT NULL AND approved_by IS NOT NULL AND approved_at IS NOT NULL)
+    OR (request_id IS NOT NULL AND approved_by IS NOT NULL AND approved_at IS NOT NULL
+     AND approved_by IS DISTINCT FROM created_by
+     AND NULLIF(btrim(approval_reference), '') IS NOT NULL)
   );
 
 CREATE INDEX tuition_adjustment_requests_status_date_idx
