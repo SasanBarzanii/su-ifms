@@ -205,20 +205,30 @@ GRANT EXECUTE ON FUNCTION private.tuition_payment_net_paid_for_installment(uuid)
 -- Update receipt detail to show only financially effective corrections as refunded/reversed.
 CREATE OR REPLACE FUNCTION public.get_tuition_receipt(p_payment uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
-DECLARE refunded numeric;reversed numeric;v_receipt_status text;result jsonb;
+DECLARE refunded numeric;reversed numeric;refund_pending boolean;reversal_pending boolean;v_receipt_status text;result jsonb;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('tuition','view') OR NOT public.has_permission('student_finance','view') THEN RAISE EXCEPTION 'Permission denied' USING ERRCODE='42501'; END IF;
  SELECT private.tuition_payment_correction_effective_amount(p_payment,'refund') INTO refunded;
  SELECT private.tuition_payment_correction_effective_amount(p_payment,'payment_reversal') INTO reversed;
+ SELECT EXISTS(SELECT 1 FROM public.tuition_payment_correction_events e
+  WHERE e.payment_id=p_payment AND e.event_type='refund'
+   AND private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='settlement_confirmation'
+   AND NOT EXISTS(SELECT 1 FROM public.tuition_payment_correction_settlement_events x WHERE x.correction_event_id=e.id AND x.action='settlement_confirmed'))
+ INTO refund_pending;
+ SELECT EXISTS(SELECT 1 FROM public.tuition_payment_correction_events e
+  WHERE e.payment_id=p_payment AND e.event_type='payment_reversal'
+   AND private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='settlement_confirmation'
+   AND NOT EXISTS(SELECT 1 FROM public.tuition_payment_correction_settlement_events x WHERE x.correction_event_id=e.id AND x.action='settlement_confirmed'))
+ INTO reversal_pending;
  SELECT CASE WHEN EXISTS(SELECT 1 FROM public.tuition_payment_correction_events WHERE payment_id=p_payment AND event_type='receipt_void') THEN 'voided'
   WHEN reversed>0 THEN 'reversed' WHEN refunded>0 AND refunded>=(SELECT amount FROM public.tuition_payments WHERE id=p_payment) THEN 'refunded'
-  WHEN refunded>0 THEN 'partially_refunded' ELSE 'valid' END INTO v_receipt_status;
+  WHEN refunded>0 THEN 'partially_refunded' WHEN reversal_pending THEN 'reversal_pending_settlement' WHEN refund_pending THEN 'refund_pending_settlement' ELSE 'valid' END INTO v_receipt_status;
  SELECT jsonb_build_object('receipt_number',p.receipt_number,'payment_id',p.id,'payment_date',p.payment_date,
   'amount',p.amount::text,'currency',p.currency,'payment_method',p.payment_method,'reference_number',p.reference_number,
   'received_by',p.received_by,'student_number',s.student_number,'student_name',s.full_name,'academic_year',a.academic_year,
   'faculty_name',e.faculty_name,'department_name',e.department_name,'study_mode',e.study_mode,
   'installment_label',i.label,'installment_amount',i.original_amount::text,'receipt_status',v_receipt_status,
-  'refunded_amount',refunded::text,'reversed_amount',reversed::text,'net_amount',(p.amount-refunded-reversed)::text)
+  'refunded_amount',refunded::text,'reversed_amount',reversed::text,'refund_pending_settlement',refund_pending,'reversal_pending_settlement',reversal_pending,'net_amount',(p.amount-refunded-reversed)::text)
  INTO result
  FROM public.tuition_payments p JOIN public.tuition_installments i ON i.id=p.installment_id
  JOIN public.student_tuition_accounts a ON a.id=i.account_id JOIN public.students s ON s.id=a.student_id
@@ -243,7 +253,13 @@ BEGIN
   SELECT p.id,p.receipt_number,p.amount,p.currency,p.payment_date,p.payment_method,p.reference_number,p.installment_id,
    private.tuition_payment_correction_effective_amount(p.id,'refund') refunded,
    private.tuition_payment_correction_effective_amount(p.id,'payment_reversal') reversed,
-   EXISTS(SELECT 1 FROM public.tuition_payment_correction_events e WHERE e.payment_id=p.id AND e.event_type='receipt_void') voided
+   EXISTS(SELECT 1 FROM public.tuition_payment_correction_events e WHERE e.payment_id=p.id AND e.event_type='receipt_void') voided,
+   EXISTS(SELECT 1 FROM public.tuition_payment_correction_events e WHERE e.payment_id=p.id AND e.event_type='refund'
+    AND private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='settlement_confirmation'
+    AND NOT EXISTS(SELECT 1 FROM public.tuition_payment_correction_settlement_events x WHERE x.correction_event_id=e.id AND x.action='settlement_confirmed')) refund_pending,
+   EXISTS(SELECT 1 FROM public.tuition_payment_correction_events e WHERE e.payment_id=p.id AND e.event_type='payment_reversal'
+    AND private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='settlement_confirmation'
+    AND NOT EXISTS(SELECT 1 FROM public.tuition_payment_correction_settlement_events x WHERE x.correction_event_id=e.id AND x.action='settlement_confirmed')) reversal_pending
   FROM public.tuition_payments p
  )
  SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x.payment_date DESC,x.receipt_number),'[]'::jsonb) INTO rows
@@ -251,7 +267,7 @@ BEGIN
   SELECT p.id AS receipt_id,p.receipt_number,p.amount::text AS amount,p.currency,p.payment_date,p.payment_method,p.reference_number,
    p.refunded::text AS refunded_amount,p.reversed::text AS reversed_amount,(p.amount-p.refunded-p.reversed)::text AS net_amount,
    CASE WHEN p.voided THEN 'voided' WHEN p.reversed>0 THEN 'reversed' WHEN p.refunded>0 AND p.refunded>=p.amount THEN 'refunded'
-    WHEN p.refunded>0 THEN 'partially_refunded' ELSE 'valid' END AS receipt_status,
+    WHEN p.refunded>0 THEN 'partially_refunded' WHEN p.reversal_pending THEN 'reversal_pending_settlement' WHEN p.refund_pending THEN 'refund_pending_settlement' ELSE 'valid' END AS receipt_status,
    s.student_number,s.full_name,a.academic_year,e.faculty_name,e.department_name,e.study_mode,i.label AS installment_label
   FROM pt p JOIN public.tuition_installments i ON i.id=p.installment_id
   JOIN public.student_tuition_accounts a ON a.id=i.account_id JOIN public.students s ON s.id=a.student_id
