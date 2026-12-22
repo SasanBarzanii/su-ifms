@@ -22,8 +22,8 @@ ALTER TABLE public.tuition_adjustments
     REFERENCES public.institutional_policy_settings(id) ON DELETE RESTRICT,
   ADD CONSTRAINT tuition_adjustments_policy_provenance_check
     CHECK (
-      (request_id IS NULL AND adjustment_policy_setting_id IS NULL AND currency_policy_setting_id IS NULL)
-      OR (request_id IS NOT NULL AND adjustment_policy_setting_id IS NOT NULL AND currency_policy_setting_id IS NOT NULL)
+      (adjustment_policy_setting_id IS NULL AND currency_policy_setting_id IS NULL)
+      OR (adjustment_policy_setting_id IS NOT NULL AND currency_policy_setting_id IS NOT NULL)
     );
 CREATE INDEX tuition_adjustments_adjustment_policy_idx
   ON public.tuition_adjustments(adjustment_policy_setting_id);
