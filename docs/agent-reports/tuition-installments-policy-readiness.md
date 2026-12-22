@@ -97,6 +97,14 @@ Implemented in PR #63:
 - `app/api/tuition/route.ts`
 - `components/tuition-installments-panel.tsx`
 
+## Test database reconciliation
+
+- The connected Soran University database is the agreed development/test database, not the future production database.
+- Its schema had earlier experimental Tuition adjustment objects from the now-closed PR #64. The canonical PR #63 maker-checker request workflow and this PR's policy-provenance schema are now present.
+- The unused experimental decision table, trigger, and status/submission columns were removed from the test database after confirming they contained zero rows. The test database contained no student, tuition-account, installment, adjustment, request, or institutional-policy records.
+- Both Tuition SQL regression suites were run against this test database inside rollback transactions; both passed and left no synthetic rows behind.
+- The test database retains historical migration-ledger entries from the earlier experiments. It must not be treated as a production baseline; the future production database should be initialized from the clean, reviewed `main` migration chain.
+
 ## Boundaries
 
 - No tuition amounts, currency/payment-method options, installment rules, discounts, waivers, approval thresholds or institutional policies were invented or seeded.
