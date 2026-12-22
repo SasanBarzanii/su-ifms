@@ -6,7 +6,7 @@ VALUES
  ('bbbbbbbb-6000-4000-8000-000000000022','authenticated','authenticated','fee-approver@example.invalid','','{}','{}',now(),now());
 INSERT INTO public.permissions(module,action,description) VALUES
  ('student_finance','view','test'),('student_finance','create','test'),('student_finance','manage_enrollments','test'),
- ('tuition','view','test'),('tuition','manage_schedules','test'),('tuition','approve_schedules','test'),('tuition','create_accounts','test')
+ ('tuition','view','test'),('tuition','manage_schedules','test'),('tuition','approve_schedules','test'),('tuition','approve_plans','test'),('tuition','create_accounts','test')
 ON CONFLICT(module,action) DO NOTHING;
 INSERT INTO public.roles(name,description) VALUES
  ('fee-manager-approval-test','synthetic fee schedule manager'),
@@ -27,17 +27,31 @@ SELECT 'bbbbbbbb-6000-4000-8000-000000000022',id FROM public.roles WHERE name='f
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
 DO $manager$
-DECLARE sid uuid;plan_id uuid;sch uuid;rejected boolean;
+DECLARE sid uuid;plan_id uuid;sch uuid;sch_self uuid;rejected boolean;
 BEGIN
  sid:=public.create_student_record('FEE-APPROVAL-1','Fee Approval Student',NULL,NULL,NULL,NULL,DATE '2026-09-01',
   '2026-2027','Faculty of Science','Computer Science','Master''s','morning',DATE '2026-09-15',true);
  plan_id:=public.create_tuition_installment_plan('Fee approval test plan','2026-2027',NULL,
   '[{"percentage":100,"due_date":"2026-09-15","label":"Annual fee"}]'::jsonb);
- PERFORM public.activate_tuition_installment_plan(plan_id);
+ rejected:=false;
+ BEGIN PERFORM public.activate_tuition_installment_plan(plan_id,'MANAGER-SELF-APPROVAL');
+ EXCEPTION WHEN insufficient_privilege THEN rejected:=true; END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Plan manager without approval permission activated an installment plan'; END IF;
  sch:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Master''s','morning',
   1000000,'IQD',DATE '2026-09-01',DATE '2027-06-30','POLICY-FEE-2026');
  rejected:=false;
  BEGIN PERFORM public.activate_tuition_fee_schedule(sch,'APPROVAL-2026-01');
+ PERFORM public.activate_tuition_installment_plan(plan_id,'PLAN-APPROVAL-2026-01');
+ IF NOT EXISTS(SELECT 1 FROM public.tuition_installment_plans WHERE id=plan_id AND status='active'
+  AND approval_reference='PLAN-APPROVAL-2026-01' AND approved_by=auth.uid() AND approved_at IS NOT NULL) THEN
+  RAISE EXCEPTION 'Approved installment plan did not retain approver and approval reference';
+ END IF;
+ sch_self:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Mathematics','Master''s','morning',
+  500000,'IQD',DATE '2026-09-01',DATE '2027-06-30','SELF-APPROVAL-TEST');
+ rejected:=false;
+ BEGIN PERFORM public.activate_tuition_fee_schedule(sch_self,'SELF-APPROVAL-2026');
+ EXCEPTION WHEN insufficient_privilege THEN rejected:=true; END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Fee schedule creator with approval permission approved their own schedule'; END IF;
  EXCEPTION WHEN insufficient_privilege THEN rejected:=true; END;
  IF NOT rejected THEN RAISE EXCEPTION 'Schedule manager without approval permission activated a fee'; END IF;
  -- The legacy one-argument activation entry point must not remain callable.
