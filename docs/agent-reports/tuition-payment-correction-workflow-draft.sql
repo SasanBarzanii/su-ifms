@@ -225,4 +225,63 @@ REVOKE ALL ON FUNCTION private.tuition_payment_correction_event_immutable() FROM
 CREATE TRIGGER tuition_payment_correction_event_immutable BEFORE UPDATE OR DELETE ON public.tuition_payment_correction_events
 FOR EACH ROW EXECUTE FUNCTION private.tuition_payment_correction_event_immutable();
 
-CREATE OR REPLACE FUNCTION private.tuition_payment_net_paid_for_i
+CREATE OR REPLACE FUNCTION private.tuition_payment_net_paid_for_installment(p_installment uuid)
+RETURNS numeric LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $function$
+DECLARE gross numeric;corrections numeric;
+BEGIN
+ SELECT COALESCE(sum(p.amount),0) INTO gross FROM public.tuition_payments p WHERE p.installment_id=p_installment;
+ SELECT COALESCE(sum(e.amount),0) INTO corrections FROM public.tuition_payment_correction_events e
+ JOIN public.tuition_payments p ON p.id=e.payment_id
+ WHERE p.installment_id=p_installment AND e.event_type IN('refund','payment_reversal');
+ IF corrections>gross THEN RAISE EXCEPTION 'Payment corrections exceed recorded payments.' USING ERRCODE='23514'; END IF;
+ RETURN gross-corrections;
+END;
+$function$;
+ALTER FUNCTION private.tuition_payment_net_paid_for_installment(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.tuition_payment_net_paid_for_installment(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.tuition_payment_net_paid_for_installment(uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.request_tuition_payment_correction(
+ p_payment uuid,p_type text,p_amount numeric,p_refund_method text,p_reason_code text,p_reason_details text,
+ p_policy_reference text,p_supporting_document_reference text,p_settlement_evidence_reference text
+) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
+DECLARE
+ p public.tuition_payments%ROWTYPE;inst uuid;policy_id uuid;currency_policy_id uuid;
+ original_period text;current_period text;refunded numeric;remaining numeric;
+ require_policy boolean;require_doc boolean;require_settlement boolean;partial_ok boolean;multiple_ok boolean;closed_ok boolean;new_id uuid;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('tuition','request_payment_corrections')
+  OR NOT public.has_permission('tuition','view') OR NOT public.has_permission('student_finance','view') THEN RAISE EXCEPTION 'Permission denied' USING ERRCODE='42501'; END IF;
+ IF p_payment IS NULL OR p_type NOT IN('refund','payment_reversal','receipt_void')
+  OR p_reason_details IS NULL OR length(btrim(p_reason_details)) NOT BETWEEN 5 AND 1000
+  OR (p_policy_reference IS NOT NULL AND length(p_policy_reference)>1000)
+  OR (p_supporting_document_reference IS NOT NULL AND length(p_supporting_document_reference)>1024)
+  OR (p_settlement_evidence_reference IS NOT NULL AND length(p_settlement_evidence_reference)>1024) THEN RAISE EXCEPTION 'Invalid payment-correction request.' USING ERRCODE='22023'; END IF;
+ SELECT installment_id INTO inst FROM public.tuition_payments WHERE id=p_payment;
+ IF inst IS NULL THEN RAISE EXCEPTION 'Original payment not found.' USING ERRCODE='P0002'; END IF;
+ PERFORM 1 FROM public.tuition_installments WHERE id=inst FOR UPDATE;
+ SELECT * INTO p FROM public.tuition_payments WHERE id=p_payment FOR UPDATE;
+ IF p.id IS NULL THEN RAISE EXCEPTION 'Original payment not found.' USING ERRCODE='P0002'; END IF;
+ IF EXISTS(SELECT 1 FROM public.tuition_payment_correction_requests WHERE payment_id=p_payment AND status='pending') THEN RAISE EXCEPTION 'A pending correction request already exists for this receipt.' USING ERRCODE='23505'; END IF;
+ policy_id:=private.tuition_payment_correction_policy_setting_id(CURRENT_DATE);
+ IF policy_id IS NULL OR NOT private.tuition_payment_correction_policy_option_allowed(policy_id,'request_types',p_type) THEN RAISE EXCEPTION 'No effective approved policy permits this correction type.' USING ERRCODE='22023'; END IF;
+ require_policy:=private.tuition_payment_correction_policy_boolean(policy_id,'require_policy_reference');
+ require_doc:=private.tuition_payment_correction_policy_boolean(policy_id,'require_supporting_document');
+ IF require_policy IS NULL OR require_doc IS NULL THEN RAISE EXCEPTION 'Payment-correction policy reference and document requirements must be explicit.' USING ERRCODE='22023'; END IF;
+ IF require_policy AND NULLIF(btrim(p_policy_reference),'') IS NULL THEN RAISE EXCEPTION 'A policy reference is required.' USING ERRCODE='22023'; END IF;
+ IF require_doc AND NULLIF(btrim(p_supporting_document_reference),'') IS NULL THEN RAISE EXCEPTION 'Supporting-document evidence is required.' USING ERRCODE='22023'; END IF;
+ currency_policy_id:=p.currency_policy_setting_id;
+ IF currency_policy_id IS NULL OR NOT private.tuition_policy_option_allowed(currency_policy_id,'currencies',p.currency) THEN RAISE EXCEPTION 'Original payment currency-policy provenance is missing or invalid.' USING ERRCODE='22023'; END IF;
+ SELECT status INTO original_period FROM public.accounting_periods WHERE p.payment_date BETWEEN start_date AND end_date ORDER BY start_date DESC LIMIT 1;
+ SELECT status INTO current_period FROM public.accounting_periods WHERE CURRENT_DATE BETWEEN start_date AND end_date ORDER BY start_date DESC LIMIT 1;
+ IF original_period IS NULL OR current_period IS DISTINCT FROM 'open' THEN RAISE EXCEPTION 'An original payment period and a current open accounting period are required.' USING ERRCODE='22023'; END IF;
+
+ IF p_type='refund' THEN
+  IF p_amount IS NULL OR p_amount<=0 OR NOT private.tuition_payment_correction_policy_option_allowed(policy_id,'refund_methods',p_refund_method)
+   OR NOT private.tuition_payment_correction_policy_option_allowed(policy_id,'refund_reasons',p_reason_code) THEN RAISE EXCEPTION 'Refund amount, method or reason is not permitted by policy.' USING ERRCODE='22023'; END IF;
+  require_settlement:=private.tuition_payment_correction_policy_boolean(policy_id,'require_settlement_evidence');
+  partial_ok:=private.tuition_payment_correction_policy_boolean(policy_id,'allow_partial_refunds');
+  multiple_ok:=private.tuition_payment_correction_policy_boolean(policy_id,'allow_multiple_refunds');
+  closed_ok:=private.tuition_payment_correction_policy_boolean(policy_id,'allow_refund_after_period_close');
+  IF require_settlement IS NULL OR partial_ok IS NULL OR multiple_ok IS NULL OR closed_ok IS NULL THEN RAISE EXCEPTION 'Refund policy is incomplete.' USING ERRCODE='22023'; END IF;
+  IF require_settleme
