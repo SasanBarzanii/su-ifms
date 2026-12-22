@@ -93,3 +93,13 @@ Compared pg_proc.prosrc directly with canonical migration dollar-quoted bodies. 
 ## Payment correction and settlement function equivalence
 
 Compared all 17 hosted correction-related pg_proc.prosrc bodies against the latest definitions in repository migrations 20261222112521, 20261222112638, 20261222330000, 20261222350000 and 20261222360000. All 17 matched exactly, including seven public RPCs and ten private helpers. Together with seven earlier adjustment function body matches, 24 exact comparisons are verified. No hosted changes required. This does not establish complete schema equivalence or hosted end-to-end behavior; application integration remains pending.
+
+
+### Application configuration and form isolation verification
+
+- CI run 51109274878 passed after adding 17 API contract tests (36 total in the Tuition route test file).
+- Removed the assumed adjustment rate and automatic adjustment option selection; CI run 51110374069 passed.
+- Isolated payment, adjustment, correction and approval form values across records; CI run 51111250057 passed at commit 47a6a62828099299f2b8a70bedcf1604444062cc.
+- Inspected Settings and Users templates for tuition.options, tuition.adjustments and tuition.payment_corrections: institutional option arrays are empty and undecided flags null. Draft creation/import and independent activation are available in source.
+- Inspected repository migrations 20261222250000, 20261222290000 and 20261222360000 for effective approved policy checks, explicit flags, provenance and fail-closed validation. This is source inspection, not complete hosted schema equivalence or browser acceptance.
+- No institutional values were established and no hosted database changes were made in this stage. Owner manual acceptance is reserved for the completed system; development verification remains the development team's responsibility.
