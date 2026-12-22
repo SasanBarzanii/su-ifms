@@ -10,7 +10,7 @@ Tuition & Installments now has independent approval for fee schedules, installme
 
 The remaining material gaps are:
 - Installment plans have independent approval evidence but no explicit version/effective-date model for controlled revisions.
-- Adjustment requests preserve requester/approver evidence, but do not yet retain an exact immutable Tuition policy-setting version link.
+- Implemented in this PR: new adjustment requests retain the exact effective adjustment-policy and account-currency policy-setting IDs, the calculated amount and currency; approved adjustment rows copy both policy IDs. Existing requests and adjustments remain unlinked rather than receiving guessed historical versions.
 - Refund, payment reversal and receipt-void workflows are not implemented.
 - Tuition events do not automatically create accounting journals or post to the General Ledger.
 - A receipt is evidence of a university-side payment record, not proof of bank settlement or reconciliation.
@@ -65,7 +65,7 @@ Implemented in PR #63:
 ## Policy and lifecycle gaps
 
 1. **Installment-plan versioning gap:** plans have independent approval metadata, but no explicit version/effective-date range or controlled revision history.
-2. **Adjustment policy provenance gap:** requests and applied adjustments retain maker/checker evidence, but not an immutable ID for the exact policy-setting version used.
+2. **Adjustment policy provenance:** addressed in this PR for new requests and approvals. Historical rows remain unlinked; policy-setting rows are protected by foreign keys against deletion.
 3. **No refund, payment-reversal or receipt-void workflow:** payment rows are immutable, but no controlled correction or refund event lifecycle exists.
 4. **No General Ledger integration:** assessment, adjustment, receipt, refund or reversal events do not create accounting journals or receivable/revenue/cash postings.
 5. **No bank settlement/reconciliation integration:** a receipt records university-side collection evidence only.
@@ -73,7 +73,7 @@ Implemented in PR #63:
 ## Safe next engineering slices
 
 1. Add explicit installment-plan versioning and effective-date revisions; retain previous approved versions and do not silently edit plans already used by assessments.
-2. Link adjustment requests to the exact policy-setting version where a policy governs the adjustment; leave historical rows unlinked rather than guessing.
+2. Adjustment policy provenance is implemented in this PR; the remaining work is to verify it after merge and preserve the no-backfill rule for historical rows.
 3. Define refund, payment-reversal and receipt-void event types, authority, evidence, settlement and student-balance treatment before implementing financial effects.
 4. Define the University's tuition accounting mappings, revenue/receivable recognition, payment clearing, discounts/waivers, currency valuation and period treatment before creating automatic journals.
 5. Implement idempotent source-event-to-journal posting only after approved mappings and event semantics exist; never infer debit/credit accounts from descriptions or payment methods.
@@ -92,9 +92,18 @@ Implemented in PR #63:
 - `supabase/migrations/20261222240000_tuition_plan_approval_controls.sql`
 - `supabase/migrations/20261222250000_tuition_configurable_currencies_and_payment_methods.sql`
 - `supabase/migrations/20261222260000_tuition_adjustment_maker_checker.sql`
+- `supabase/migrations/20261222290000_tuition_adjustment_policy_provenance.sql`
 - `supabase/tests/tuition_installments_security.sql`
 - `app/api/tuition/route.ts`
 - `components/tuition-installments-panel.tsx`
+
+## Test database reconciliation
+
+- The connected Soran University database is the agreed development/test database, not the future production database.
+- Its schema had earlier experimental Tuition adjustment objects from the now-closed PR #64. The canonical PR #63 maker-checker request workflow and this PR's policy-provenance schema are now present.
+- The unused experimental decision table, trigger, and status/submission columns were removed from the test database after confirming they contained zero rows. The test database contained no student, tuition-account, installment, adjustment, request, or institutional-policy records.
+- Both Tuition SQL regression suites were run against this test database inside rollback transactions; both passed and left no synthetic rows behind.
+- The test database retains historical migration-ledger entries from the earlier experiments. It must not be treated as a production baseline; the future production database should be initialized from the clean, reviewed `main` migration chain.
 
 ## Boundaries
 

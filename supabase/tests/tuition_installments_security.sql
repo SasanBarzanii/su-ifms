@@ -1,9 +1,28 @@
 \set ON_ERROR_STOP on
 BEGIN;
+DO $assert_legacy_adjustment_endpoints_closed$
+DECLARE
+  v_function regprocedure;
+BEGIN
+  FOREACH v_function IN ARRAY ARRAY[
+    to_regprocedure('public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text)'),
+    to_regprocedure('public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text)'),
+    to_regprocedure('public.approve_tuition_adjustment(uuid,text)'),
+    to_regprocedure('public.reject_tuition_adjustment(uuid,text,text)')
+  ]::regprocedure[]
+  LOOP
+    IF v_function IS NOT NULL AND has_function_privilege('authenticated',v_function,'EXECUTE') THEN
+      RAISE EXCEPTION 'Legacy direct Tuition adjustment mutation endpoint % remains executable.',v_function;
+    END IF;
+  END LOOP;
+END;
+$assert_legacy_adjustment_endpoints_closed$;
+
 INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 VALUES
 ('bbbbbbbb-6000-4000-8000-000000000001','authenticated','authenticated','tuition-admin@example.invalid','','{}','{}',now(),now()),
-('bbbbbbbb-6000-4000-8000-000000000002','authenticated','authenticated','tuition-approver@example.invalid','','{}','{}',now(),now());
+('bbbbbbbb-6000-4000-8000-000000000002','authenticated','authenticated','tuition-approver@example.invalid','','{}','{}',now(),now()),
+('bbbbbbbb-6000-4000-8000-000000000003','authenticated','authenticated','tuition-viewer@example.invalid','','{}','{}',now(),now());
 
 INSERT INTO public.institutional_policy_settings(
  setting_key,category,label,value_text,value_type,effective_from,effective_to,version,status,
@@ -14,6 +33,46 @@ INSERT INTO public.institutional_policy_settings(
  'json',DATE '2026-01-01',NULL,9001,'active',
  'bbbbbbbb-6000-4000-8000-000000000001','bbbbbbbb-6000-4000-8000-000000000002',now(),'SYNTHETIC-TUITION-OPTIONS'
 );
+INSERT INTO public.institutional_policy_settings(
+ setting_key,category,label,value_text,value_type,effective_from,effective_to,version,status,
+ created_by,approved_by,approved_at,approval_reference
+) VALUES (
+ 'tuition.adjustments','Student Finance','Synthetic Tuition adjustment options',
+ '{"adjustment_types":["discount","waiver","increase"],"calculation_types":["percentage","fixed"],"require_policy_reference":true}',
+ 'json',DATE '2026-01-01',NULL,9002,'active',
+ 'bbbbbbbb-6000-4000-8000-000000000001','bbbbbbbb-6000-4000-8000-000000000002',now(),'SYNTHETIC-TUITION-ADJUSTMENTS'
+);
+
+DO $assert_tuition_adjustment_policy_activation$
+DECLARE
+ v_bad_values jsonb[] := ARRAY[
+  '{"adjustment_types":[],"calculation_types":["percentage"],"require_policy_reference":true}'::jsonb,
+  '{"adjustment_types":["discount"],"calculation_types":[],"require_policy_reference":true}'::jsonb,
+  '{"adjustment_types":["discount"],"calculation_types":["percentage"],"require_policy_reference":null}'::jsonb,
+  '{"adjustment_types":["unsupported"],"calculation_types":["percentage"],"require_policy_reference":true}'::jsonb,
+  '{"adjustment_types":["discount","discount"],"calculation_types":["percentage"],"require_policy_reference":true}'::jsonb
+ ];
+ v_bad jsonb; v_index integer:=0; v_rejected boolean;
+BEGIN
+ FOREACH v_bad IN ARRAY v_bad_values LOOP
+  v_index:=v_index+1; v_rejected:=false;
+  BEGIN
+   INSERT INTO public.institutional_policy_settings(
+    setting_key,category,label,value_text,value_type,effective_from,version,status,
+    created_by,approved_by,approved_at,approval_reference
+   ) VALUES (
+    'tuition.adjustments','Student Finance','Invalid synthetic adjustment policy',
+    v_bad::text,'json',DATE '2028-01-01',9200+v_index,'active',
+    'bbbbbbbb-6000-4000-8000-000000000001','bbbbbbbb-6000-4000-8000-000000000002',
+    now(),'SYNTHETIC-INVALID-ADJUSTMENT-POLICY'
+   );
+  EXCEPTION WHEN check_violation THEN v_rejected:=true;
+  END;
+  IF NOT v_rejected THEN RAISE EXCEPTION 'Malformed Tuition adjustment policy % was activated.',v_index; END IF;
+ END LOOP;
+END;
+$assert_tuition_adjustment_policy_activation$;
+
 
 DO $assert_tuition_policy_activation_validation$
 DECLARE
@@ -62,10 +121,30 @@ SELECT u.user_id,r.id FROM public.roles r CROSS JOIN (VALUES
  ('bbbbbbbb-6000-4000-8000-000000000001'::uuid),
  ('bbbbbbbb-6000-4000-8000-000000000002'::uuid)
 ) AS u(user_id) WHERE r.name='tuition-admin-test';
+INSERT INTO public.roles(name,description) VALUES('tuition-adjustment-viewer-test','synthetic viewer without adjustment approval');
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE r.name='tuition-adjustment-viewer-test'
+  AND ((p.module='tuition' AND p.action='view') OR (p.module='student_finance' AND p.action='view'));
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT 'bbbbbbbb-6000-4000-8000-000000000003',id FROM public.roles WHERE name='tuition-adjustment-viewer-test';
+UPDATE public.institutional_policy_settings SET status='superseded'
+WHERE setting_key='tuition.adjustments' AND version=9002;
+INSERT INTO public.institutional_policy_settings(
+ setting_key,category,label,value_text,value_type,effective_from,effective_to,version,status,
+ created_by,approved_by,approved_at,approval_reference
+) VALUES (
+ 'tuition.adjustments','Student Finance','Next synthetic Tuition adjustment options',
+ '{"adjustment_types":["discount","waiver","increase"],"calculation_types":["percentage","fixed"],"require_policy_reference":true}',
+ 'json',DATE '2027-01-01',NULL,9003,'active',
+ 'bbbbbbbb-6000-4000-8000-000000000001','bbbbbbbb-6000-4000-8000-000000000002',now(),'SYNTHETIC-TUITION-ADJUSTMENTS-2'
+);
+
 SELECT set_config('test.tuition_policy_setting_id',(SELECT id::text FROM public.institutional_policy_settings WHERE setting_key='tuition.options' AND version=9001),true);
+SELECT set_config('test.tuition_adjustment_policy_setting_id',(SELECT id::text FROM public.institutional_policy_settings WHERE setting_key='tuition.adjustments' AND version=9002),true);
 SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
 DO $workflow$
-DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;inst2 uuid;pay uuid;req uuid;req2 uuid;req3 uuid;receipt jsonb;rep jsonb;register jsonb;rejected boolean;
+DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;inst2 uuid;pay uuid;req uuid;req2 uuid;req3 uuid;receipt jsonb;rep jsonb;register jsonb;policy_options jsonb;rejected boolean;
 BEGIN
  sid:=public.create_student_record('TUITION-TEST-1','Tuition Test Student',NULL,NULL,NULL,NULL,DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',DATE '2026-09-15',true);
  sch:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Bachelor','morning',1000000,'IQD',DATE '2026-09-01',NULL,'Synthetic test schedule');
@@ -81,10 +160,44 @@ BEGIN
  PERFORM public.activate_tuition_installment_plan(pl,'TEST-PLAN-APPROVAL-001');
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  acc:=public.assess_student_tuition(sid,sch,pl);
+ policy_options:=public.tuition_policy_options(DATE '2026-09-01');
+ IF policy_options->>'adjustment_policy_setting_id'<>current_setting('test.tuition_adjustment_policy_setting_id')
+   OR policy_options->'adjustment_types' IS DISTINCT FROM '["discount","waiver","increase"]'::jsonb
+   OR policy_options->'calculation_types' IS DISTINCT FROM '["percentage","fixed"]'::jsonb
+   OR policy_options->>'require_policy_reference'<>'true' THEN
+  RAISE EXCEPTION 'Effective Tuition adjustment options were not returned to the UI';
+ END IF;
  SELECT id INTO inst FROM public.tuition_installments WHERE account_id=acc AND sequence_no=1;
- rejected:=false;BEGIN PERFORM public.add_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Legacy direct adjustment','POLICY-TEST','BYPASS');EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
+ rejected:=false;
+ BEGIN
+  IF to_regprocedure('public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text)') IS NOT NULL THEN
+   EXECUTE 'SELECT public.add_tuition_adjustment($1::uuid,$2::uuid,$3::text,$4::text,$5::numeric,$6::date,$7::date,$8::text,$9::text,$10::text)'
+    USING acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Legacy direct adjustment','POLICY-TEST','BYPASS';
+  ELSIF to_regprocedure('public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text)') IS NOT NULL THEN
+   EXECUTE 'SELECT public.add_tuition_adjustment($1::uuid,$2::uuid,$3::text,$4::text,$5::numeric,$6::date,$7::date,$8::text,$9::text)'
+    USING acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Legacy direct adjustment','POLICY-TEST';
+  ELSE
+   rejected:=true;
+  END IF;
+ EXCEPTION WHEN insufficient_privilege THEN rejected:=true;
+ END;
  IF NOT rejected THEN RAISE EXCEPTION 'Legacy one-step adjustment RPC bypassed independent approval';END IF;
- req:=public.request_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Approved early payment discount','POLICY-TEST');
+ req:=public.request_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-08-01',NULL,'Approved early payment discount','POLICY-TEST');
+
+ IF NOT EXISTS(SELECT 1 FROM public.tuition_adjustment_requests WHERE id=req
+   AND adjustment_policy_setting_id=current_setting('test.tuition_adjustment_policy_setting_id')::uuid
+   AND currency_policy_setting_id=current_setting('test.tuition_policy_setting_id')::uuid
+   AND amount=60000 AND currency='IQD') THEN
+  RAISE EXCEPTION 'Adjustment request did not retain its exact amount, currency and policy-version provenance';
+ END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000003',true);
+ register:=public.get_tuition_adjustment_requests('pending');
+ IF jsonb_array_length(register)<>0 OR (SELECT count(*) FROM public.tuition_adjustment_requests)<>0 THEN
+  RAISE EXCEPTION 'A non-approver with view permission can see another user adjustment request';
+ END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
+ rejected:=false;BEGIN PERFORM public.request_tuition_adjustment(acc,inst,'discount','percentage',1,DATE '2026-09-01',NULL,'Missing policy reference',NULL);EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Adjustment request without required policy reference was accepted';END IF;
  IF EXISTS(SELECT 1 FROM public.tuition_adjustments WHERE request_id=req)
     OR EXISTS(SELECT 1 FROM public.tuition_installments WHERE account_id=acc AND installment_type='discount') THEN
   RAISE EXCEPTION 'Adjustment request was applied before independent approval';
@@ -99,7 +212,9 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.tuition_adjustments WHERE request_id=req AND amount=60000
    AND created_by='bbbbbbbb-6000-4000-8000-000000000001'
    AND approved_by='bbbbbbbb-6000-4000-8000-000000000002' AND approved_at IS NOT NULL
-   AND approval_reference='APPROVAL-TEST') THEN
+   AND approval_reference='APPROVAL-TEST'
+   AND adjustment_policy_setting_id=current_setting('test.tuition_adjustment_policy_setting_id')::uuid
+   AND currency_policy_setting_id=current_setting('test.tuition_policy_setting_id')::uuid) THEN
   RAISE EXCEPTION 'Adjustment approval evidence was not retained';
  END IF;
  req2:=public.request_tuition_adjustment(acc,inst,'discount','percentage',95,DATE '2026-09-01',NULL,'Excess cumulative discount','POLICY-TEST');
@@ -130,7 +245,7 @@ BEGIN
  IF EXISTS(SELECT 1 FROM jsonb_array_elements(register) AS request_row(item) WHERE item->>'id'=req3::text) THEN
   RAISE EXCEPTION 'Cancelled Tuition adjustment remained in the pending request register';
  END IF;
- IF NOT EXISTS(SELECT 1 FROM public.tuition_installments WHERE account_id=acc AND installment_type='discount' AND original_amount=-60000) THEN RAISE EXCEPTION 'Discount adjustment missing'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.tuition_installments WHERE account_id=acc AND installment_type='discount' AND original_amount=-60000 AND due_date=DATE '2026-09-01') THEN RAISE EXCEPTION 'Approved adjustment did not retain the original installment due date'; END IF;
  SELECT id INTO inst2 FROM public.tuition_installments WHERE account_id=acc AND sequence_no=2;
  rejected:=false;BEGIN PERFORM public.request_tuition_adjustment(acc,inst2,'increase','percentage',5,DATE '2027-02-01',NULL,'Out of period increase test','POLICY-TEST');EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Tuition increase outside its effective month was accepted';END IF;
