@@ -1,0 +1,214 @@
+
+BEGIN;
+
+INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
+VALUES
+ ('cccccccc-6000-4000-8000-000000000041','authenticated','authenticated','tuition-correction-maker@example.invalid','','{}','{}',now(),now()),
+ ('cccccccc-6000-4000-8000-000000000042','authenticated','authenticated','tuition-correction-approver@example.invalid','','{}','{}',now(),now()),
+ ('cccccccc-6000-4000-8000-000000000043','authenticated','authenticated','tuition-correction-viewer@example.invalid','','{}','{}',now(),now());
+
+INSERT INTO public.permissions(module,action,description) VALUES
+ ('tuition','view','test'),('tuition','manage_schedules','test'),('tuition','approve_schedules','test'),
+ ('tuition','approve_plans','test'),('tuition','create_accounts','test'),('tuition','record_payments','test'),
+ ('tuition','request_payment_corrections','test'),('tuition','approve_payment_corrections','test'),
+ ('student_finance','view','test'),('student_finance','create','test'),('student_finance','manage_enrollments','test')
+ON CONFLICT(module,action) DO NOTHING;
+
+INSERT INTO public.roles(name,description) VALUES
+ ('tuition-correction-maker-test','synthetic correction requester and self-approval tester'),
+ ('tuition-correction-approver-test','synthetic independent correction approver'),
+ ('tuition-correction-viewer-test','synthetic view-only user');
+
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE r.name='tuition-correction-maker-test'
+ AND ((p.module='tuition' AND p.action IN('view','manage_schedules','create_accounts','record_payments','request_payment_corrections','approve_payment_corrections'))
+  OR (p.module='student_finance' AND p.action IN('view','create','manage_enrollments')));
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE r.name='tuition-correction-approver-test'
+ AND ((p.module='tuition' AND p.action IN('view','approve_schedules','approve_plans','approve_payment_corrections'))
+  OR (p.module='student_finance' AND p.action='view'));
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE r.name='tuition-correction-viewer-test'
+ AND ((p.module='tuition' AND p.action='view') OR (p.module='student_finance' AND p.action='view'));
+
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT 'cccccccc-6000-4000-8000-000000000041',id FROM public.roles WHERE name='tuition-correction-maker-test';
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT 'cccccccc-6000-4000-8000-000000000042',id FROM public.roles WHERE name='tuition-correction-approver-test';
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT 'cccccccc-6000-4000-8000-000000000043',id FROM public.roles WHERE name='tuition-correction-viewer-test';
+
+-- Synthetic policy values exist only inside this rolled-back test transaction.
+INSERT INTO public.institutional_policy_settings(
+ setting_key,category,label,value_text,value_type,effective_from,version,status,
+ created_by,approved_by,approved_at,approval_reference
+) VALUES
+ ('tuition.options','Student Finance','Synthetic payment options',
+  '{"currencies":[{"value":"IQD"}],"payment_methods":[{"value":"cash"}]}',
+  'json',DATE '2026-12-01',9901,'active',
+  'cccccccc-6000-4000-8000-000000000041','cccccccc-6000-4000-8000-000000000042',now(),'SYNTHETIC-TUITION-OPTIONS'),
+ ('tuition.payment_corrections','Student Finance','Synthetic payment-correction policy',
+  '{"request_types":["refund","payment_reversal","receipt_void"],"refund_methods":["cash","bank_transfer"],"refund_reasons":["overpayment","student_withdrawal"],"reversal_reasons":["duplicate_payment","incorrect_payment_record"],"receipt_void_reasons":["duplicate_receipt","printing_error"],"require_policy_reference":false,"require_supporting_document":false,"require_settlement_evidence":false,"allow_partial_refunds":true,"allow_multiple_refunds":true,"allow_refund_after_period_close":false,"allow_reversal_after_period_close":false,"allow_receipt_void_after_period_close":false}',
+  'json',DATE '2026-12-01',9902,'active',
+  'cccccccc-6000-4000-8000-000000000041','cccccccc-6000-4000-8000-000000000042',now(),'SYNTHETIC-PAYMENT-CORRECTIONS');
+
+DO $invalid_policy$
+DECLARE v_rejected boolean:=false;
+BEGIN
+ BEGIN
+  INSERT INTO public.institutional_policy_settings(
+   setting_key,category,label,value_text,value_type,effective_from,version,status,
+   created_by,approved_by,approved_at,approval_reference
+  ) VALUES(
+   'tuition.payment_corrections','Student Finance','Invalid synthetic correction policy',
+   '{"request_types":[],"require_policy_reference":false,"require_supporting_document":false}',
+   'json',DATE '2026-12-01',9903,'active',
+   'cccccccc-6000-4000-8000-000000000041','cccccccc-6000-4000-8000-000000000042',now(),'SYNTHETIC-INVALID'
+  );
+ EXCEPTION WHEN check_violation THEN v_rejected:=true;
+ END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'An incomplete payment-correction policy was activated'; END IF;
+END;
+$invalid_policy$;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
+
+DO $workflow$
+DECLARE
+ v_student uuid;v_schedule uuid;v_plan uuid;v_account uuid;v_installment uuid;
+ v_payments uuid[]:=ARRAY[]::uuid[];v_id uuid;v_req1 uuid;v_req2 uuid;v_reversal uuid;v_void uuid;v_cancel uuid;v_reject uuid;
+ v_register jsonb;v_receipt jsonb;v_receipts jsonb;v_requests jsonb;v_self_denied boolean:=false;
+ v_i integer;
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.accounting_periods WHERE CURRENT_DATE BETWEEN start_date AND end_date AND status='open') THEN
+  RAISE EXCEPTION 'The synthetic test requires an open current accounting period';
+ END IF;
+ v_student:=public.create_student_record(
+  'TUITION-PAYMENT-CORRECTION-TEST','Payment Correction Test Student',NULL,NULL,NULL,NULL,
+  DATE '2026-12-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',
+  DATE '2026-12-22',true
+ );
+ v_schedule:=public.create_tuition_fee_schedule(
+  '2026-2027','Faculty of Science','Computer Science','Bachelor','morning',
+  4000,'IQD',DATE '2026-12-01',NULL,'Synthetic payment correction test'
+ );
+ v_plan:=public.create_tuition_installment_plan(
+  'Payment correction test plan','2026-2027',NULL,
+  '[{"percentage":100,"due_date":"2026-12-22","label":"Annual fee"}]'::jsonb
+ );
+
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
+ PERFORM public.activate_tuition_fee_schedule(v_schedule,'SYNTHETIC-FEE-APPROVAL');
+ PERFORM public.activate_tuition_installment_plan(v_plan,'SYNTHETIC-PLAN-APPROVAL');
+
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
+ v_account:=public.assess_student_tuition(v_student,v_schedule,v_plan);
+ SELECT id INTO v_installment FROM public.tuition_installments WHERE account_id=v_account AND installment_type='scheduled';
+ FOR v_i IN 1..4 LOOP
+  v_id:=public.record_tuition_payment(v_installment,1000,DATE '2026-12-22','cash','SYNTHETIC-CORRECTION-PAY-'||v_i);
+  v_payments:=array_append(v_payments,v_id);
+ END LOOP;
+
+ -- Refund request: pending does not change the balance.
+ v_req1:=public.request_tuition_payment_correction(v_payments[1],'refund',200,'cash','overpayment',
+  'Synthetic partial refund request',NULL,NULL,NULL);
+ v_register:=public.get_tuition_register(NULL,'2026-2027',NULL,NULL,NULL,NULL);
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_register->'rows') x
+  WHERE x->>'installment_id'=v_installment::text AND x->>'paid_amount'='4000.00') THEN
+  RAISE EXCEPTION 'A pending refund changed the Tuition balance';
+ END IF;
+ BEGIN
+  PERFORM public.approve_tuition_payment_correction(v_req1,'SELF-APPROVAL-ATTEMPT');
+ EXCEPTION WHEN insufficient_privilege THEN v_self_denied:=true;
+ END;
+ IF NOT v_self_denied THEN RAISE EXCEPTION 'The requester approved their own payment correction'; END IF;
+
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
+ PERFORM public.approve_tuition_payment_correction(v_req1,'SYNTHETIC-REFUND-APPROVAL-1');
+ v_receipt:=public.get_tuition_receipt(v_payments[1]);
+ IF v_receipt->>'receipt_status'<>'partially_refunded' OR v_receipt->>'refunded_amount'<>'200.00'
+  OR v_receipt->>'net_amount'<>'800.00' THEN
+  RAISE EXCEPTION 'Partial refund receipt totals or status are incorrect: %',v_receipt;
+ END IF;
+
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
+ v_req2:=public.request_tuition_payment_correction(v_payments[1],'refund',800,'bank_transfer','student_withdrawal',
+  'Synthetic final refund request',NULL,NULL,NULL);
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
+ PERFORM public.approve_tuition_payment_correction(v_req2,'SYNTHETIC-REFUND-APPROVAL-2');
+ v_receipt:=public.get_tuition_receipt(v_payments[1]);
+ IF v_receipt->>'receipt_status'<>'refunded' OR v_receipt->>'refunded_amount'<>'1000.00'
+  OR v_receipt->>'net_amount'<>'0.00' THEN
+  RAISE EXCEPTION 'Full refund receipt totals or status are incorrect: %',v_receipt;
+ END IF;
+
+ -- A payment reversal removes the full payment from the net Tuition balance.
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
+ v_reversal:=public.request_tuition_payment_correction(v_payments[2],'payment_reversal',NULL,NULL,'duplicate_payment',
+  'Synthetic duplicate payment reversal',NULL,NULL,NULL);
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
+ PERFORM public.approve_tuition_payment_correction(v_reversal,'SYNTHETIC-REVERSAL-APPROVAL');
+ v_receipt:=public.get_tuition_receipt(v_payments[2]);
+ IF v_receipt->>'receipt_status'<>'reversed' OR v_receipt->>'net_amount'<>'0.00' THEN
+  RAISE EXCEPTION 'Payment reversal did not reverse the receipt net amount';
+ END IF;
+
+ -- Receipt void invalidates the document only; it does not reverse the payment.
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
+ v_void:=public.request_tuition_payment_correction(v_payments[3],'receipt_void',NULL,NULL,'duplicate_receipt',
+  'Synthetic receipt document void',NULL,NULL,NULL);
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
+ PERFORM public.approve_tuition_payment_correction(v_void,'SYNTHETIC-VOID-APPROVAL');
+ v_receipt:=public.get_tuition_receipt(v_payments[3]);
+ IF v_receipt->>'receipt_status'<>'voided' OR v_receipt->>'net_amount'<>'1000.00' THEN
+  RAISE EXCEPTION 'Receipt void changed the payment balance or status incorrectly';
+ END IF;
+
+ -- Cancellation and rejection leave the original payment intact and create no event.
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
+ v_cancel:=public.request_tuition_payment_correction(v_payments[4],'receipt_void',NULL,NULL,'printing_error',
+  'Synthetic cancellation request',NULL,NULL,NULL);
+ PERFORM public.cancel_tuition_payment_correction(v_cancel);
+ v_reject:=public.request_tuition_payment_correction(v_payments[4],'payment_reversal',NULL,NULL,'incorrect_payment_record',
+  'Synthetic rejection request',NULL,NULL,NULL);
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
+ PERFORM public.reject_tuition_payment_correction(v_reject,'SYNTHETIC-REJECTION','Synthetic rejection reason');
+
+ v_register:=public.get_tuition_register(NULL,'2026-2027',NULL,NULL,NULL,NULL);
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_register->'rows') x
+  WHERE x->>'installment_id'=v_installment::text AND x->>'paid_amount'='2000.00' AND x->>'outstanding_amount'='2000.00') THEN
+  RAISE EXCEPTION 'Net Tuition balance did not account for refunds and reversals correctly: %',v_register;
+ END IF;
+
+ v_receipts:=public.get_tuition_receipt_register(NULL,'2026-2027',NULL,NULL);
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_receipts->'by_currency') x
+  WHERE x->>'currency'='IQD' AND x->>'gross_collected'='4000.00' AND x->>'refunded'='1000.00'
+   AND x->>'reversed'='1000.00' AND x->>'net_collected'='2000.00') THEN
+  RAISE EXCEPTION 'Receipt register currency totals are incorrect: %',v_receipts;
+ END IF;
+
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000043',true);
+ v_requests:=public.get_tuition_payment_correction_requests(NULL);
+ IF jsonb_array_length(v_requests->'rows')<>0 OR (SELECT count(*) FROM public.tuition_payment_correction_requests)<>0 THEN
+  RAISE EXCEPTION 'A view-only user can see another user payment-correction requests';
+ END IF;
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
+ v_requests:=public.get_tuition_payment_correction_requests(NULL);
+ IF jsonb_array_length(v_requests->'rows')<>6 THEN
+  RAISE EXCEPTION 'An authorized approver cannot see all correction requests: %',v_requests;
+ END IF;
+
+ IF has_table_privilege('authenticated','public.tuition_payment_correction_requests','UPDATE')
+  OR has_table_privilege('authenticated','public.tuition_payment_correction_events','INSERT')
+  OR has_table_privilege('authenticated','public.tuition_payment_correction_events','DELETE') THEN
+  RAISE EXCEPTION 'Authenticated users have direct mutation privileges on correction records';
+ END IF;
+END;
+$workflow$;
+
+RESET ROLE;
+ROLLBACK;
