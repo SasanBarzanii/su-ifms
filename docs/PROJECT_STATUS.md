@@ -2,6 +2,10 @@
 
 **Snapshot:** 22 December 2026. Source baseline: [main e8d95e8](https://github.com/SasanBarzanii/su-ifms/commit/e8d95e8dc8c5880e15fef644fe3079a00af64f47). This is a dated reconciliation of the owner-supplied progress, current repository inventory and earlier read-only development database inspection in the same session. It is not a complete independent workflow audit.
 
+## Development rollout update — 22 December 2026
+
+Both Tuition settlement migrations applied successfully to the owner-designated disposable development database. Hosted ledger now 45 records; versions `20261222155815` and `20261222155831`. Settlement table exists with forced RLS and two enabled guards; anonymous SELECT and authenticated INSERT denied. Pre/post payment, installment and correction counts zero. Owner explicitly waived mandatory development backup; separate clean production database and production recovery gate remain required. Full synthetic workflow and application integration testing are next; historical ledger drift remains unresolved. See [rollout evidence](operations/tuition-development-reconciliation.md#development-rollout-update--22-december-2026). Earlier snapshots below are historical.
+
 ## Tuition settlement review • 22 December 2026
 
 PR #69 was synchronized with main `98d7f52454c0c65f14f16cc55d1e03917855c960`. Implementation reviewed through `5f8ac25dbbe2ecc3dd755b99c0210c95366898f9`. The earlier resume point below records the pre-review state.
