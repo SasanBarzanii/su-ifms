@@ -87,6 +87,7 @@ DECLARE
   v_student uuid;
   v_plan uuid;
   v_plan_v2 uuid;
+  v_plan_v3 uuid;
   v_future_student uuid;
   v_schedule uuid;
   v_self_schedule uuid;
@@ -198,6 +199,35 @@ BEGIN
   END IF;
   PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000022',true);
   PERFORM public.activate_tuition_installment_plan(v_plan_v2,'PLAN-APPROVAL-2027-01');
+
+  -- An approver who also manages plans still cannot approve their own revision.
+  v_plan_v3 := public.create_tuition_installment_plan_version(
+    'Fee approval test plan','2026-2027','REVISION-2027-2',
+    '[{"percentage":100,"due_date":"2027-06-15","label":"Third version installment"}]'::jsonb,
+    DATE '2027-06-01',NULL,v_plan_v2
+  );
+  v_rejected := false;
+  BEGIN
+    PERFORM public.activate_tuition_installment_plan(v_plan_v3,'APPROVER-SELF-APPROVAL-2027');
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'An approver who created a plan revision approved their own version';
+  END IF;
+  v_rejected := false;
+  BEGIN
+    PERFORM public.create_tuition_installment_plan_version(
+      'Fee approval test plan','2026-2027','DUPLICATE-REVISION',
+      '[{"percentage":100,"due_date":"2027-06-15","label":"Duplicate draft"}]'::jsonb,
+      DATE '2027-06-01',NULL,v_plan_v2
+    );
+  EXCEPTION WHEN unique_violation THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'A second pending revision was created from the same predecessor';
+  END IF;
 
   v_rejected := false;
   BEGIN
