@@ -564,6 +564,8 @@ DECLARE
   v_function regprocedure;
 BEGIN
   FOREACH v_function IN ARRAY ARRAY[
+    to_regprocedure('public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text)'),
+    to_regprocedure('public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text)'),
     to_regprocedure('public.approve_tuition_adjustment(uuid,text)'),
     to_regprocedure('public.reject_tuition_adjustment(uuid,text,text)')
   ]::regprocedure[]
