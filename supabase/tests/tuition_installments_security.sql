@@ -65,7 +65,7 @@ SELECT u.user_id,r.id FROM public.roles r CROSS JOIN (VALUES
 SELECT set_config('test.tuition_policy_setting_id',(SELECT id::text FROM public.institutional_policy_settings WHERE setting_key='tuition.options' AND version=9001),true);
 SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
 DO $workflow$
-DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;inst2 uuid;pay uuid;req uuid;req2 uuid;receipt jsonb;rep jsonb;register jsonb;rejected boolean;
+DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;inst2 uuid;pay uuid;req uuid;req2 uuid;req3 uuid;receipt jsonb;rep jsonb;register jsonb;rejected boolean;
 BEGIN
  sid:=public.create_student_record('TUITION-TEST-1','Tuition Test Student',NULL,NULL,NULL,NULL,DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',DATE '2026-09-15',true);
  sch:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Bachelor','morning',1000000,'IQD',DATE '2026-09-01',NULL,'Synthetic test schedule');
@@ -111,6 +111,11 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.tuition_adjustment_requests WHERE id=req2 AND status='rejected'
    AND reviewed_by='bbbbbbbb-6000-4000-8000-000000000002' AND rejection_reason IS NOT NULL) THEN
   RAISE EXCEPTION 'Rejected adjustment request did not retain reviewer evidence';
+ END IF;
+ req3:=public.request_tuition_adjustment(acc,inst2,'increase','percentage',5,DATE '2026-09-01',NULL,'Requester cancellation test','POLICY-TEST');
+ PERFORM public.cancel_tuition_adjustment_request(req3);
+ IF NOT EXISTS(SELECT 1 FROM public.tuition_adjustment_requests WHERE id=req3 AND status='cancelled') THEN
+  RAISE EXCEPTION 'Requester could not cancel a pending Tuition adjustment request';
  END IF;
  IF NOT EXISTS(SELECT 1 FROM public.tuition_installments WHERE account_id=acc AND installment_type='discount' AND original_amount=-60000) THEN RAISE EXCEPTION 'Discount adjustment missing'; END IF;
  SELECT id INTO inst2 FROM public.tuition_installments WHERE account_id=acc AND sequence_no=2;
