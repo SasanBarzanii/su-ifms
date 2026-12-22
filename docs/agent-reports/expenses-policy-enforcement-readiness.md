@@ -47,6 +47,8 @@ The `expenses.options` template includes:
 
 The current SQL, API, and UI do not apply these structures. Their presence in JSON must not be described as an active control.
 
+There is also no Expenses-specific activation-time validator for the `expenses.options` document. The generic policy registry checks that JSON can be parsed, but unlike the Assets policy it does not validate the shape and types of the currently enforced fields before activation. Consumers generally fail closed when option arrays are absent or unusable, but a malformed `require_supporting_document` value can fail during a later expense insert. The policy should be rejected as an invalid draft/activation before it can disrupt operations.
+
 In particular:
 - Approval is governed by the `expenses.approve` permission and maker/checker separation; no monetary ceiling, multi-level routing, delegated authority, expense-type scope, or organizational/fund scope is enforced.
 - Reimbursement creation sets the claimant to the authenticated user and prevents self-approval, but does not evaluate eligibility, claimable categories, limits, mileage/per-diem rates, percentage rules, or other reimbursement calculations.
@@ -62,7 +64,16 @@ The date and current policy history may help reconstruct which version should ap
 
 ## Safe next engineering slice
 
-Implement transaction-level policy provenance only:
+Implement two safe engineering controls before operational calculations:
+
+**A. Validate the currently consumed policy structure at activation.**
+1. Require the known `categories`, `currencies`, and `payment_methods` values to be arrays of objects with valid nonblank option values; validate currency codes as three uppercase letters.
+2. Require `require_supporting_document` to be boolean or null.
+3. Require the currently reserved `approval_thresholds`, `reimbursement_rules`, and `taxes_and_fees` keys to remain arrays when present, without assigning semantics or values to their contents.
+4. Reject malformed policy drafts before activation; keep all values unset/empty until authorized configuration.
+5. Add SQL regression coverage for malformed array/item/boolean/currency shapes and valid empty placeholders.
+
+**B. Add transaction-level policy provenance.**
 1. On expense creation, resolve the exact approved `expenses.options` record effective on `expense_date` and persist its setting ID, version, and immutable policy snapshot/reference.
 2. On payment recording, do the same using `payment_date`.
 3. Preserve existing historical records without backfilling guessed provenance; legacy rows remain explicitly unlinked.
