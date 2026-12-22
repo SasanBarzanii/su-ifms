@@ -59,7 +59,7 @@ DROP POLICY IF EXISTS tuition_adjustment_requests_select ON public.tuition_adjus
 CREATE POLICY tuition_adjustment_requests_select
   ON public.tuition_adjustment_requests
   FOR SELECT TO authenticated
-  USING (public.has_permission('tuition','view'));
+  USING (public.has_permission('tuition','view') AND public.has_permission('student_finance','view'));
 
 -- The old one-step RPC applied adjustments immediately and is no longer a
 -- permitted entry point. Requests must pass through the approval workflow.
