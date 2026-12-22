@@ -112,7 +112,7 @@ BEGIN
    AND reviewed_by='bbbbbbbb-6000-4000-8000-000000000002' AND rejection_reason IS NOT NULL) THEN
   RAISE EXCEPTION 'Rejected adjustment request did not retain reviewer evidence';
  END IF;
- req3:=public.request_tuition_adjustment(acc,inst2,'increase','percentage',5,DATE '2026-09-01',NULL,'Requester cancellation test','POLICY-TEST');
+ req3:=public.request_tuition_adjustment(acc,inst,'increase','percentage',5,DATE '2026-09-01',NULL,'Requester cancellation test','POLICY-TEST');
  PERFORM public.cancel_tuition_adjustment_request(req3);
  IF NOT EXISTS(SELECT 1 FROM public.tuition_adjustment_requests WHERE id=req3 AND status='cancelled') THEN
   RAISE EXCEPTION 'Requester could not cancel a pending Tuition adjustment request';
