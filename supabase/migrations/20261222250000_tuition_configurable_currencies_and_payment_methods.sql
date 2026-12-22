@@ -171,8 +171,11 @@ BEGIN
 
   FOREACH v_group IN ARRAY ARRAY['currencies', 'payment_methods']
   LOOP
-    IF jsonb_typeof(v_options -> v_group) IS DISTINCT FROM 'array'
-       OR jsonb_array_length(v_options -> v_group) = 0 THEN
+    IF jsonb_typeof(v_options -> v_group) IS DISTINCT FROM 'array' THEN
+      RAISE EXCEPTION 'Tuition % options must be a JSON array before activation.', v_group
+        USING ERRCODE = '23514';
+    END IF;
+    IF jsonb_array_length(v_options -> v_group) = 0 THEN
       RAISE EXCEPTION 'Configure at least one approved Tuition % option before activation.', v_group
         USING ERRCODE = '23514';
     END IF;
