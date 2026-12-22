@@ -42,6 +42,7 @@ SELECT 'bbbbbbbb-6000-4000-8000-000000000021',id FROM public.roles WHERE name='f
 INSERT INTO public.user_roles(user_id,role_id)
 SELECT 'bbbbbbbb-6000-4000-8000-000000000022',id FROM public.roles WHERE name='fee-approver-approval-test';
 
+SELECT set_config('test.tuition_policy_setting_id',(SELECT id::text FROM public.institutional_policy_settings WHERE setting_key='tuition.options' AND version=9001),true);
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
 
@@ -115,10 +116,7 @@ BEGIN
   PERFORM public.activate_tuition_fee_schedule(v_schedule,'APPROVAL-2026-01');
   IF NOT EXISTS (
     SELECT 1 FROM public.tuition_fee_schedules
-    WHERE id=v_schedule AND currency_policy_setting_id=(
-      SELECT id FROM public.institutional_policy_settings
-      WHERE setting_key='tuition.options' AND version=9001
-    )
+    WHERE id=v_schedule AND currency_policy_setting_id=current_setting('test.tuition_policy_setting_id')::uuid
   ) THEN
     RAISE EXCEPTION 'Fee schedule did not retain the currency policy version used';
   END IF;
