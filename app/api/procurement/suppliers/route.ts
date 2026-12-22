@@ -48,7 +48,7 @@ export async function POST(request: Request) {
       .single();
     if (error) {
       if (error.code === "42501") {
-        return NextResponse.json({ error: "Supplier details do not satisfy the currently effective approved supplier requirements." }, { status: 400 });
+        return NextResponse.json({ error: "Supplier creation is blocked until the effective approved Procurement supplier requirements are fully configured. Verify the configuration and provide every required supplier detail." }, { status: 400 });
       }
       if (error.code === "23505") {
         return NextResponse.json({ error: "A supplier with this code already exists." }, { status: 409 });
