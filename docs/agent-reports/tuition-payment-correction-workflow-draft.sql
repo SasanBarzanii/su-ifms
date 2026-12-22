@@ -568,4 +568,75 @@ BEGIN
   WHERE installment_id = i.id AND adjustment_type IN ('discount', 'waiver');
   v_due := i.original_amount - v_paid - v_adjustments;
   IF v_due <= 0 OR p_amount > v_due THEN
-    RAISE EXCEPTION 'Payment exceeds 
+    RAISE EXCEPTION 'Payment exceeds outstanding balance' USING ERRCODE = '22023';
+  END IF;
+
+  v_receipt := 'SU-TU-' || to_char(p_date, 'YYYYMMDD') || '-'
+    || lpad(nextval('public.tuition_receipt_number_seq')::text, 8, '0');
+  INSERT INTO public.tuition_payments(
+    receipt_number, installment_id, amount, currency, payment_date,
+    payment_method, reference_number, received_by,
+    currency_policy_setting_id, payment_method_policy_setting_id
+  )
+  VALUES (
+    v_receipt, i.id, p_amount, i.currency, p_date,
+    p_method, NULLIF(btrim(p_reference), ''), auth.uid(),
+    v_currency_policy_id, v_method_policy_id
+  )
+  RETURNING id INTO v_id;
+
+  INSERT INTO public.audit_logs(user_id, action, module, table_name, record_id, description, new_values)
+  VALUES (
+    auth.uid(), 'TUITION_PAYMENT_RECEIVED', 'tuition', 'tuition_payments', v_id,
+    'Tuition payment received',
+    jsonb_build_object(
+      'receipt_number', v_receipt,
+      'installment_id', i.id,
+      'amount', p_amount::text,
+      'currency', i.currency,
+      'currency_policy_setting_id', v_currency_policy_id,
+      'payment_date', p_date,
+      'method', p_method,
+      'payment_method_policy_setting_id', v_method_policy_id
+    )
+  );
+  RETURN v_id;
+END;
+$function$;
+ALTER FUNCTION public.record_tuition_payment(uuid,numeric,date,text,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.record_tuition_payment(uuid,numeric,date,text,text) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.record_tuition_payment(uuid,numeric,date,text,text) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.get_tuition_register(p_query text DEFAULT NULL,p_year text DEFAULT NULL,p_mode text DEFAULT NULL,p_status text DEFAULT NULL,p_start date DEFAULT NULL,p_end date DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE v_rows jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('tuition','view') THEN RAISE EXCEPTION 'Permission denied' USING ERRCODE='42501';END IF;
+ IF (p_query IS NOT NULL AND length(p_query)>80) OR (p_mode IS NOT NULL AND p_mode NOT IN('morning','parallel','evening')) OR (p_status IS NOT NULL AND p_status NOT IN('unpaid','partial','paid','overdue')) OR (p_start IS NOT NULL AND p_end IS NOT NULL AND p_start>p_end) THEN RAISE EXCEPTION 'Invalid filters' USING ERRCODE='22023';END IF;
+ WITH q AS(SELECT a.id account_id,a.student_id,s.student_number,s.full_name,a.academic_year,a.currency,a.annual_fee::text annual_fee,e.faculty_name,e.department_name,e.study_mode,i.id installment_id,i.sequence_no,i.label,i.due_date,i.original_amount::text installment_amount,
+ private.tuition_payment_net_paid_for_installment(i.id)::text paid_amount,
+ CASE WHEN i.installment_type IN('discount','waiver') THEN '0.00' ELSE (i.original_amount-private.tuition_payment_net_paid_for_installment(i.id)-coalesce((SELECT sum(ad.amount) FROM public.tuition_adjustments ad WHERE ad.installment_id=i.id AND ad.adjustment_type IN('discount','waiver')),0))::text END outstanding_amount,
+ CASE WHEN i.original_amount-coalesce((SELECT sum(ad.amount) FROM public.tuition_adjustments ad WHERE ad.installment_id=i.id AND ad.adjustment_type IN('discount','waiver')),0)<=private.tuition_payment_net_paid_for_installment(i.id) THEN 'paid' WHEN private.tuition_payment_net_paid_for_installment(i.id)>0 THEN 'partial' WHEN i.due_date<CURRENT_DATE THEN 'overdue' ELSE 'unpaid' END installment_status
+ FROM public.student_tuition_accounts a JOIN public.students s ON s.id=a.student_id JOIN public.student_enrollments e ON e.id=a.enrollment_id JOIN public.tuition_installments i ON i.account_id=a.id
+ WHERE a.status='active' AND (p_query IS NULL OR s.student_number ILIKE '%'||p_query||'%' OR s.full_name ILIKE '%'||p_query||'%') AND (p_year IS NULL OR a.academic_year=p_year) AND (p_mode IS NULL OR e.study_mode=p_mode) AND (p_start IS NULL OR i.due_date>=p_start) AND (p_end IS NULL OR i.due_date<=p_end))
+ SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.due_date DESC,x.student_number,x.sequence_no),'[]'::jsonb) INTO v_rows FROM q x WHERE p_status IS NULL OR x.installment_status=p_status;
+ RETURN jsonb_build_object('rows',v_rows,'count',jsonb_array_length(v_rows));
+END;$$;
+ALTER FUNCTION public.get_tuition_register(text,text,text,text,date,date) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.get_tuition_register(text,text,text,text,date,date) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.get_tuition_register(text,text,text,text,date,date) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.get_tuition_receipt(p_payment uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
+DECLARE refunded numeric;reversed numeric;status text;result jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('tuition','view') OR NOT public.has_permission('student_finance','view') THEN RAISE EXCEPTION 'Permission denied' USING ERRCODE='42501'; END IF;
+ SELECT COALESCE(sum(amount),0) INTO refunded FROM public.tuition_payment_correction_events WHERE payment_id=p_payment AND event_type='refund';
+ SELECT COALESCE(sum(amount),0) INTO reversed FROM public.tuition_payment_correction_events WHERE payment_id=p_payment AND event_type='payment_reversal';
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM public.tuition_payment_correction_events WHERE payment_id=p_payment AND event_type='receipt_void') THEN 'voided'
+  WHEN reversed>0 THEN 'reversed' WHEN refunded>0 AND refunded>=(SELECT amount FROM public.tuition_payments WHERE id=p_payment) THEN 'refunded'
+  WHEN refunded>0 THEN 'partially_refunded' ELSE 'valid' END INTO status;
+ SELECT jsonb_build_object('receipt_number',p.receipt_number,'payment_id',p.id,'payment_date',p.payment_date,
+  'amount',p.amount::text,'currency',p.currency,'payment_method',p.payment_method,'reference_number',p.reference_number,
+  'received_by',p.received_by,'student_number',s.student_number,'student_name',s.full_name,'academic_year',a.academic_year,
+  'faculty_name',e.faculty_name,'department_name',e.department_name,'study_m
