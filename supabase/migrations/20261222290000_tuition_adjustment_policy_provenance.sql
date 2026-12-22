@@ -559,8 +559,21 @@ GRANT EXECUTE ON FUNCTION public.approve_tuition_adjustment_request(uuid,text) T
 
 -- Disable the older direct-row approval endpoints. New adjustments must enter
 -- through request_tuition_adjustment and the independent request decision workflow.
-REVOKE ALL ON FUNCTION public.approve_tuition_adjustment(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION public.reject_tuition_adjustment(uuid,text,text) FROM PUBLIC,anon,authenticated,service_role;
+DO $close_legacy_adjustment_endpoints$
+DECLARE
+  v_function regprocedure;
+BEGIN
+  FOREACH v_function IN ARRAY ARRAY[
+    to_regprocedure('public.approve_tuition_adjustment(uuid,text)'),
+    to_regprocedure('public.reject_tuition_adjustment(uuid,text,text)')
+  ]::regprocedure[]
+  LOOP
+    IF v_function IS NOT NULL THEN
+      EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,anon,authenticated,service_role',v_function);
+    END IF;
+  END LOOP;
+END;
+$close_legacy_adjustment_endpoints$;
 
 CREATE OR REPLACE FUNCTION public.get_tuition_adjustment_requests(p_status text DEFAULT NULL)
 RETURNS jsonb
