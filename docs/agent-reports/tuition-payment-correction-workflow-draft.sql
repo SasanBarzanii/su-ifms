@@ -335,4 +335,45 @@ BEGIN
  IF inst IS NULL THEN RAISE EXCEPTION 'Original payment not found.' USING ERRCODE='P0002'; END IF;
  PERFORM 1 FROM public.tuition_installments WHERE id=inst FOR UPDATE;
  SELECT * INTO p FROM public.tuition_payments WHERE id=pid FOR UPDATE;
- SELECT * INTO r FROM public.
+ SELECT * INTO r FROM public.tuition_payment_correction_requests WHERE id=p_request FOR UPDATE;
+ IF r.id IS NULL OR r.status<>'pending' THEN RAISE EXCEPTION 'Pending correction request not found.' USING ERRCODE='P0002'; END IF;
+ IF r.requested_by=auth.uid() THEN RAISE EXCEPTION 'The requester cannot approve their own correction.' USING ERRCODE='42501'; END IF;
+ IF r.currency IS DISTINCT FROM p.currency OR r.currency_policy_setting_id IS DISTINCT FROM p.currency_policy_setting_id
+  OR NOT private.tuition_policy_option_allowed(r.currency_policy_setting_id,'currencies',r.currency) THEN RAISE EXCEPTION 'Original payment currency-policy provenance is invalid.' USING ERRCODE='22023'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.institutional_policy_settings s WHERE s.id=r.policy_setting_id AND s.setting_key='tuition.payment_corrections'
+  AND s.status IN('active','superseded') AND s.value_type='json' AND s.effective_from<=r.request_date
+  AND (s.effective_to IS NULL OR s.effective_to>=r.request_date)) THEN RAISE EXCEPTION 'Recorded payment-correction policy version is invalid.' USING ERRCODE='22023'; END IF;
+ IF NOT private.tuition_payment_correction_policy_option_allowed(r.policy_setting_id,'request_types',r.request_type) THEN RAISE EXCEPTION 'Recorded policy does not permit this correction type.' USING ERRCODE='22023'; END IF;
+ req_policy:=private.tuition_payment_correction_policy_boolean(r.policy_setting_id,'require_policy_reference');
+ req_doc:=private.tuition_payment_correction_policy_boolean(r.policy_setting_id,'require_supporting_document');
+ IF req_policy IS NULL OR req_doc IS NULL OR (req_policy AND r.policy_reference IS NULL) OR (req_doc AND r.supporting_document_reference IS NULL) THEN RAISE EXCEPTION 'Recorded policy reference/document requirements are not satisfied.' USING ERRCODE='22023'; END IF;
+ SELECT status INTO original_period FROM public.accounting_periods WHERE p.payment_date BETWEEN start_date AND end_date ORDER BY start_date DESC LIMIT 1;
+ SELECT status INTO current_period FROM public.accounting_periods WHERE CURRENT_DATE BETWEEN start_date AND end_date ORDER BY start_date DESC LIMIT 1;
+ IF original_period IS NULL OR current_period IS DISTINCT FROM 'open' THEN RAISE EXCEPTION 'Original payment period or current open period is unavailable.' USING ERRCODE='22023'; END IF;
+ IF r.request_type='refund' THEN
+  IF NOT private.tuition_payment_correction_policy_option_allowed(r.policy_setting_id,'refund_methods',r.refund_method)
+   OR NOT private.tuition_payment_correction_policy_option_allowed(r.policy_setting_id,'refund_reasons',r.reason_code) THEN RAISE EXCEPTION 'Recorded policy does not permit this refund method or reason.' USING ERRCODE='22023'; END IF;
+  req_settlement:=private.tuition_payment_correction_policy_boolean(r.policy_setting_id,'require_settlement_evidence');
+  partial_ok:=private.tuition_payment_correction_policy_boolean(r.policy_setting_id,'allow_partial_refunds');
+  multiple_ok:=private.tuition_payment_correction_policy_boolean(r.policy_setting_id,'allow_multiple_refunds');
+  closed_ok:=private.tuition_payment_correction_policy_boolean(r.policy_setting_id,'allow_refund_after_period_close');
+  IF req_settlement IS NULL OR partial_ok IS NULL OR multiple_ok IS NULL OR closed_ok IS NULL OR (req_settlement AND r.settlement_evidence_reference IS NULL) THEN RAISE EXCEPTION 'Recorded refund policy requirements are incomplete.' USING ERRCODE='22023'; END IF;
+  IF original_period IN('closed','locked') AND NOT closed_ok THEN RAISE EXCEPTION 'Recorded policy does not permit refund against a closed period.' USING ERRCODE='22023'; END IF;
+  IF EXISTS(SELECT 1 FROM public.tuition_payment_correction_events WHERE payment_id=p.id AND event_type IN('payment_reversal','receipt_void')) THEN RAISE EXCEPTION 'A reversed or voided receipt cannot be refunded.' USING ERRCODE='22023'; END IF;
+  SELECT COALESCE(sum(amount),0) INTO refunded FROM public.tuition_payment_correction_events WHERE payment_id=p.id AND event_type='refund';
+  remaining:=p.amount-refunded;
+  IF remaining<=0 OR r.requested_amount IS NULL OR r.requested_amount>remaining THEN RAISE EXCEPTION 'Refund exceeds the remaining refundable amount.' USING ERRCODE='22023'; END IF;
+  IF refunded>0 AND NOT multiple_ok THEN RAISE EXCEPTION 'Recorded policy does not permit multiple refunds.' USING ERRCODE='22023'; END IF;
+  IF NOT partial_ok AND r.requested_amount<>remaining THEN RAISE EXCEPTION 'Recorded policy requires a full refund of the remaining amount.' USING ERRCODE='22023'; END IF;
+  event_amount:=r.requested_amount;
+ ELSIF r.request_type='payment_reversal' THEN
+  IF NOT private.tuition_payment_correction_policy_option_allowed(r.policy_setting_id,'reversal_reasons',r.reason_code) THEN RAISE EXCEPTION 'Recorded policy does not permit this reversal reason.' USING ERRCODE='22023'; END IF;
+  closed_ok:=private.tuition_payment_correction_policy_boolean(r.policy_setting_id,'allow_reversal_after_period_close');
+  IF closed_ok IS NULL OR (original_period IN('closed','locked') AND NOT closed_ok) THEN RAISE EXCEPTION 'Recorded policy does not permit this reversal.' USING ERRCODE='22023'; END IF;
+  IF EXISTS(SELECT 1 FROM public.tuition_payment_correction_events WHERE payment_id=p.id) THEN RAISE EXCEPTION 'Receipt with prior correction events cannot be reversed.' USING ERRCODE='22023'; END IF;
+  event_amount:=p.amount;
+ ELSE
+  IF NOT private.tuition_payment_correction_policy_option_allowed(r.policy_setting_id,'receipt_void_reasons',r.reason_code) THEN RAISE EXCEPTION 'Recorded policy does not permit this void reason.' USING ERRCODE='22023'; END IF;
+  closed_ok:=private.tuition_payment_correction_policy_boolean(r.policy_setting_id,'allow_receipt_void_after_period_close');
+  IF closed_ok IS NULL OR (original_period IN('closed','locked') AND NOT closed_ok) THEN RAISE EXCEPTION 'Recorded policy does not permit this receipt void.' USING ERRCODE='22023'; END IF;
+  IF EXISTS(SELECT 1 FROM public.tuition_payment_correction_events WHERE payment_id=p.id) THEN RAISE EXCEPT
