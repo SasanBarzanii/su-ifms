@@ -1,6 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 -- Disposable synthetic fixture, never applied by the development migration.
+INSERT INTO public.currencies(currency_code,currency_name) VALUES ('XTS','Synthetic test currency');
 INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) VALUES
 ('eeeeeeee-7300-4000-8000-000000000001','authenticated','authenticated','workforce-maker@example.invalid','','{}','{}',now(),now()),
 ('eeeeeeee-7300-4000-8000-000000000002','authenticated','authenticated','workforce-checker@example.invalid','','{}','{}',now(),now());
@@ -12,11 +13,15 @@ SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
 WHERE (r.name='workforce-regression-maker' AND (
   (p.module='policy_settings' AND p.action IN('view','manage'))
   OR (p.module='hr' AND p.action IN('view','create','edit','manage_employment','manage_org_structure','manage_assignments'))
-  OR (p.module='attendance' AND p.action IN('view','manage_modes','manage_schedules','manage_assignments','record'))
+  OR (p.module='attendance' AND p.action IN('view','manage_modes','manage_schedules','manage_assignments','record',
+    'calculate','confirm_evidence','manage_financial_classifications','manage_financial_policies',
+    'calculate_financial_impacts','aggregate_financial_impact_periods','export_financial_impacts'))
  )) OR (r.name='workforce-regression-checker' AND (
   (p.module='policy_settings' AND p.action IN('view','approve'))
   OR (p.module='hr' AND p.action IN('view','edit','manage_sensitive','view_sensitive'))
-  OR (p.module='attendance' AND p.action IN('view','approve_modes','approve_schedules','approve_assignments','review'))
+  OR (p.module='attendance' AND p.action IN('view','approve_modes','approve_schedules','approve_assignments','review',
+    'approve_calculations','approve_financial_classifications','approve_financial_policies','approve_financial_impacts',
+    'approve_financial_impact_periods','acknowledge_financial_handoff'))
  ));
 INSERT INTO public.user_roles(user_id,role_id)
  SELECT 'eeeeeeee-7300-4000-8000-000000000001'::uuid,id FROM public.roles WHERE name='workforce-regression-maker'
@@ -38,9 +43,18 @@ SELECT set_config('app.test_attendance_options_id', public.policy_settings_creat
  "holiday_types":[],"weekdays":[],"event_sources":[],"rounding_methods":[],"break_policies":[],"time_zones":[{"value":"Etc/UTC"}],
  "manual_attendance_allowed":true,"attendance_approval_required":true,"allow_overlapping_schedule_assignments":false}','json','2026-09-01',NULL
 )::text,true);
+SELECT set_config('app.test_calc_rules_id', public.policy_settings_create_draft(
+ 'attendance.calculation_rules','Attendance','Synthetic calculation rules',NULL,
+ '{"lateness":{"enabled":false,"grace_period_minutes":null,"rounding_method":null,"rounding_interval_minutes":null},
+ "early_departure":{"enabled":false,"threshold_minutes":null,"rounding_method":null,"rounding_interval_minutes":null},
+ "absence":{"full_day_condition":"no_valid_sessions","partial_session_condition":"one_or_more_required_shifts_missing","missing_punch_action":"needs_review"},
+ "leave":{"measurement_unit":null,"units_per_day":null,"full_day_match_method":null},
+ "holiday":{"exempt_when_calendar_entry":false}}','json','2026-09-01',NULL
+)::text,true);
 SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002',true);
 SELECT public.policy_settings_approve(current_setting('app.test_hr_options_id')::uuid,'SYNTHETIC-HR-APPROVAL');
 SELECT public.policy_settings_approve(current_setting('app.test_attendance_options_id')::uuid,'SYNTHETIC-ATTENDANCE-APPROVAL');
+SELECT public.policy_settings_approve(current_setting('app.test_calc_rules_id')::uuid,'SYNTHETIC-CALCULATION-APPROVAL');
 
 SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
 INSERT INTO public.hr_employees(id,employee_number,full_name,job_title,employment_type,employment_status,appointment_date)
@@ -92,7 +106,7 @@ INSERT INTO public.attendance_work_schedules(id,schedule_code,name,schedule_type
    '[{"start_time":"08:00","end_time":"16:00","end_day_offset":0,"shift_type":"test-shift","break_minutes":null}]'::jsonb
    ELSE '[]'::jsonb END) ORDER BY d),current_setting('app.test_attendance_options_id')::uuid FROM generate_series(1,7) d;
 SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002',true);
-UPDATE public.hr_employees SET source_reference='SYNTHETIC-PROTECTED',notes='Synthetic protected note'
+UPDATE public.hr_employees SET source_reference='SYNTHETIC-PROTECTED',notes='Synthetic protected note',updated_by=auth.uid()
  WHERE id='eeeeeeee-7300-4000-8000-000000000100';
 INSERT INTO public.attendance_operating_mode_decisions(assignment_id,decision) VALUES ('eeeeeeee-7300-4000-8000-000000000103','approved');
 INSERT INTO public.attendance_work_schedule_decisions(schedule_id,decision) VALUES ('eeeeeeee-7300-4000-8000-000000000104','approved');
@@ -104,7 +118,7 @@ BEGIN
  ) THEN RAISE EXCEPTION 'Authorized HR metadata did not round trip.'; END IF;
 END $sensitive$;
 SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
-UPDATE public.hr_employees SET full_name='Synthetic Worker Updated'
+UPDATE public.hr_employees SET full_name='Synthetic Worker Updated',updated_by=auth.uid()
  WHERE id='eeeeeeee-7300-4000-8000-000000000100';
 INSERT INTO public.attendance_schedule_assignments(id,employee_id,schedule_id,effective_from)
  VALUES ('eeeeeeee-7300-4000-8000-000000000105','eeeeeeee-7300-4000-8000-000000000100','eeeeeeee-7300-4000-8000-000000000104','2026-09-01');
@@ -129,4 +143,82 @@ BEGIN
   RAISE EXCEPTION 'Ordinary employee edits must preserve restricted fields.';
  END IF;
 END $attendance_round_trip$;
+
+-- Continue from the approved manual evidence through an independently approved period
+-- and the existing Payroll export contract, without creating an actual Payroll run.
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
+SELECT set_config('app.test_attendance_run',public.attendance_calculate_day(
+ 'eeeeeeee-7300-4000-8000-000000000100','2026-09-01','manual','[]','{}',true
+)::text,true);
+INSERT INTO public.attendance_financial_classification_values(id,classification_type,classification_code,label)
+ VALUES ('eeeeeeee-7300-4000-8000-000000000107','synthetic','synthetic','Synthetic financial category');
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002',true);
+INSERT INTO public.attendance_calculation_decisions(calculation_run_id,decision)
+ VALUES ((current_setting('app.test_attendance_run')::jsonb->>'id')::uuid,'approved');
+INSERT INTO public.attendance_financial_classification_value_decisions(classification_value_id,decision)
+ VALUES ('eeeeeeee-7300-4000-8000-000000000107','approved');
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
+INSERT INTO public.attendance_employee_financial_classifications(id,employee_id,classification_value_id,effective_from)
+ VALUES ('eeeeeeee-7300-4000-8000-000000000108','eeeeeeee-7300-4000-8000-000000000100','eeeeeeee-7300-4000-8000-000000000107','2026-09-01');
+INSERT INTO public.attendance_financial_policy_versions(id,policy_code,classification_value_id,name,effective_from,rules)
+ SELECT 'eeeeeeee-7300-4000-8000-000000000109','SYN-FIN-POLICY','eeeeeeee-7300-4000-8000-000000000107',
+ 'Synthetic financial policy','2026-09-01',jsonb_build_object(
+  'full_day_absence',blank||'{"method":"fixed_amount","fixed_amount":2.345,"currency_code":"XTS","rate_unit":"day","rounding_scale":2,"rounding_method":"half_up"}',
+  'partial_absence',blank,'lateness',blank,'early_departure',blank,'other_events','[]'::jsonb
+ ) FROM (SELECT '{"method":null,"fixed_amount":null,"currency_code":null,"percentage":null,"base_reference":null,
+ "rate":null,"rate_unit":null,"formula":null,"rounding_scale":null,"rounding_method":null}'::jsonb AS blank) b;
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002',true);
+INSERT INTO public.attendance_employee_financial_classification_decisions(assignment_id,decision)
+ VALUES ('eeeeeeee-7300-4000-8000-000000000108','approved');
+INSERT INTO public.attendance_financial_policy_decisions(policy_version_id,decision)
+ VALUES ('eeeeeeee-7300-4000-8000-000000000109','approved');
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
+SELECT set_config('app.test_attendance_impact',
+ public.attendance_calculate_financial_impacts((current_setting('app.test_attendance_run')::jsonb->>'id')::uuid)::text,true);
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002',true);
+INSERT INTO public.attendance_financial_impact_decisions(impact_id,decision)
+ VALUES ((current_setting('app.test_attendance_impact')::jsonb->0->>'id')::uuid,'approved');
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
+SELECT set_config('app.test_attendance_period',public.attendance_aggregate_financial_impact_period(
+ 'eeeeeeee-7300-4000-8000-000000000100','2026-09-01','2026-09-01'
+)::text,true);
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002',true);
+INSERT INTO public.attendance_financial_impact_period_decisions(period_id,decision)
+ VALUES ((current_setting('app.test_attendance_period')::jsonb->>'id')::uuid,'approved');
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
+SELECT set_config('app.test_attendance_handoff',public.attendance_prepare_payroll_handoff(
+ ARRAY[(current_setting('app.test_attendance_period')::jsonb->>'id')::uuid],'eeeeeeee-7300-4000-8000-000000000110'
+)::text,true);
+DO $handoff_round_trip$
+DECLARE
+ period uuid:=(current_setting('app.test_attendance_period')::jsonb->>'id')::uuid;
+ batch uuid:=(current_setting('app.test_attendance_handoff')::jsonb->>'batch_id')::uuid;
+BEGIN
+ IF (current_setting('app.test_attendance_impact')::jsonb->0->>'amount')::numeric IS DISTINCT FROM 2.35::numeric THEN
+  RAISE EXCEPTION 'Calculation response must return the persisted rounded amount.';
+ END IF;
+ IF public.attendance_prepare_payroll_handoff(ARRAY[period],'eeeeeeee-7300-4000-8000-000000000110')->>'reused' IS DISTINCT FROM 'true' THEN
+  RAISE EXCEPTION 'The same export request must reuse its canonical handoff batch.';
+ END IF;
+ IF NOT EXISTS (
+  SELECT 1 FROM public.attendance_payroll_handoff_items i
+  JOIN public.attendance_payroll_handoff_periods p ON p.batch_id=i.batch_id AND p.period_id=i.period_id
+  WHERE i.batch_id=batch AND i.employee_id='eeeeeeee-7300-4000-8000-000000000100' AND i.source_mode='manual'
+   AND i.source_record_id='eeeeeeee-7300-4000-8000-000000000106'
+   AND i.proposed_amount=2.35 AND i.currency_code='XTS' AND p.total_amount=2.35 AND p.impact_count=1
+ ) THEN
+  RAISE EXCEPTION 'The handoff must preserve approved evidence, exact decimal total, and employee identity.';
+ END IF;
+END $handoff_round_trip$;
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002',true);
+SELECT public.attendance_acknowledge_payroll_handoff(
+ (current_setting('app.test_attendance_handoff')::jsonb->>'batch_id')::uuid,'accepted','SYNTHETIC-NOT-PAYROLL','{}'
+);
+DO $acknowledgement_round_trip$
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.attendance_payroll_handoff_acknowledgements
+  WHERE batch_id=(current_setting('app.test_attendance_handoff')::jsonb->>'batch_id')::uuid AND outcome='accepted') THEN
+  RAISE EXCEPTION 'Independent handoff acknowledgement was not recorded.';
+ END IF;
+END $acknowledgement_round_trip$;
 ROLLBACK;
