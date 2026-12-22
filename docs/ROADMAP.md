@@ -2,15 +2,11 @@
 
 **Owner-agreed direction, 22 December 2026.** The goal is all required modules and end-to-end readiness, not additional screens alone. Work in the following order unless dependency/safety fixes require a narrowly scoped exception. Revalidate actual state before work; completed verified work is not restarted. [Requirements](REQUIREMENTS.md) and [status](PROJECT_STATUS.md) are the living records.
 
-## Next active work: Tuition & Installments
+## Next active work: Tuition development database reconciliation
 
-See the [review checkpoint](PROJECT_STATUS.md) for completed translation repairs, browser checks and development catalog comparison.
+PR #69 is merged and verified. The hosted ledger and Tuition catalog comparison is recorded in the [development reconciliation](operations/tuition-development-reconciliation.md). The next step is to verify a development backup and rehearse recovery and the two settlement migrations on a separate authorized target. The rest of the hosted ledger still contains unresolved drift.
 
-1. Inspect live [PR #69](https://github.com/SasanBarzanii/su-ifms/pull/69), current head/CI/diff and dependencies. Reproduce reported Kurdish dictionary defects, fix accurate English/Sorani/Arabic messages and RTL, add regression checks for missing/misplaced translation keys, verify relevant UI.
-2. Independently review permission boundaries and direct RPC/API calls, maker/checker and execution/settlement actor separation, immutable correction events, exact precision, policy provenance/effective stage and retry/idempotency. Verify original receipts and installment balances remain unchanged until approved effective stage; distinguish receipt void from actual return/settlement. Do not invent/seed approved policy values or ledger mappings.
-3. Validate whole PR (application and clean isolated migration/security tests, plus UI checks). Merge only after relevant defects are resolved and exact head checks/review pass. Existing merge authority applies.
-4. Reconcile development migration ledger and schema with source. Compare actual migration intent/SQL/effects, ordering, duplicate names and drift; establish recoverable dev plan before applying appropriate development-only changes. Test end-to-end against verified development or disposable fixtures; no real data or production.
-5. Finish Tuition workflows and configuration; design/build configurable accounting-mapping management with unset required values. Enable financial postings only with approved mappings and accounting policy; source-event idempotency and reconciliation required.
+After reconciliation, finish Tuition configuration and design configurable accounting mapping management with required values unset. Enable financial postings only with approved mappings and accounting policy, plus idempotency and reconciliation.
 
 ## Subsequent active sequence
 
