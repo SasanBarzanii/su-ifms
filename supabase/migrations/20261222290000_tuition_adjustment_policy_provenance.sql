@@ -9,7 +9,12 @@ ALTER TABLE public.tuition_adjustment_requests
   ADD COLUMN amount numeric,
   ADD COLUMN currency text,
   ADD CONSTRAINT tuition_adjustment_requests_amount_check
-    CHECK (amount IS NULL OR amount > 0);
+    CHECK (amount IS NULL OR amount > 0),
+  ADD CONSTRAINT tuition_adjustment_requests_policy_provenance_check
+    CHECK (
+      (adjustment_policy_setting_id IS NULL AND currency_policy_setting_id IS NULL AND amount IS NULL AND currency IS NULL)
+      OR (adjustment_policy_setting_id IS NOT NULL AND currency_policy_setting_id IS NOT NULL AND amount IS NOT NULL AND currency IS NOT NULL AND length(btrim(currency)) > 0)
+    );
 CREATE INDEX tuition_adjustment_requests_adjustment_policy_idx
   ON public.tuition_adjustment_requests(adjustment_policy_setting_id);
 CREATE INDEX tuition_adjustment_requests_currency_policy_idx
