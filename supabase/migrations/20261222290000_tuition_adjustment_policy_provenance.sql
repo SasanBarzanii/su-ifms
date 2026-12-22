@@ -551,6 +551,11 @@ ALTER FUNCTION public.approve_tuition_adjustment_request(uuid,text) OWNER TO pos
 REVOKE ALL ON FUNCTION public.approve_tuition_adjustment_request(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.approve_tuition_adjustment_request(uuid,text) TO authenticated;
 
+-- Disable the older direct-row approval endpoints. New adjustments must enter
+-- through request_tuition_adjustment and the independent request decision workflow.
+REVOKE ALL ON FUNCTION public.approve_tuition_adjustment(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.reject_tuition_adjustment(uuid,text,text) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.get_tuition_adjustment_requests(p_status text DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql
