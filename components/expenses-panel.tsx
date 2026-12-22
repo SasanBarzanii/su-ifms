@@ -1,9 +1,11 @@
 "use client";
 import {useCallback,useEffect,useState} from "react";
+import ProcurementInvoiceMatchingPanel from "@/components/procurement-invoice-matching-panel";
+import { invoiceMatchError } from "@/src/lib/procurement-invoice-text";
 
 type Supplier={id:string;supplier_code:string;supplier_name:string;is_active:boolean};
 type Payment={id:string;amount:string;currency_code:string;payment_date:string;payment_method:string;payment_reference:string;settlement:{decision:"confirmed"|"failed";reference:string}|null;can_decide:boolean};
-type Expense={id:string;reference_number:string;expense_type:string;category:string;description:string;expense_date:string;due_date:string|null;amount:string;net_amount:string|null;tax_and_fees:string|null;currency_code:string;supplier_invoice_number:string|null;status:string;rejection_reason:string|null;created_by:string;suppliers:{supplier_name:string;supplier_code:string}|null;expense_payments:Payment[]};
+type Expense={id:string;reference_number:string;expense_type:string;category:string;description:string;expense_date:string;due_date:string|null;amount:string;net_amount:string|null;tax_and_fees:string|null;currency_code:string;supplier_invoice_number:string|null;purchase_order_id:string|null;status:string;rejection_reason:string|null;created_by:string;suppliers:{supplier_name:string;supplier_code:string}|null;expense_payments:Payment[]};
 type AuditItem={action:string;description:string;created_at:string};
 type PolicyOption={value:string;label?:string;label_en?:string;label_ku?:string;label_ar?:string};
 type ExpensePolicy={categories:PolicyOption[];currencies:PolicyOption[];payment_methods:PolicyOption[];require_supporting_document?:boolean};
@@ -120,7 +122,7 @@ export default function ExpensesPanel(p:Props){
   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
    {[["All records",rows.length],["Awaiting approval",rows.filter(x=>x.status==="submitted").length],["Approved payables",rows.filter(x=>x.status==="approved").length],["Payment records",rows.reduce((n,x)=>n+x.expense_payments.length,0)]].map(([label,value])=><div key={String(label)} className="rounded-xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">{label}</p><p className="mt-2 text-2xl font-bold text-[#10294b]">{loading?"—":value}</p></div>)}
   </div>
-  {error&&<div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{t.errors[error as keyof typeof t.errors]??error}</div>}
+  {error&&<div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{invoiceMatchError(error,p.language)??t.errors[error as keyof typeof t.errors]??error}</div>}
   {notice&&<div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
   {p.canCreate&&<section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
    <h3 className="font-bold text-[#10294b]">Create expenditure record</h3><p className="mt-1 text-xs text-slate-500">Every new record begins as a draft. Submission, approval and payment are separate controlled actions.</p>{!policyLoading&&(!policy.categories.length||!policy.currencies.length)&&<p role="status" className="mt-2 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">Expense categories and currencies must be configured and approved in Settings &amp; Users → Institutional Configuration before creating records.</p>}
@@ -151,6 +153,7 @@ export default function ExpensesPanel(p:Props){
     <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-semibold text-[#10294b]">{row.reference_number} · {row.expense_type.replace("_"," ")}</p><p className="mt-1 text-sm text-slate-600">{row.category} · {row.description}</p><p className="mt-1 text-xs text-slate-500">{row.suppliers?.supplier_name??(row.expense_type==="reimbursement"?"Employee reimbursement":"No supplier")} · {row.expense_date}{row.supplier_invoice_number?" · Invoice "+row.supplier_invoice_number:""}</p></div><div className="text-right"><p className="font-bold tabular-nums text-[#10294b]">{row.currency_code} {row.amount}</p><span className={"mt-1 inline-block rounded-full px-2 py-1 text-xs font-semibold "+status(row.status)}>{row.status.toUpperCase()}</span></div></div>
     {row.tax_and_fees&&<p className="text-xs text-slate-600">{t.charges} <bdi>{row.tax_and_fees} {row.currency_code}</bdi></p>}
     {row.rejection_reason&&<p className="mt-2 text-sm text-red-700">Rejection reason: {row.rejection_reason}</p>}
+    {row.expense_type==="supplier_invoice"&&row.purchase_order_id&&<ProcurementInvoiceMatchingPanel key={row.status} expenseId={row.id} language={p.language} />}
     <p className="mt-2 text-xs text-slate-500">Payment records: {row.expense_payments.length}</p>
     <div className="mt-3 flex flex-wrap gap-2">
      {row.status==="draft"&&p.canSubmit&&<button disabled={!!busy} onClick={()=>void act(row.id,"submit")} className="rounded border px-3 py-1.5 text-xs font-semibold">Submit</button>}

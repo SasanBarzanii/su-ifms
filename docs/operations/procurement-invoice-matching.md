@@ -1,0 +1,11 @@
+# Supplier invoice matching
+
+1. Record an approved purchase order and the actual accepted receipts in Procurement.
+2. In Expenses, create a supplier invoice draft for that order. Enter its amount before charges under the approved Expense policy.
+3. Open **Purchase order, receipt and invoice matching** on the draft. Record the supplier's line number, accepted receipt line, billed quantity, and gross value for each allocation. Repeat a supplier line number only when splitting the same order line across receipts. Sum the gross allocations to the invoice gross after the applicable Expense policy.
+4. Save the lines and submit. Matching rechecks quantities and values under the approved policy version effective on the invoice date. Pending submissions do not consume received stock; approval rechecks the allocation in a transaction before consuming quantity and value.
+5. A nonzero permitted price variance requires a separate authorized user with `procurement.approve_invoice_variance` plus `expenses.view` to record a reason and authorization reference. Any required evidence is the invoice draft's supporting voucher/reference. A variance authorization is not financial approval. If the allocation now differs from the authorized snapshot, reject and resubmit for fresh review.
+
+Settings → Institutional Configuration: draft and independently approve the JSON policy key `procurement.invoice_matching`. Its `currencies` map requires the per-line absolute and percentage caps (`max_line_variance_amount`, `max_line_variance_percent`), invoice total absolute cap (`max_invoice_variance_amount`), and explicit `require_variance_evidence` boolean for each approved currency. All financial caps apply together without offsetting opposite variances; zero means exact match. No policy values or personnel permissions are seeded. Absolute caps do not permit overrunning accepted receipt quantity or value. Purchase-order budget and expense approval constraints still apply.
+
+Previously approved aggregate-only invoices remain unchanged. New line-matched approval on the same order is blocked when the prior approved invoice has no historical line evidence; allocations cannot be guessed. A previously submitted aggregate-only record can be rejected and resubmitted with matched lines. The register displays up to 500 accepted receipt lines per order in its matching panel.
