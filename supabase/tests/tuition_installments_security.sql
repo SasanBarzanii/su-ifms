@@ -1,15 +1,20 @@
 \set ON_ERROR_STOP on
 BEGIN;
 DO $assert_legacy_adjustment_endpoints_closed$
+DECLARE
+  v_function regprocedure;
 BEGIN
-  IF has_function_privilege('authenticated','public.approve_tuition_adjustment(uuid,text)','EXECUTE')
-     OR has_function_privilege('authenticated','public.reject_tuition_adjustment(uuid,text,text)','EXECUTE')
-     OR (
-       to_regprocedure('public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text)') IS NOT NULL
-       AND has_function_privilege('authenticated','public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text)','EXECUTE')
-     ) THEN
-    RAISE EXCEPTION 'A legacy direct Tuition adjustment mutation endpoint remains executable.';
-  END IF;
+  FOREACH v_function IN ARRAY ARRAY[
+    to_regprocedure('public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text)'),
+    to_regprocedure('public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text)'),
+    to_regprocedure('public.approve_tuition_adjustment(uuid,text)'),
+    to_regprocedure('public.reject_tuition_adjustment(uuid,text,text)')
+  ]::regprocedure[]
+  LOOP
+    IF v_function IS NOT NULL AND has_function_privilege('authenticated',v_function,'EXECUTE') THEN
+      RAISE EXCEPTION 'Legacy direct Tuition adjustment mutation endpoint % remains executable.',v_function;
+    END IF;
+  END LOOP;
 END;
 $assert_legacy_adjustment_endpoints_closed$;
 
