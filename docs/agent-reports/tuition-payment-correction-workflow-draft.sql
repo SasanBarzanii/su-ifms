@@ -82,4 +82,77 @@ ALTER TABLE public.tuition_payment_correction_requests ENABLE ROW LEVEL SECURITY
 ALTER TABLE public.tuition_payment_correction_requests FORCE ROW LEVEL SECURITY;
 ALTER TABLE public.tuition_payment_correction_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tuition_payment_correction_events FORCE ROW LEVEL SECURITY;
-REVOKE ALL ON public.tuition_payment_correction_requests,public.tuition_payment_correc
+REVOKE ALL ON public.tuition_payment_correction_requests,public.tuition_payment_correction_events FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT ON public.tuition_payment_correction_requests,public.tuition_payment_correction_events TO authenticated;
+CREATE POLICY tuition_payment_correction_requests_select ON public.tuition_payment_correction_requests FOR SELECT TO authenticated
+USING(public.has_permission('tuition','view') AND public.has_permission('student_finance','view')
+ AND (public.has_permission('tuition','approve_payment_corrections') OR requested_by=(SELECT auth.uid())));
+CREATE POLICY tuition_payment_correction_events_select ON public.tuition_payment_correction_events FOR SELECT TO authenticated
+USING(public.has_permission('tuition','view') AND public.has_permission('student_finance','view')
+ AND (public.has_permission('tuition','approve_payment_corrections')
+  OR EXISTS(SELECT 1 FROM public.tuition_payment_correction_requests r WHERE r.id=request_id AND r.requested_by=(SELECT auth.uid()))));
+
+CREATE OR REPLACE FUNCTION private.tuition_payment_correction_policy_setting_id(p_on_date date)
+RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $function$
+ SELECT s.id FROM public.institutional_policy_settings s
+ WHERE p_on_date IS NOT NULL AND s.setting_key='tuition.payment_corrections'
+  AND s.status IN('active','superseded') AND s.value_type='json'
+  AND s.effective_from<=p_on_date AND (s.effective_to IS NULL OR s.effective_to>=p_on_date)
+  AND jsonb_typeof(s.value_text::jsonb)='object'
+ ORDER BY s.effective_from DESC,s.version DESC LIMIT 1;
+$function$;
+ALTER FUNCTION private.tuition_payment_correction_policy_setting_id(date) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.tuition_payment_correction_policy_setting_id(date) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.tuition_payment_correction_policy_option_allowed(p_setting_id uuid,p_group text,p_value text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $function$
+ SELECT p_setting_id IS NOT NULL AND p_group IN('request_types','refund_methods','refund_reasons','reversal_reasons','receipt_void_reasons')
+  AND NULLIF(btrim(p_value),'') IS NOT NULL
+  AND EXISTS(SELECT 1 FROM public.institutional_policy_settings s
+   CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN s.value_type='json' AND jsonb_typeof(s.value_text::jsonb)='object'
+    AND jsonb_typeof(s.value_text::jsonb->p_group)='array' THEN s.value_text::jsonb->p_group ELSE '[]'::jsonb END) x(item)
+   WHERE s.id=p_setting_id AND s.setting_key='tuition.payment_corrections' AND s.status IN('active','superseded')
+    AND jsonb_typeof(x.item)='string' AND x.item #>> '{}'=p_value);
+$function$;
+ALTER FUNCTION private.tuition_payment_correction_policy_option_allowed(uuid,text,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.tuition_payment_correction_policy_option_allowed(uuid,text,text) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.tuition_payment_correction_policy_boolean(p_setting_id uuid,p_key text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $function$
+ SELECT CASE WHEN s.id IS NULL THEN NULL WHEN jsonb_typeof(s.value_text::jsonb->p_key)='boolean'
+  THEN (s.value_text::jsonb->>p_key)::boolean ELSE NULL END
+ FROM public.institutional_policy_settings s WHERE s.id=p_setting_id AND s.setting_key='tuition.payment_corrections'
+  AND s.status IN('active','superseded') AND s.value_type='json';
+$function$;
+ALTER FUNCTION private.tuition_payment_correction_policy_boolean(uuid,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.tuition_payment_correction_policy_boolean(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION private.validate_tuition_payment_correction_policy_activation()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
+DECLARE v jsonb;g text;item jsonb;n integer;d integer;required text[];
+BEGIN
+ IF NEW.setting_key<>'tuition.payment_corrections' OR NEW.status<>'active' THEN RETURN NEW; END IF;
+ IF NEW.value_type<>'json' OR NEW.value_text IS NULL THEN RAISE EXCEPTION 'Tuition payment-correction options must be configured JSON before activation.' USING ERRCODE='23514'; END IF;
+ v:=NEW.value_text::jsonb;
+ IF jsonb_typeof(v) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'Tuition payment-correction options must be a JSON object.' USING ERRCODE='23514'; END IF;
+ FOREACH g IN ARRAY ARRAY['require_policy_reference','require_supporting_document'] LOOP
+  IF jsonb_typeof(v->g) IS DISTINCT FROM 'boolean' THEN RAISE EXCEPTION 'Choose explicitly whether payment corrections require %.',g USING ERRCODE='23514'; END IF;
+ END LOOP;
+ IF jsonb_typeof(v->'request_types') IS DISTINCT FROM 'array' OR jsonb_array_length(v->'request_types')=0 THEN
+  RAISE EXCEPTION 'Configure at least one payment-correction request type before activation.' USING ERRCODE='23514';
+ END IF;
+ n:=0;
+ FOR item IN SELECT value FROM jsonb_array_elements(v->'request_types') LOOP
+  n:=n+1;
+  IF jsonb_typeof(item) IS DISTINCT FROM 'string' OR item #>> '{}' NOT IN('refund','payment_reversal','receipt_void') THEN
+   RAISE EXCEPTION 'Unsupported payment-correction request type.' USING ERRCODE='23514';
+  END IF;
+ END LOOP;
+ SELECT count(DISTINCT x #>> '{}') INTO d FROM jsonb_array_elements(v->'request_types') x;
+ IF n<>d THEN RAISE EXCEPTION 'Payment-correction request types must be unique.' USING ERRCODE='23514'; END IF;
+ IF v->'request_types' @> '["refund"]'::jsonb THEN
+  required:=ARRAY['allow_partial_refunds','allow_multiple_refunds','require_settlement_evidence','allow_refund_after_period_close'];
+  FOREACH g IN ARRAY ARRAY['refund_methods','refund_reasons'] LOOP
+   IF jsonb_typeof(v->g) IS DISTINCT FROM 'array' OR jsonb_array_length(v->g)=0 THEN RAISE EXCEPTION 'Configure at least one % before enabling refunds.',g USING ERRCODE='23514'; END IF;
+   n:=0; FOR item IN SELECT value FROM jsonb_array_elements(v->g) LOOP
+    n:=n+1; IF jsonb_typeof(item) IS DISTINCT FROM 'string' OR NULL
