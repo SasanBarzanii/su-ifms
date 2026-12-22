@@ -21,7 +21,8 @@ $assert_legacy_adjustment_endpoints_closed$;
 INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 VALUES
 ('bbbbbbbb-6000-4000-8000-000000000001','authenticated','authenticated','tuition-admin@example.invalid','','{}','{}',now(),now()),
-('bbbbbbbb-6000-4000-8000-000000000002','authenticated','authenticated','tuition-approver@example.invalid','','{}','{}',now(),now());
+('bbbbbbbb-6000-4000-8000-000000000002','authenticated','authenticated','tuition-approver@example.invalid','','{}','{}',now(),now()),
+('bbbbbbbb-6000-4000-8000-000000000003','authenticated','authenticated','tuition-viewer@example.invalid','','{}','{}',now(),now());
 
 INSERT INTO public.institutional_policy_settings(
  setting_key,category,label,value_text,value_type,effective_from,effective_to,version,status,
@@ -120,6 +121,13 @@ SELECT u.user_id,r.id FROM public.roles r CROSS JOIN (VALUES
  ('bbbbbbbb-6000-4000-8000-000000000001'::uuid),
  ('bbbbbbbb-6000-4000-8000-000000000002'::uuid)
 ) AS u(user_id) WHERE r.name='tuition-admin-test';
+INSERT INTO public.roles(name,description) VALUES('tuition-adjustment-viewer-test','synthetic viewer without adjustment approval');
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE r.name='tuition-adjustment-viewer-test'
+  AND ((p.module='tuition' AND p.action='view') OR (p.module='student_finance' AND p.action='view'));
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT 'bbbbbbbb-6000-4000-8000-000000000003',id FROM public.roles WHERE name='tuition-adjustment-viewer-test';
 UPDATE public.institutional_policy_settings SET status='superseded'
 WHERE setting_key='tuition.adjustments' AND version=9002;
 INSERT INTO public.institutional_policy_settings(
@@ -170,6 +178,12 @@ BEGIN
    AND amount=60000 AND currency='IQD') THEN
   RAISE EXCEPTION 'Adjustment request did not retain its exact amount, currency and policy-version provenance';
  END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000003',true);
+ register:=public.get_tuition_adjustment_requests('pending');
+ IF jsonb_array_length(register)<>0 OR (SELECT count(*) FROM public.tuition_adjustment_requests)<>0 THEN
+  RAISE EXCEPTION 'A non-approver with view permission can see another requester\'s adjustment request';
+ END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  rejected:=false;BEGIN PERFORM public.request_tuition_adjustment(acc,inst,'discount','percentage',1,DATE '2026-09-01',NULL,'Missing policy reference',NULL);EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Adjustment request without required policy reference was accepted';END IF;
  IF EXISTS(SELECT 1 FROM public.tuition_adjustments WHERE request_id=req)
