@@ -1211,7 +1211,7 @@ export default function Home() {
               <>
                 <FinancialRegisterPanel language={language} permissions={permissions} />
                 {["reports.view","reports.view_student_finance","student_finance.view","tuition.view"].every(scope=>permissions.includes(scope)) &&
-                  <TuitionReportsPanel language={language} canView />}
+                  <div id="tuition-registers"><TuitionReportsPanel language={language} canView /></div>}
               </>
             ) : displayedActive === "Procurement" ? (
               <div className="space-y-6">

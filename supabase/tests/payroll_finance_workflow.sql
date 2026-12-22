@@ -13,7 +13,7 @@ INSERT INTO public.roles(name,description) VALUES
 INSERT INTO public.role_permissions(role_id,permission_id)
  SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
  WHERE (r.name='payroll-finance-creator-test' AND
-   ((p.module='accounting' AND p.action IN ('view','create')) OR (p.module IN ('payroll','budget') AND p.action='view')))
+   ((p.module='accounting' AND p.action IN ('view','create')) OR (p.module IN ('payroll','budget') AND p.action='view') OR (p.module='reports' AND p.action IN ('view','view_payroll','view_budget'))))
  OR (r.name='payroll-finance-approver-test' AND p.module='accounting' AND p.action IN ('view','approve'));
 INSERT INTO public.user_roles(user_id,role_id)
  SELECT u.id,r.id FROM auth.users u CROSS JOIN public.roles r WHERE
@@ -170,6 +170,29 @@ RESET ROLE;
 SELECT set_config('request.jwt.claim.sub','40f00000-0000-4000-8000-000000000001',true);
 UPDATE public.payroll_runs SET status='payment_authorized' WHERE id='40f00000-0000-4000-8000-000000000035';
 UPDATE public.payroll_runs SET status='settled',settled_at=now() WHERE id='40f00000-0000-4000-8000-000000000035';
+SET LOCAL ROLE authenticated;
+DO $report$
+DECLARE result jsonb; f jsonb:=jsonb_build_object('start_date',CURRENT_DATE,'end_date',CURRENT_DATE,'org_unit_id','40f00000-0000-4000-8000-000000000010');
+BEGIN
+ result:=public.get_operational_report_page(38,f,100,0);
+ IF (result->>'count')::int<>1 OR (result->'rows'->0->>'net_pay')::numeric<>187.35 OR (result->'rows'->0->>'staff_cost')::numeric<>222 THEN
+   RAISE EXCEPTION 'Accepted settled payroll report did not reconcile to the payroll snapshots';
+ END IF;
+ IF (public.get_operational_report_page(41,f,100,0)->>'count')::int=0 THEN
+   RAISE EXCEPTION 'Deductions report did not find the settled deduction components';
+ END IF;
+ BEGIN
+  PERFORM public.record_financial_report_request('financial-38-settled-payroll-summary','xlsx',f);
+  RAISE EXCEPTION 'Viewing payroll wire data granted spreadsheet export';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claim.sub','40f00000-0000-4000-8000-000000000003',true);
+ BEGIN
+  PERFORM public.get_operational_report_page(38,f,100,0);
+  RAISE EXCEPTION 'Payroll report exposed another unit';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $report$;
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub','40f00000-0000-4000-8000-000000000001',true);
 SELECT set_config('test.pay_fin_settlement',(SELECT id::text FROM private.payroll_financial_events
  WHERE run_id='40f00000-0000-4000-8000-000000000035' AND kind='payroll_settlement'),true);
 DO $$

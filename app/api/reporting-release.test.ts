@@ -40,6 +40,14 @@ describe("release reporting API boundaries",()=>{
    expect((await registers(report("&format=csv"))).status).toBe(422);
    expect(rpc.mock.calls[0][1].p_output_format).toBe("csv");
  });
+ it("applies separate recording and source-query controls to configured Other Income",async()=>{
+   auth.mockResolvedValue({permissions:reader});
+   rpc.mockResolvedValueOnce({data:"synthetic-run"}).mockResolvedValueOnce({error:{code:"23514",message:"report_other_income_policy_required"}});
+   const response=await registers(new Request("http://test.invalid/api/financial-reports/register?report=23&start_date=2025-02-01&end_date=2025-02-28"));
+   expect(response.status).toBe(422);
+   expect(await response.json()).toEqual({error:"report_policy_required"});
+   expect(rpc.mock.calls[1][0]).toBe("get_operational_report_page");
+ });
  it("blocks dashboard-only users from accounting totals and returns exact strings to authorized roles",async()=>{
    auth.mockResolvedValue({permissions:["dashboard.view"]});
    expect((await dashboard(dashboardRequest)).status).toBe(403);

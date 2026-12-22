@@ -1,5 +1,6 @@
 import { getUserAuthorization } from "@/src/lib/authorization";
 import { createClient } from "@/src/lib/supabase-server";
+import { writeReportWorkbook } from "@/src/lib/reports/workbook";
 import { encodeRegisterCsv, mayExportRegister, mayReadRegister, printRegisterHtml, privateReportHeaders, readRegisterQuery } from "@/src/lib/reporting-workspace";
 
 const reject = (error:string,status:number) => Response.json({error},{status,headers:privateReportHeaders});
@@ -18,14 +19,24 @@ export async function GET(request:Request) {
       p_report_id:`financial-${String(report.n).padStart(2,"0")}-${report.slug}`,p_output_format:format,p_filters:filters,
     });
     if (audit.error) return reject("report_audit_unavailable",503);
-    const {data,error}=await db.rpc("get_financial_report_page",{
-      p_report_number:report.n,p_filters:filters,p_limit:100,p_offset:format!=="view"?0:(page-1)*100,
+    const {data,error}=await db.rpc(report.operational?"get_operational_report_page":"get_financial_report_page",{
+      ...(report.operational?{p_number:report.n}:{p_report_number:report.n}),p_filters:filters,p_limit:100,p_offset:format!=="view"?0:(page-1)*100,
     });
-    if (error) return reject(error.code==="42501"?"report_forbidden":"report_query_failed",error.code==="42501"?403:500);
+    if (error) {
+      if(error.code==="23514"&&error.message==="report_other_income_policy_required") return reject("report_policy_required",422);
+      return reject(error.code==="42501"?"report_forbidden":"report_query_failed",error.code==="42501"?403:500);
+    }
     if(!data||!Array.isArray(data.rows)||!data.rows.every((x:unknown)=>x!==null&&typeof x==="object"&&!Array.isArray(x))||
        !Number.isSafeInteger(data.count)||data.count<0) return reject("report_query_failed",500);
     if(format!=="view") {
       if(data.count>100 || data.rows.length!==data.count) return reject("report_export_narrow_range",422);
+      if(format==="xlsx") {
+        const bytes=await writeReportWorkbook(report,data.rows,language,filters);
+        return new Response(new Uint8Array(bytes),{headers:{
+          ...privateReportHeaders,"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition":`attachment; filename="su-ifms-report-${report.n}.xlsx"`,
+        }});
+      }
       if(format==="pdf") return new Response(printRegisterHtml(report,data.rows,filters,language),{headers:{
         ...privateReportHeaders,"Content-Type":"text/html; charset=utf-8",
         "Content-Security-Policy":"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",

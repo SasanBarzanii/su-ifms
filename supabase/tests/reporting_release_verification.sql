@@ -42,6 +42,19 @@ INSERT INTO public.chart_of_accounts(id,account_code,account_name,account_type,n
         ('b3000000-0000-4000-8000-000000000022','SYN-REPORT-R','Synthetic revenue','revenue','credit',true,true),
         ('b3000000-0000-4000-8000-000000000023','SYN-REPORT-E','Synthetic expense','expense','debit',true,true);
 
+DO $$
+BEGIN
+ BEGIN
+  INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,created_by,approved_by,approved_at,approval_reference)
+  VALUES('reports.other_income','Accounting','Test bad mapping','{"account_ids":[]}','json','2025-02-01',1,'active',
+    'b3000000-0000-4000-8000-000000000001','b3000000-0000-4000-8000-000000000002',now(),'TEST-BLANK-POLICY');
+  RAISE EXCEPTION 'Blank other-income mapping became active';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'report_other_income_policy_required' THEN RAISE; END IF; END;
+ INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,created_by,approved_by,approved_at,approval_reference)
+ VALUES('reports.other_income','Accounting','Synthetic approved mapping','{"account_ids":["b3000000-0000-4000-8000-000000000022"]}','json','2025-02-01',1,'active',
+  'b3000000-0000-4000-8000-000000000001','b3000000-0000-4000-8000-000000000002',now(),'TEST-APPROVED-MAPPING');
+END $$;
+
 SET LOCAL ROLE authenticated;
 DO $$
 DECLARE
@@ -72,6 +85,17 @@ BEGIN
  r:=public.get_financial_report_page(4,'{"start_date":"2025-02-01","end_date":"2025-02-28"}',100,0);
  IF (r->>'count')::integer IS DISTINCT FROM 3 OR r->'totals'->>'debit' IS DISTINCT FROM s->>'debit'
   THEN RAISE EXCEPTION 'Report register must reconcile to the dashboard on the same dates'; END IF;
+ r:=public.get_operational_report_page(9,'{"start_date":"2025-02-11","end_date":"2025-02-28"}',100,0);
+ IF NOT EXISTS(SELECT FROM jsonb_array_elements(r->'rows') e
+    WHERE e->>'account_code'='SYN-REPORT-A' AND (e->>'opening_balance')::numeric=1000.15 AND (e->>'closing_balance')::numeric=1000.08)
+  THEN RAISE EXCEPTION 'New balance report failed to preserve recorded opening and closing movement'; END IF;
+ BEGIN
+  PERFORM public.get_operational_report_page(23,'{"start_date":"2025-01-31","end_date":"2025-02-28"}',100,0);
+  RAISE EXCEPTION 'Other income claimed completeness across an unmapped date';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'report_other_income_policy_required' THEN RAISE; END IF; END;
+ r:=public.get_operational_report_page(23,'{"start_date":"2025-02-01","end_date":"2025-02-28"}',100,0);
+ IF (r->>'count')::int<>1 OR (r->'rows'->0->>'net_movement')::numeric<>1000.15 THEN
+   RAISE EXCEPTION 'Other-income mapping did not reconcile to posted activity'; END IF;
  request_id:=public.record_financial_report_request('financial-04-trial-movement','csv','{"start_date":"2025-02-01","end_date":"2025-02-28"}');
  IF NOT EXISTS(SELECT FROM public.financial_report_run_requests WHERE id=request_id AND user_id=checker AND output_format='csv')
    THEN RAISE EXCEPTION 'Report export format was not recorded'; END IF;

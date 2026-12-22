@@ -89,6 +89,7 @@ export function ConfigurationDraft({ t, kind, employees, scales, currencies, pol
           const component: PayrollRow = { code, label: get("label"), kind: get("kind"), method: get("method") };
           if (get("rate")) component.rate = get("rate");
           if (get("event_type")) component.event_type = get("event_type");
+          if (get("report_category")) component.report_category = get("report_category");
           if (get("brackets")) {
             const brackets: unknown = JSON.parse(get("brackets"));
             if (!Array.isArray(brackets) || !brackets.every(isPayrollRow)) throw new Error();
@@ -150,6 +151,8 @@ export function ConfigurationDraft({ t, kind, employees, scales, currencies, pol
             <FieldInput field={{ name: "kind_" + id, label: "kind", options: choiceFields(t, ["earning", "deduction", "employer_contribution"]) }} t={t} />
             <FieldInput field={{ name: "method_" + id, label: "method", options: ["fixed", "rate_base", "entered", "quantity_rate", "attendance", "progressive", "recovery"].map(value =>
               ({ value, label: t(value as PayrollCopyKey) })) }} t={t} />
+            <FieldInput field={{ name: "report_category_" + id, label: "reportCategory", required: false,
+              options: [{value:"benefits_allowances",label:t("reportBenefits")},{value:"overtime",label:t("reportOvertime")}] }} t={t} />
             <FieldInput field={{ name: "rate_" + id, label: "rate", required: false }} t={t} />
             <FieldInput field={{ name: "event_type_" + id, label: "eventType", required: false }} t={t} />
             <label className="text-sm">{t("brackets")}<textarea rows={3} name={"brackets_" + id} className={payrollField} dir="ltr" /></label>
