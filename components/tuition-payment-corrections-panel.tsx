@@ -14,7 +14,7 @@ export default function TuitionPaymentCorrectionsPanel({language,receipts,policy
  const t=words[language as keyof typeof words]??words.EN;
  const [requests,setRequests]=useState<RequestRow[]>([]),[selected,setSelected]=useState(""),[type,setType]=useState(""),[amount,setAmount]=useState(""),[method,setMethod]=useState(""),[reasonCode,setReasonCode]=useState(""),[details,setDetails]=useState(""),[policyReference,setPolicyReference]=useState(""),[documentReference,setDocumentReference]=useState(""),[settlementReference,setSettlementReference]=useState(""),[decisionReference,setDecisionReference]=useState(""),[rejectionReason,setRejectionReason]=useState(""),[reviewId,setReviewId]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
  const load=useCallback(async()=>{try{const r=await fetch("/api/tuition",{cache:"no-store"}),d=await r.json();if(!r.ok)throw new Error(d.error||"Unable to load correction requests.");setRequests(d.paymentCorrectionRequests??[]);}catch(e){setError(e instanceof Error?e.message:"Unable to load correction requests.");}},[]);
- useEffect(()=>{void load();},[load]);
+ useEffect(()=>{const timer=window.setTimeout(()=>{void load();},0);return()=>window.clearTimeout(timer);},[load]);
  const requestTypes=options?.request_types??[];
  const reasons=type==="refund"?(options?.refund_reasons??[]):type==="payment_reversal"?(options?.reversal_reasons??[]):type==="receipt_void"?(options?.receipt_void_reasons??[]):[];
  const ready=Boolean(policySettingId)&&typeof options?.require_policy_reference==="boolean"&&typeof options?.require_supporting_document==="boolean"&&requestTypes.length>0&&requestTypes.every(x=>["refund","payment_reversal","receipt_void"].includes(x))&&
