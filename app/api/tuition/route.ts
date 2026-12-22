@@ -45,7 +45,7 @@ export async function POST(request:Request){
   if(s("reason_code").length<1||s("reason_code").length>120||s("reason_details").length<5||s("reason_details").length>1000)return fail("A configured reason and explanation of at least five characters are required.");
   if(s("policy_reference").length>1000||s("supporting_document_reference").length>1024||s("settlement_evidence_reference").length>1024)return fail("Evidence reference is too long.");
   const amount=type==="refund"?s("amount"):null;
-  if(type==="refund"&&(!amount||!/^\\d+(\\.\\d{1,4})?$/.test(amount)||Number(amount)<=0))return fail("Enter a valid positive refund amount.");
+  if(type==="refund"&&(!amount||!/^\\d+(\\.\\d{1,2})?$/.test(amount)||Number(amount)<=0))return fail("Enter a valid positive refund amount.");
   if(type!=="refund"&&(s("amount")||s("refund_method")))return fail("Only refunds accept an amount and refund method.");
   r=await db.rpc("request_tuition_payment_correction",{p_payment:s("payment_id"),p_type:type,p_amount:amount,p_refund_method:type==="refund"?s("refund_method"):null,p_reason_code:s("reason_code"),p_reason_details:s("reason_details"),p_policy_reference:s("policy_reference")||null,p_supporting_document_reference:s("supporting_document_reference")||null,p_settlement_evidence_reference:s("settlement_evidence_reference")||null});
   break;
