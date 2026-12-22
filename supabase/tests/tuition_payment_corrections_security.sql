@@ -146,14 +146,14 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
  PERFORM public.approve_tuition_payment_correction(v_req1,'SYNTHETIC-REFUND-APPROVAL-1');
  v_receipt:=public.get_tuition_receipt(v_payments[1]);
- IF v_receipt->>'receipt_status'<>'refund_pending_settlement' OR v_receipt->>'refunded_amount'<>'0.00'
+ IF v_receipt->>'receipt_status'<>'refund_pending_settlement' OR v_receipt->>'refunded_amount'<>'0'
   OR v_receipt->>'net_amount'<>'1000.00' THEN
   RAISE EXCEPTION 'Approval alone incorrectly changed the paid balance: %',v_receipt;
  END IF;
  v_receipts:=public.get_tuition_receipt_register(NULL,'2026-2027',NULL,NULL);
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_receipts->'by_currency') x
   WHERE x->>'currency'='IQD' AND x->>'gross_collected'='4000.00'
-   AND x->>'refunded'='0.00' AND x->>'reversed'='0.00' AND x->>'net_collected'='4000.00') THEN
+   AND x->>'refunded'='0' AND x->>'reversed'='0' AND x->>'net_collected'='4000.00') THEN
   RAISE EXCEPTION 'Pending refund approval incorrectly changed receipt-register financial totals: %',v_receipts;
  END IF;
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
@@ -187,7 +187,7 @@ BEGIN
  v_receipts:=public.get_tuition_receipt_register(NULL,'2026-2027',NULL,NULL);
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_receipts->'by_currency') x
   WHERE x->>'currency'='IQD' AND x->>'gross_collected'='4000.00'
-   AND x->>'refunded'='200.00' AND x->>'reversed'='0.00' AND x->>'net_collected'='3800.00') THEN
+   AND x->>'refunded'='200.00' AND x->>'reversed'='0' AND x->>'net_collected'='3800.00') THEN
   RAISE EXCEPTION 'Pending second refund incorrectly changed receipt-register financial totals: %',v_receipts;
  END IF;
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
