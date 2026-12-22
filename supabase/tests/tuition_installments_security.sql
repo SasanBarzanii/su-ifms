@@ -113,6 +113,11 @@ BEGIN
   RAISE EXCEPTION 'Rejected adjustment request did not retain reviewer evidence';
  END IF;
  req3:=public.request_tuition_adjustment(acc,inst,'increase','percentage',5,DATE '2026-09-01',NULL,'Requester cancellation test','POLICY-TEST');
+ register:=public.get_tuition_adjustment_requests('pending');
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(register) AS request_row(item)
+   WHERE item->>'id'=req3::text AND (item->>'can_cancel')::boolean) THEN
+  RAISE EXCEPTION 'Adjustment request register did not expose requester cancellation eligibility';
+ END IF;
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
  rejected:=false;BEGIN PERFORM public.cancel_tuition_adjustment_request(req3);EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'A different user cancelled another requester''s Tuition adjustment';END IF;
@@ -120,6 +125,10 @@ BEGIN
  PERFORM public.cancel_tuition_adjustment_request(req3);
  IF NOT EXISTS(SELECT 1 FROM public.tuition_adjustment_requests WHERE id=req3 AND status='cancelled') THEN
   RAISE EXCEPTION 'Requester could not cancel a pending Tuition adjustment request';
+ END IF;
+ register:=public.get_tuition_adjustment_requests('pending');
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(register) AS request_row(item) WHERE item->>'id'=req3::text) THEN
+  RAISE EXCEPTION 'Cancelled Tuition adjustment remained in the pending request register';
  END IF;
  IF NOT EXISTS(SELECT 1 FROM public.tuition_installments WHERE account_id=acc AND installment_type='discount' AND original_amount=-60000) THEN RAISE EXCEPTION 'Discount adjustment missing'; END IF;
  SELECT id INTO inst2 FROM public.tuition_installments WHERE account_id=acc AND sequence_no=2;
