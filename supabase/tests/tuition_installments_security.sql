@@ -182,7 +182,7 @@ BEGIN
  EXCEPTION WHEN insufficient_privilege THEN rejected:=true;
  END;
  IF NOT rejected THEN RAISE EXCEPTION 'Legacy one-step adjustment RPC bypassed independent approval';END IF;
- req:=public.request_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Approved early payment discount','POLICY-TEST');
+ req:=public.request_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-08-01',NULL,'Approved early payment discount','POLICY-TEST');
 
  IF NOT EXISTS(SELECT 1 FROM public.tuition_adjustment_requests WHERE id=req
    AND adjustment_policy_setting_id=current_setting('test.tuition_adjustment_policy_setting_id')::uuid
@@ -245,7 +245,7 @@ BEGIN
  IF EXISTS(SELECT 1 FROM jsonb_array_elements(register) AS request_row(item) WHERE item->>'id'=req3::text) THEN
   RAISE EXCEPTION 'Cancelled Tuition adjustment remained in the pending request register';
  END IF;
- IF NOT EXISTS(SELECT 1 FROM public.tuition_installments WHERE account_id=acc AND installment_type='discount' AND original_amount=-60000) THEN RAISE EXCEPTION 'Discount adjustment missing'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.tuition_installments WHERE account_id=acc AND installment_type='discount' AND original_amount=-60000 AND due_date=DATE '2026-09-01') THEN RAISE EXCEPTION 'Approved adjustment did not retain the original installment due date'; END IF;
  SELECT id INTO inst2 FROM public.tuition_installments WHERE account_id=acc AND sequence_no=2;
  rejected:=false;BEGIN PERFORM public.request_tuition_adjustment(acc,inst2,'increase','percentage',5,DATE '2027-02-01',NULL,'Out of period increase test','POLICY-TEST');EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Tuition increase outside its effective month was accepted';END IF;
