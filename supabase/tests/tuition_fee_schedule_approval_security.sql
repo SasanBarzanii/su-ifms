@@ -5,6 +5,16 @@ VALUES
  ('bbbbbbbb-6000-4000-8000-000000000021','authenticated','authenticated','fee-manager@example.invalid','','{}','{}',now(),now()),
  ('bbbbbbbb-6000-4000-8000-000000000022','authenticated','authenticated','fee-approver@example.invalid','','{}','{}',now(),now());
 
+INSERT INTO public.institutional_policy_settings(
+ setting_key,category,label,value_text,value_type,effective_from,effective_to,version,status,
+ created_by,approved_by,approved_at,approval_reference
+) VALUES (
+ 'tuition.options','Student Finance','Synthetic Tuition options',
+ '{"currencies":[{"value":"IQD","label_en":"Iraqi dinar"}],"payment_methods":[{"value":"cash","label_en":"Cash"},{"value":"bank_transfer","label_en":"Bank transfer"},{"value":"pos","label_en":"POS"},{"value":"other","label_en":"Other"}]}',
+ 'json',DATE '2026-01-01',NULL,9001,'active',
+ 'bbbbbbbb-6000-4000-8000-000000000021','bbbbbbbb-6000-4000-8000-000000000022',now(),'SYNTHETIC-TUITION-OPTIONS'
+);
+
 INSERT INTO public.permissions(module,action,description) VALUES
  ('student_finance','view','test'),('student_finance','create','test'),('student_finance','manage_enrollments','test'),
  ('tuition','view','test'),('tuition','manage_schedules','test'),('tuition','approve_schedules','test'),
