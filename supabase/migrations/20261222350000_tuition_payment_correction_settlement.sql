@@ -150,7 +150,7 @@ BEGIN
   OR NOT public.has_permission('tuition','view') OR NOT public.has_permission('student_finance','view') THEN
   RAISE EXCEPTION 'Payment-correction settlement confirmation permission required.' USING ERRCODE='42501';
  END IF;
- IF p_execution_event IS NULL OR p_outcome NOT IN('confirmed','failed')
+ IF p_execution_event IS NULL OR p_outcome IS NULL OR p_outcome NOT IN('confirmed','failed')
   OR p_decision_reference IS NULL OR length(btrim(p_decision_reference)) NOT BETWEEN 1 AND 120
   OR (p_evidence_reference IS NOT NULL AND length(p_evidence_reference)>1024) THEN
   RAISE EXCEPTION 'A valid execution attempt, settlement outcome and decision reference are required.' USING ERRCODE='22023';
@@ -189,15 +189,14 @@ REVOKE ALL ON FUNCTION private.tuition_payment_correction_effective_amount(uuid,
 
 CREATE OR REPLACE FUNCTION private.tuition_payment_net_paid_for_installment(p_installment uuid)
 RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $function$
- SELECT COALESCE(sum(p.amount),0)
-  - COALESCE(sum(CASE WHEN e.event_type IN('refund','payment_reversal')
+ SELECT
+  COALESCE((SELECT sum(p.amount) FROM public.tuition_payments p WHERE p.installment_id=p_installment),0)
+  - COALESCE((SELECT sum(e.amount) FROM public.tuition_payment_correction_events e
+    JOIN public.tuition_payments p ON p.id=e.payment_id
+    WHERE p.installment_id=p_installment AND e.event_type IN('refund','payment_reversal')
      AND (private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='approval'
       OR EXISTS(SELECT 1 FROM public.tuition_payment_correction_settlement_events x
-       WHERE x.correction_event_id=e.id AND x.action='settlement_confirmed'))
-    THEN e.amount ELSE 0 END),0)
- FROM public.tuition_payments p
- LEFT JOIN public.tuition_payment_correction_events e ON e.payment_id=p.id
- WHERE p.installment_id=p_installment;
+       WHERE x.correction_event_id=e.id AND x.action='settlement_confirmed'))),0);
 $function$;
 ALTER FUNCTION private.tuition_payment_net_paid_for_installment(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.tuition_payment_net_paid_for_installment(uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -301,7 +300,7 @@ BEGIN
    (r.status='pending' AND r.requested_by=auth.uid()) AS can_cancel,
    (r.status='pending' AND public.has_permission('tuition','approve_payment_corrections') AND r.requested_by<>auth.uid()) AS can_approve,
    (ce.id IS NOT NULL AND private.tuition_payment_correction_effective_stage(ce.policy_setting_id,ce.event_type)='settlement_confirmation'
-    AND latest.execution_event_id IS NULL AND NOT EXISTS(SELECT 1 FROM public.tuition_payment_correction_settlement_events z WHERE z.correction_event_id=ce.id AND z.action='settlement_confirmed')
+    AND (latest.execution_event_id IS NULL OR latest.settlement_status='failed') AND NOT EXISTS(SELECT 1 FROM public.tuition_payment_correction_settlement_events z WHERE z.correction_event_id=ce.id AND z.action='settlement_confirmed')
     AND public.has_permission('tuition','record_payment_correction_execution')) AS can_execute,
    (latest.execution_event_id IS NOT NULL AND latest.settlement_status='awaiting_confirmation'
     AND latest.execution_actor_id<>auth.uid() AND public.has_permission('tuition','confirm_payment_correction_settlement')) AS can_confirm
