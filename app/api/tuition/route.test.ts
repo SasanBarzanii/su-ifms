@@ -11,6 +11,9 @@ vi.mock("@/src/lib/authorization", () => ({ requirePermission: requirePermission
 import { POST } from "./route";
 
 const planId = "11111111-1111-4111-8111-111111111111";
+const requestId = "22222222-2222-4222-8222-222222222222";
+const accountId = "33333333-3333-4333-8333-333333333333";
+const installmentId = "44444444-4444-4444-8444-444444444444";
 const request = (body: unknown) =>
   new Request("http://localhost/api/tuition", {
     method: "POST",
@@ -54,6 +57,75 @@ describe("Tuition installment plan approval API", () => {
     expect(rpcMock).toHaveBeenCalledWith("activate_tuition_installment_plan", {
       p_id: planId,
       p_approval_reference: "PLAN-APPROVAL-001",
+    });
+  });
+});
+
+
+describe("Tuition adjustment maker-checker API", () => {
+  it("creates an adjustment request without applying it directly", async () => {
+    const response = await POST(request({
+      action: "adjust",
+      account_id: accountId,
+      installment_id: installmentId,
+      type: "discount",
+      calculation: "percentage",
+      rate: "10",
+      effective_from: "2026-09-01",
+      effective_to: "",
+      reason: "Approved student discount request",
+      policy_reference: "POLICY-REF",
+    }));
+    expect(requirePermissionMock).toHaveBeenCalledWith("tuition", "adjust");
+    expect(response.status).toBe(200);
+    expect(rpcMock).toHaveBeenCalledWith("request_tuition_adjustment", {
+      p_account: accountId,
+      p_installment: installmentId,
+      p_type: "discount",
+      p_calc: "percentage",
+      p_rate: "10",
+      p_from: "2026-09-01",
+      p_to: null,
+      p_reason: "Approved student discount request",
+      p_policy: "POLICY-REF",
+    });
+  });
+
+  it("requires the independent adjustment approval permission", async () => {
+    requirePermissionMock.mockResolvedValue(false);
+    const response = await POST(request({
+      action: "approve_adjustment",
+      id: requestId,
+      approval_reference: "ADJUSTMENT-APPROVAL-001",
+    }));
+    expect(requirePermissionMock).toHaveBeenCalledWith("tuition", "approve_adjustments");
+    expect(response.status).toBe(403);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
+  it("approves an adjustment request through the separate approval RPC", async () => {
+    const response = await POST(request({
+      action: "approve_adjustment",
+      id: requestId,
+      approval_reference: "ADJUSTMENT-APPROVAL-001",
+    }));
+    expect(response.status).toBe(200);
+    expect(rpcMock).toHaveBeenCalledWith("approve_tuition_adjustment_request", {
+      p_request: requestId,
+      p_approval_reference: "ADJUSTMENT-APPROVAL-001",
+    });
+  });
+
+  it("rejects an adjustment request with a recorded reason", async () => {
+    const response = await POST(request({
+      action: "reject_adjustment",
+      id: requestId,
+      rejection_reason: "Required evidence was not supplied",
+    }));
+    expect(response.status).toBe(200);
+    expect(rpcMock).toHaveBeenCalledWith("reject_tuition_adjustment_request", {
+      p_request: requestId,
+      p_rejection_reason: "Required evidence was not supplied",
     });
   });
 });
