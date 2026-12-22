@@ -63,9 +63,9 @@ VALUES('40f00000-0000-4000-8000-000000000034','40f00000-0000-4000-8000-000000000
 INSERT INTO public.payroll_runs(id,org_unit_id,period_id,currency_code,kind,created_by,status)
 VALUES
  ('40f00000-0000-4000-8000-000000000035','40f00000-0000-4000-8000-000000000010','40f00000-0000-4000-8000-000000000033','IQD',
-   'regular','40f00000-0000-4000-8000-000000000001','approved'),
+   'regular','40f00000-0000-4000-8000-000000000001','draft'),
  ('40f00000-0000-4000-8000-000000000036','40f00000-0000-4000-8000-000000000010','40f00000-0000-4000-8000-000000000033','IQD',
-   'supplementary','40f00000-0000-4000-8000-000000000001','approved');
+   'supplementary','40f00000-0000-4000-8000-000000000001','draft');
 INSERT INTO public.payroll_run_results(id,run_id,employee_id,employee_number,employee_name,gross_pay,deductions,net_pay,employer_contributions)
 VALUES
  ('40f00000-0000-4000-8000-000000000040','40f00000-0000-4000-8000-000000000035','40f00000-0000-4000-8000-000000000012',
@@ -76,6 +76,19 @@ INSERT INTO public.payroll_result_lines(result_id,component_code,component_kind,
 SELECT r.id,x.code,x.kind,x.amount,'40f00000-0000-4000-8000-000000000034'::uuid FROM public.payroll_run_results r
 CROSS JOIN (VALUES ('salary','earning',200.55),('tax','deduction',13.20),('employer','employer_contribution',21.45)) x(code,kind,amount)
 WHERE r.id IN ('40f00000-0000-4000-8000-000000000040','40f00000-0000-4000-8000-000000000041');
+-- Start the finance assertions from an approved, frozen Payroll snapshot.
+UPDATE public.payroll_runs SET status='approved'
+WHERE id IN ('40f00000-0000-4000-8000-000000000035','40f00000-0000-4000-8000-000000000036');
+DO $$
+BEGIN
+  BEGIN
+    UPDATE public.payroll_run_results SET employee_name='Unexpected edit'
+    WHERE id='40f00000-0000-4000-8000-000000000040';
+    RAISE EXCEPTION 'Finance fixture did not freeze approved Payroll results';
+  EXCEPTION WHEN check_violation THEN
+    IF SQLERRM<>'payroll_transition_invalid' THEN RAISE; END IF;
+  END;
+END $$;
 
 DO $$
 BEGIN
