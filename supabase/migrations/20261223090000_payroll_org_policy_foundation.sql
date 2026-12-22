@@ -127,11 +127,39 @@ CREATE TABLE public.payroll_run_inputs(
  reference text NOT NULL CHECK(length(btrim(reference)) BETWEEN 1 AND 240),
  created_by uuid NOT NULL REFERENCES auth.users(id), created_at timestamptz NOT NULL DEFAULT now(),
  approved_by uuid REFERENCES auth.users(id), approved_at timestamptz,
+ voided_by uuid REFERENCES auth.users(id),voided_at timestamptz,void_reason text CHECK(length(void_reason)<=1000),
  CHECK((amount IS NULL)<>(quantity IS NULL)),
- CHECK(approved_by IS NULL OR approved_by<>created_by),
- UNIQUE(run_id,employee_id,component_code,reference)
+ CHECK(approved_by IS NULL OR approved_by<>created_by)
 );
+CREATE UNIQUE INDEX payroll_input_reference_idx ON public.payroll_run_inputs(run_id,employee_id,component_code,reference) WHERE voided_at IS NULL;
 CREATE INDEX payroll_inputs_run_idx ON public.payroll_run_inputs(run_id,employee_id);
+
+CREATE TABLE private.payroll_recovery_plans(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ org_unit_id uuid NOT NULL REFERENCES public.organizational_units(id) ON DELETE RESTRICT,
+ employee_id uuid NOT NULL REFERENCES public.hr_employees(id) ON DELETE RESTRICT,
+ currency_code varchar(3) NOT NULL REFERENCES public.currencies(currency_code),
+ kind text NOT NULL CHECK(kind IN ('loan','advance')),
+ originated_on date NOT NULL,origination_reference text NOT NULL CHECK(length(btrim(origination_reference)) BETWEEN 1 AND 240),
+ principal numeric(28,8) NOT NULL CHECK(principal>0),
+ component_code text NOT NULL CHECK(component_code ~ '^[A-Za-z0-9_.-]{1,80}$'),
+ created_by uuid NOT NULL REFERENCES auth.users(id),created_at timestamptz NOT NULL DEFAULT now(),
+ approved_by uuid REFERENCES auth.users(id),approved_at timestamptz,
+ CHECK(approved_by IS NULL OR approved_by<>created_by),
+ UNIQUE(employee_id,origination_reference)
+);
+CREATE INDEX payroll_recovery_org_idx ON private.payroll_recovery_plans(org_unit_id,employee_id);
+CREATE TABLE private.payroll_recovery_installments(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ plan_id uuid NOT NULL REFERENCES private.payroll_recovery_plans(id) ON DELETE RESTRICT,
+ due_on date NOT NULL,amount numeric(28,8) NOT NULL CHECK(amount>0),
+ UNIQUE(plan_id,due_on)
+);
+ALTER TABLE public.payroll_run_inputs
+ ADD COLUMN recovery_installment_id uuid REFERENCES private.payroll_recovery_installments(id) ON DELETE RESTRICT,
+ ADD COLUMN historical_period_id uuid REFERENCES public.payroll_periods(id) ON DELETE RESTRICT,
+ ADD CHECK(recovery_installment_id IS NULL OR historical_period_id IS NULL);
+CREATE UNIQUE INDEX payroll_input_recovery_run_idx ON public.payroll_run_inputs(run_id,recovery_installment_id) WHERE recovery_installment_id IS NOT NULL AND voided_at IS NULL;
 
 CREATE TABLE private.payroll_attendance_links(
  run_id uuid NOT NULL REFERENCES public.payroll_runs(id) ON DELETE RESTRICT,
@@ -142,6 +170,15 @@ CREATE TABLE private.payroll_attendance_links(
  PRIMARY KEY(run_id,handoff_period_id)
 );
 CREATE INDEX payroll_attendance_handoff_idx ON private.payroll_attendance_links(batch_id,run_id);
+-- Upstream Attendance only exports initial batches with a monetary item. Payroll also needs
+-- independent evidence of approved no-impact windows, without treating them as deductions.
+CREATE TABLE private.payroll_no_impact_coverage(
+ run_id uuid NOT NULL REFERENCES public.payroll_runs(id) ON DELETE RESTRICT,
+ employee_id uuid NOT NULL REFERENCES public.hr_employees(id) ON DELETE RESTRICT,
+ attendance_period_id uuid NOT NULL REFERENCES public.attendance_financial_impact_periods(id) ON DELETE RESTRICT,
+ recorded_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(run_id,employee_id)
+);
 CREATE TABLE private.payroll_attendance_consumption(
  handoff_period_id uuid NOT NULL REFERENCES public.attendance_payroll_handoff_periods(id) ON DELETE RESTRICT,
  run_id uuid NOT NULL REFERENCES public.payroll_runs(id) ON DELETE RESTRICT,
@@ -205,7 +242,7 @@ DO $$
 DECLARE n text; q text;
 BEGIN
  FOREACH n IN ARRAY ARRAY['private.payroll_scope_grants','private.payroll_unit_mappings','private.payroll_attendance_links',
-  'private.payroll_attendance_consumption','private.payroll_command_log','public.payroll_policy_versions','public.payroll_compensations',
+  'private.payroll_attendance_consumption','private.payroll_no_impact_coverage','private.payroll_recovery_plans','private.payroll_recovery_installments','private.payroll_command_log','public.payroll_policy_versions','public.payroll_compensations',
   'public.payroll_salary_scales','public.payroll_periods','public.payroll_runs','public.payroll_run_inputs',
   'public.payroll_run_results','public.payroll_result_lines','public.payroll_payments'] LOOP
    q:=format('%I.%I',split_part(n,'.',1),split_part(n,'.',2));
@@ -215,4 +252,3 @@ BEGIN
  END LOOP;
 END $$;
 REVOKE ALL ON FUNCTION private.payroll_permitted(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
-

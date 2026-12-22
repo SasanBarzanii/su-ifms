@@ -43,6 +43,7 @@ BEGIN
  OR COALESCE(p_configuration->>'rounding_method','') NOT IN ('half_up','truncate','ceiling','floor')
  OR COALESCE(p_configuration->>'proration','') NOT IN ('calendar_days','none')
  OR COALESCE(p_configuration->>'attendance','') NOT IN ('required','optional')
+ OR (p_configuration ? 'allow_recovery' AND jsonb_typeof(p_configuration->'allow_recovery')<>'boolean')
  OR jsonb_typeof(p_configuration->'contract_required') IS DISTINCT FROM 'boolean'
  OR jsonb_typeof(p_configuration->'components') IS DISTINCT FROM 'array'
  OR COALESCE(p_configuration->>'base_component_code','') !~ '^[A-Za-z0-9_.-]{1,80}$' THEN
@@ -72,10 +73,11 @@ BEGIN
    IF jsonb_typeof(x)<>'object' OR COALESCE(x->>'code','') !~ '^[A-Za-z0-9_.-]{1,80}$'
      OR length(btrim(COALESCE(x->>'label',''))) NOT BETWEEN 1 AND 160
      OR COALESCE(x->>'kind','') NOT IN ('earning','deduction','employer_contribution')
-     OR COALESCE(x->>'method','') NOT IN ('fixed','rate_base','entered','quantity_rate','attendance','progressive') THEN
+     OR COALESCE(x->>'method','') NOT IN ('fixed','rate_base','entered','quantity_rate','attendance','progressive','recovery') THEN
      RAISE EXCEPTION 'payroll_invalid' USING ERRCODE='22023';
    END IF;
    IF x->>'method' IN ('rate_base','quantity_rate') THEN PERFORM private.payroll_decimal(x->>'rate'); END IF;
+   IF x->>'method'='recovery' AND x->>'kind'<>'deduction' THEN RAISE EXCEPTION 'payroll_invalid' USING ERRCODE='22023'; END IF;
    IF x->>'method'='attendance' AND length(btrim(COALESCE(x->>'event_type',''))) NOT BETWEEN 1 AND 100 THEN
      RAISE EXCEPTION 'payroll_invalid' USING ERRCODE='22023';
    END IF;
@@ -170,12 +172,30 @@ RETURNS text LANGUAGE sql STABLE SET search_path='' AS $$
  SELECT kind FROM predecessors WHERE replaces_run_id IS NULL
 $$;
 
+CREATE FUNCTION private.payroll_no_impact_period(p_employee uuid,p_start date,p_end date)
+RETURNS uuid LANGUAGE sql STABLE SET search_path='' AS $$
+ SELECT fp.id FROM public.attendance_financial_impact_periods fp
+ JOIN public.attendance_financial_impact_period_decisions d ON d.period_id=fp.id AND d.decision='approved'
+ WHERE fp.employee_id=p_employee AND fp.period_start=p_start AND fp.period_end=p_end AND fp.period_status='no_impact'
+   AND cardinality(fp.impact_ids)=0 AND fp.total_amount IS NULL AND fp.currency_code IS NULL AND d.decided_by<>fp.created_by
+   AND NOT EXISTS(SELECT 1 FROM public.attendance_financial_impact_periods newer WHERE newer.employee_id=fp.employee_id
+     AND newer.period_start=fp.period_start AND newer.period_end=fp.period_end AND newer.version>fp.version)
+$$;
+
 CREATE FUNCTION private.payroll_assert_attendance(p_run uuid)
 RETURNS void LANGUAGE plpgsql SET search_path='' AS $$
 BEGIN
  -- Serialize with Attendance calculation/export for every selected employee.
  PERFORM pg_advisory_xact_lock(hashtextextended('attendance-financial-period:'||a.employee_id::text,0))
- FROM (SELECT DISTINCT l.employee_id FROM private.payroll_attendance_links l WHERE l.run_id=p_run ORDER BY l.employee_id) a;
+ FROM (
+   SELECT l.employee_id FROM private.payroll_attendance_links l WHERE l.run_id=p_run
+   UNION SELECT z.employee_id FROM private.payroll_no_impact_coverage z WHERE z.run_id=p_run
+   ORDER BY employee_id
+ ) a;
+ IF EXISTS(SELECT 1 FROM private.payroll_no_impact_coverage z
+    JOIN public.attendance_financial_impact_periods fp ON fp.id=z.attendance_period_id
+    WHERE z.run_id=p_run AND private.payroll_no_impact_period(z.employee_id,fp.period_start,fp.period_end) IS DISTINCT FROM z.attendance_period_id)
+   THEN RAISE EXCEPTION 'payroll_attendance_unready' USING ERRCODE='23514'; END IF;
  IF EXISTS(
    SELECT 1 FROM private.payroll_attendance_links l
    JOIN public.attendance_payroll_handoff_periods h ON h.id=l.handoff_period_id
@@ -190,7 +210,10 @@ BEGIN
      OR EXISTS(SELECT 1 FROM public.attendance_payroll_handoff_items it WHERE it.batch_id=h.batch_id AND it.period_id=h.period_id
         AND (it.currency_code IS DISTINCT FROM h.currency_code OR it.employee_id<>l.employee_id))
      OR EXISTS(SELECT 1 FROM private.payroll_attendance_consumption c
-        WHERE c.handoff_period_id=l.handoff_period_id AND c.run_id<>p_run
+        JOIN public.attendance_payroll_handoff_periods old_h ON old_h.id=c.handoff_period_id
+        JOIN public.attendance_financial_impact_periods old_p ON old_p.id=old_h.period_id
+        WHERE old_p.employee_id=l.employee_id AND old_h.period_end>=h.period_start AND old_h.period_start<=h.period_end
+        AND (c.handoff_period_id=l.handoff_period_id OR old_h.period_status='calculated') AND c.run_id<>p_run
         AND (c.retired_at IS NULL OR NOT private.payroll_predecessor(p_run,c.run_id)))
      OR (a.id IS NOT NULL AND (a.outcome<>'accepted' OR a.external_reference<>'SU-IFMS-PAYROLL:'||l.batch_id::text))
    )
@@ -202,9 +225,10 @@ RETURNS void LANGUAGE plpgsql SET search_path='' AS $$
 DECLARE
  e public.hr_employees%ROWTYPE; p public.payroll_policy_versions%ROWTYPE; c public.payroll_compensations%ROWTYPE;
  s record; i record; x jsonb; r uuid; n numeric; base numeric; base_code text; partial numeric;
- g numeric; d numeric; ec numeric; segments integer; done integer:=0; span integer:=p_period.ends_on-p_period.starts_on+1;
+ g numeric; d numeric; ec numeric; aid uuid; segments integer; done integer:=0; span integer:=p_period.ends_on-p_period.starts_on+1;
  recurring boolean:=private.payroll_root_kind(p_run.id)='regular';
 BEGIN
+ DELETE FROM private.payroll_no_impact_coverage WHERE run_id=p_run.id;
  PERFORM private.payroll_assert_attendance(p_run.id);
  IF EXISTS(SELECT 1 FROM generate_series(0,span-1) a(n)
    WHERE NOT EXISTS(SELECT 1 FROM public.payroll_policy_versions pp WHERE pp.org_unit_id=p_run.org_unit_id
@@ -212,23 +236,24 @@ BEGIN
       AND pp.effective_from<=p_period.starts_on+a.n AND (pp.effective_to IS NULL OR pp.effective_to>=p_period.starts_on+a.n))) THEN
    RAISE EXCEPTION 'payroll_policy_missing' USING ERRCODE='23514';
  END IF;
- IF EXISTS(SELECT 1 FROM public.payroll_run_inputs q WHERE q.run_id=p_run.id AND q.approved_by IS NULL) THEN
+ IF EXISTS(SELECT 1 FROM public.payroll_run_inputs q WHERE q.run_id=p_run.id AND q.approved_by IS NULL AND q.voided_at IS NULL) THEN
    RAISE EXCEPTION 'payroll_inputs_unapproved' USING ERRCODE='23514';
  END IF;
  DELETE FROM public.payroll_result_lines q USING public.payroll_run_results pr
  WHERE q.result_id=pr.id AND pr.run_id=p_run.id;
  DELETE FROM public.payroll_run_results WHERE run_id=p_run.id;
  FOR e IN
-  SELECT he.* FROM public.hr_employees he WHERE 
+  SELECT he.* FROM public.hr_employees he WHERE
     (recurring AND EXISTS(SELECT 1 FROM public.hr_employee_assignments a
-         JOIN private.payroll_unit_mappings m ON m.hr_unit_id=a.organisational_unit_id 
+         JOIN private.payroll_unit_mappings m ON m.hr_unit_id=a.organisational_unit_id
          WHERE a.employee_id=he.id AND a.effective_from<=p_period.ends_on AND m.org_unit_id=p_run.org_unit_id AND m.approved_by IS NOT NULL))
-    OR EXISTS(SELECT 1 FROM public.payroll_run_inputs q WHERE q.run_id=p_run.id AND q.employee_id=he.id)
+    OR EXISTS(SELECT 1 FROM public.payroll_run_inputs q WHERE q.run_id=p_run.id AND q.employee_id=he.id AND q.voided_at IS NULL)
     OR EXISTS(SELECT 1 FROM private.payroll_attendance_links al WHERE al.run_id=p_run.id AND al.employee_id=he.id)
   ORDER BY he.id
  LOOP
   r:=NULL;
   segments:=0;
+  aid:=private.payroll_no_impact_period(e.id,p_period.starts_on,p_period.ends_on);
   IF p_run.kind='final' AND (e.separation_date IS NULL OR e.separation_date>p_period.ends_on) THEN
     RAISE EXCEPTION 'payroll_ineligible' USING ERRCODE='23514';
   END IF;
@@ -236,9 +261,9 @@ BEGIN
    WITH days AS (SELECT p_period.starts_on+a.n AS dt FROM generate_series(0,span-1) a(n)),
    slices AS (
      SELECT dy.dt,pp.id AS policy_id,cp.id AS comp_id,cp.currency_code AS comp_currency,pp.configuration,
-       EXISTS(SELECT 1 FROM private.payroll_attendance_links al JOIN public.attendance_payroll_handoff_periods hp
+       (aid IS NOT NULL OR EXISTS(SELECT 1 FROM private.payroll_attendance_links al JOIN public.attendance_payroll_handoff_periods hp
               ON hp.id=al.handoff_period_id WHERE al.run_id=p_run.id AND al.employee_id=e.id
-              AND dy.dt BETWEEN hp.period_start AND hp.period_end) AS attendance_covered
+              AND dy.dt BETWEEN hp.period_start AND hp.period_end)) AS attendance_covered
      FROM days dy
      CROSS JOIN LATERAL (SELECT pv.id,pv.configuration FROM public.payroll_policy_versions pv WHERE pv.org_unit_id=p_run.org_unit_id
        AND pv.currency_code=p_run.currency_code AND pv.approved_by IS NOT NULL AND pv.effective_from<=dy.dt
@@ -267,6 +292,9 @@ BEGIN
    IF r IS NULL THEN
     INSERT INTO public.payroll_run_results(run_id,employee_id,employee_number,employee_name)
       VALUES(p_run.id,e.id,e.employee_number,e.full_name) RETURNING id INTO r;
+    IF aid IS NOT NULL THEN
+      INSERT INTO private.payroll_no_impact_coverage(run_id,employee_id,attendance_period_id) VALUES(p_run.id,e.id,aid);
+    END IF;
    END IF;
    IF NOT recurring THEN CONTINUE; END IF;
    segments:=segments+1;
@@ -274,6 +302,9 @@ BEGIN
       SELECT 1 FROM public.payroll_result_lines rl JOIN public.payroll_policy_versions pv ON pv.id=rl.policy_id
       WHERE rl.result_id=r AND pv.configuration->>'proration'='none'
    )) THEN RAISE EXCEPTION 'payroll_policy_missing' USING ERRCODE='23514',DETAIL='proration_required_for_multiple_effective_versions'; END IF;
+   IF p.configuration->>'proration'='none' AND EXISTS(
+      SELECT 1 FROM generate_series(0,span-1) dy(n) WHERE private.payroll_employee_unit(e.id,p_period.starts_on+dy.n)<>p_run.org_unit_id
+   ) THEN RAISE EXCEPTION 'payroll_policy_missing' USING ERRCODE='23514',DETAIL='proration_required_for_cross_unit_transfer'; END IF;
    partial:=CASE WHEN p.configuration->>'proration'='none' THEN span ELSE s.days END;
    base_code:=p.configuration->>'base_component_code';
    SELECT private.payroll_decimal(v->>'amount') INTO base FROM jsonb_array_elements(c.components) v WHERE v->>'code'=base_code;
@@ -293,17 +324,17 @@ BEGIN
    END LOOP;
   END LOOP;
   IF r IS NULL THEN
-   IF EXISTS(SELECT 1 FROM public.payroll_run_inputs q WHERE q.run_id=p_run.id AND q.employee_id=e.id)
+   IF EXISTS(SELECT 1 FROM public.payroll_run_inputs q WHERE q.run_id=p_run.id AND q.employee_id=e.id AND q.voided_at IS NULL)
        OR EXISTS(SELECT 1 FROM private.payroll_attendance_links al WHERE al.run_id=p_run.id AND al.employee_id=e.id) THEN
      RAISE EXCEPTION 'payroll_ineligible' USING ERRCODE='23514',DETAIL=e.employee_number;
    END IF;
    CONTINUE;
   END IF;
   FOR i IN
-   SELECT q.id,q.component_code,q.amount,q.quantity,q.effective_on,NULL::uuid AS item_id,NULL::text AS event_type,NULL::text AS source_mode
-   FROM public.payroll_run_inputs q WHERE q.run_id=p_run.id AND q.employee_id=e.id
+   SELECT q.id,q.component_code,q.amount,q.quantity,q.effective_on,NULL::uuid AS item_id,NULL::text AS event_type,NULL::text AS source_mode,q.recovery_installment_id,q.historical_period_id
+   FROM public.payroll_run_inputs q WHERE q.run_id=p_run.id AND q.employee_id=e.id AND q.voided_at IS NULL
    UNION ALL
-   SELECT NULL::uuid,NULL::text,ai.proposed_amount,NULL::numeric,ai.attendance_date,ai.id,ai.event_type,ai.source_mode
+   SELECT NULL::uuid,NULL::text,ai.proposed_amount,NULL::numeric,ai.attendance_date,ai.id,ai.event_type,ai.source_mode,NULL::uuid,NULL::uuid
    FROM private.payroll_attendance_links al JOIN public.attendance_payroll_handoff_periods hp ON hp.id=al.handoff_period_id
    JOIN public.attendance_payroll_handoff_items ai ON ai.batch_id=al.batch_id AND ai.period_id=hp.period_id
    WHERE al.run_id=p_run.id AND ai.employee_id=e.id AND ai.currency_code=p_run.currency_code
@@ -320,15 +351,20 @@ BEGIN
      RAISE EXCEPTION 'payroll_ineligible' USING ERRCODE='23514',DETAIL=e.employee_number;
    END IF;
    SELECT v INTO x FROM jsonb_array_elements(p.configuration->'components') v
-     WHERE (i.item_id IS NULL AND v->>'code'=i.component_code AND v->>'method' IN ('entered','quantity_rate'))
+     WHERE (i.item_id IS NULL AND v->>'code'=i.component_code AND v->>'method' IN ('entered','quantity_rate','recovery'))
         OR (i.item_id IS NOT NULL AND v->>'method'='attendance' AND v->>'event_type'=i.event_type);
-   IF x IS NULL OR (x->>'method'='entered' AND i.amount IS NULL) OR (x->>'method'='quantity_rate' AND i.quantity IS NULL) THEN
+   IF x IS NULL OR (x->>'method' IN ('entered','recovery') AND i.amount IS NULL) OR (x->>'method'='quantity_rate' AND i.quantity IS NULL) THEN
      RAISE EXCEPTION 'payroll_policy_missing' USING ERRCODE='23514',DETAIL=COALESCE(i.component_code,i.event_type);
    END IF;
+   IF (x->>'method'='recovery')<>(i.recovery_installment_id IS NOT NULL)
+      OR (i.recovery_installment_id IS NOT NULL AND ((p.configuration->>'allow_recovery')::boolean IS DISTINCT FROM true
+       OR x->>'kind'<>'deduction' OR private.payroll_round(i.amount,p.configuration)<>i.amount))
+      THEN RAISE EXCEPTION 'payroll_policy_missing' USING ERRCODE='23514',DETAIL='recovery_rule_required'; END IF;
    n:=CASE WHEN x->>'method'='quantity_rate' THEN i.quantity*private.payroll_decimal(x->>'rate') ELSE i.amount END;
    INSERT INTO public.payroll_result_lines(result_id,component_code,component_kind,amount,policy_id,source_input_id,attendance_item_id,detail)
    VALUES(r,x->>'code',x->>'kind',CASE WHEN i.item_id IS NOT NULL THEN n ELSE private.payroll_round(n,p.configuration) END,p.id,i.id,i.item_id,
-       jsonb_build_object('effective_on',i.effective_on,'source_mode',i.source_mode,'method',x->>'method'));
+       jsonb_build_object('effective_on',i.effective_on,'source_mode',i.source_mode,'method',x->>'method','recovery_installment_id',i.recovery_installment_id,
+         'historical_period_id',i.historical_period_id));
   END LOOP;
   SELECT COALESCE(sum(amount) FILTER (WHERE component_kind='earning'),0),
          COALESCE(sum(amount) FILTER (WHERE component_kind='deduction'),0),
@@ -355,7 +391,7 @@ DECLARE
  asof date:=(p_payload->>'effective_on')::date; code text:=btrim(p_payload->>'component_code');
  cur text:=btrim(p_payload->>'currency_code'); kind_ text:=p_payload->>'kind';
  ref text:=btrim(p_payload->>'reference'); reason text:=btrim(p_payload->>'reason');
- next_ text; added int;
+ next_ text; prior_period uuid:=(p_payload->>'historical_period_id')::uuid;
 BEGIN
  IF length(ref)>240 OR length(reason)>1000 THEN RAISE EXCEPTION 'payroll_invalid' USING ERRCODE='22023'; END IF;
  IF p_action='open_period' THEN
@@ -404,21 +440,32 @@ BEGIN
    RETURN jsonb_build_object('id',id,'status','draft');
  END IF;
  IF r.id IS NULL THEN RAISE EXCEPTION 'payroll_invalid' USING ERRCODE='22023'; END IF;
- IF p_action IN ('add_input','approve_input','attach_attendance','detach_attendance') THEN
+ IF p_action IN ('add_input','approve_input','void_input','attach_attendance','detach_attendance') THEN
    IF r.status NOT IN ('draft','calculated','rejected') THEN RAISE EXCEPTION 'payroll_transition_invalid' USING ERRCODE='23514'; END IF;
    IF p_action='add_input' THEN
-     IF code IS NULL OR code !~ '^[A-Za-z0-9_.-]{1,80}$' OR COALESCE(ref,'')='' OR asof IS NULL
+     IF code IS NULL OR code !~ '^[A-Za-z0-9_.-]{1,80}$' OR COALESCE(ref,'')='' OR ref LIKE 'SU-IFMS-RECOVERY:%' OR asof IS NULL
         OR asof NOT BETWEEN per.starts_on AND per.ends_on OR private.payroll_employee_unit(employee,asof) IS DISTINCT FROM p_org
         OR ((p_payload->>'amount' IS NULL)=(p_payload->>'quantity' IS NULL)) THEN
        RAISE EXCEPTION 'payroll_invalid' USING ERRCODE='22023';
      END IF;
-     INSERT INTO public.payroll_run_inputs(run_id,employee_id,component_code,effective_on,amount,quantity,reference,created_by)
+     IF prior_period IS NOT NULL AND NOT EXISTS(
+       SELECT 1 FROM public.payroll_periods pp JOIN public.payroll_runs prev ON prev.period_id=pp.id
+       JOIN public.payroll_run_results pr ON pr.run_id=prev.id
+       WHERE pp.id=prior_period AND pp.org_unit_id=p_org AND pp.ends_on<per.starts_on AND pr.employee_id=employee
+        AND prev.currency_code=r.currency_code AND prev.status IN ('finalized','payment_prepared','payment_authorized','settled','reconciled')
+     ) THEN RAISE EXCEPTION 'payroll_invalid' USING ERRCODE='22023'; END IF;
+     INSERT INTO public.payroll_run_inputs(run_id,employee_id,component_code,effective_on,amount,quantity,reference,created_by,historical_period_id)
      VALUES(r.id,employee,code,asof,CASE WHEN p_payload->>'amount' IS NOT NULL THEN private.payroll_decimal(p_payload->>'amount') END,
-         CASE WHEN p_payload->>'quantity' IS NOT NULL THEN private.payroll_decimal(p_payload->>'quantity') END,ref,p_actor)
+         CASE WHEN p_payload->>'quantity' IS NOT NULL THEN private.payroll_decimal(p_payload->>'quantity') END,ref,p_actor,prior_period)
      RETURNING payroll_run_inputs.id INTO id;
    ELSIF p_action='approve_input' THEN
      UPDATE public.payroll_run_inputs q SET approved_by=p_actor,approved_at=now() WHERE q.id=(p_payload->>'input_id')::uuid
-       AND q.run_id=r.id AND q.approved_by IS NULL AND q.created_by<>p_actor RETURNING q.id INTO id;
+       AND q.run_id=r.id AND q.voided_at IS NULL AND q.approved_by IS NULL AND q.created_by<>p_actor RETURNING q.id INTO id;
+     IF id IS NULL THEN RAISE EXCEPTION 'payroll_independent_actor_required' USING ERRCODE='23514'; END IF;
+   ELSIF p_action='void_input' THEN
+     IF COALESCE(reason,'')='' THEN RAISE EXCEPTION 'payroll_invalid' USING ERRCODE='22023'; END IF;
+     UPDATE public.payroll_run_inputs q SET voided_at=now(),voided_by=p_actor,void_reason=reason
+      WHERE q.id=(p_payload->>'input_id')::uuid AND q.run_id=r.id AND q.voided_at IS NULL AND q.created_by<>p_actor RETURNING q.id INTO id;
      IF id IS NULL THEN RAISE EXCEPTION 'payroll_independent_actor_required' USING ERRCODE='23514'; END IF;
    ELSIF p_action='detach_attendance' THEN
      DELETE FROM private.payroll_attendance_links al WHERE al.run_id=r.id AND al.batch_id=batch;
@@ -460,7 +507,7 @@ BEGIN
  END IF;
  IF p_action IN ('approve_run','reject_run','return_run','finalize_run') THEN
   IF p_actor IN (r.created_by,r.prepared_by,r.submitted_by) OR EXISTS(
-     SELECT 1 FROM public.payroll_run_inputs q WHERE q.run_id=r.id AND q.created_by=p_actor)
+     SELECT 1 FROM public.payroll_run_inputs q WHERE q.run_id=r.id AND q.voided_at IS NULL AND q.created_by=p_actor)
     THEN RAISE EXCEPTION 'payroll_independent_actor_required' USING ERRCODE='23514'; END IF;
   IF (p_action IN ('approve_run','reject_run','return_run') AND r.status<>'submitted')
      OR (p_action='finalize_run' AND r.status<>'approved')
@@ -471,11 +518,11 @@ BEGIN
   IF p_action='finalize_run' THEN
     IF EXISTS(SELECT 1 FROM public.payroll_run_inputs q JOIN private.payroll_input_consumption prior
        ON (prior.employee_id,prior.component_code,prior.reference)=(q.employee_id,q.component_code,q.reference)
-       WHERE q.run_id=r.id AND (prior.retired_at IS NULL OR NOT private.payroll_predecessor(r.id,prior.run_id))) THEN
+       WHERE q.run_id=r.id AND q.voided_at IS NULL AND (prior.retired_at IS NULL OR NOT private.payroll_predecessor(r.id,prior.run_id))) THEN
       RAISE EXCEPTION 'payroll_conflict' USING ERRCODE='23505';
     END IF;
     INSERT INTO private.payroll_input_consumption(employee_id,component_code,reference,run_id,input_id)
-      SELECT q.employee_id,q.component_code,q.reference,r.id,q.id FROM public.payroll_run_inputs q WHERE q.run_id=r.id
+      SELECT q.employee_id,q.component_code,q.reference,r.id,q.id FROM public.payroll_run_inputs q WHERE q.run_id=r.id AND q.voided_at IS NULL
       ORDER BY q.employee_id,q.component_code,q.reference;
     INSERT INTO private.payroll_attendance_consumption(handoff_period_id,run_id)
       SELECT l.handoff_period_id,r.id FROM private.payroll_attendance_links l WHERE l.run_id=r.id ORDER BY l.handoff_period_id;
@@ -643,6 +690,79 @@ BEGIN
  RETURN jsonb_build_object('id',out_id,'status',sval);
 END $$;
 
+CREATE FUNCTION private.payroll_recovery(p_org uuid,p_action text,j jsonb,p_actor uuid)
+RETURNS jsonb LANGUAGE plpgsql SET search_path='' AS $$
+DECLARE
+ rp private.payroll_recovery_plans%ROWTYPE; ri private.payroll_recovery_installments%ROWTYPE;
+ r public.payroll_runs%ROWTYPE; pp public.payroll_periods%ROWTYPE; rule public.payroll_policy_versions%ROWTYPE;
+ p_id uuid; amount_ numeric; total_ numeric:=0; owed numeric; due_ date; original date:=(j->>'originated_on')::date;
+ employee uuid:=(j->>'employee_id')::uuid; cur text:=j->>'currency_code'; kind_ text:=j->>'kind';
+ ref text:=btrim(j->>'origination_reference'); code text:=j->>'component_code'; item jsonb;
+BEGIN
+ IF p_action='draft_recovery_plan' THEN
+  IF original IS NULL OR original>CURRENT_DATE OR COALESCE(length(ref),0) NOT BETWEEN 1 AND 240
+     OR COALESCE(code,'') !~ '^[A-Za-z0-9_.-]{1,80}$' OR COALESCE(kind_,'') NOT IN ('loan','advance')
+     OR private.payroll_employee_unit(employee,original) IS DISTINCT FROM p_org
+     OR jsonb_typeof(j->'installments') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'payroll_invalid' USING ERRCODE='22023';
+  END IF;
+  IF jsonb_array_length(j->'installments') NOT BETWEEN 1 AND 600 THEN
+    RAISE EXCEPTION 'payroll_invalid' USING ERRCODE='22023';
+  END IF;
+  owed:=private.payroll_decimal(j->>'principal');
+  IF owed<=0 THEN RAISE EXCEPTION 'payroll_invalid' USING ERRCODE='22023'; END IF;
+  INSERT INTO private.payroll_recovery_plans(org_unit_id,employee_id,currency_code,kind,originated_on,origination_reference,principal,component_code,created_by)
+  VALUES(p_org,employee,cur,kind_,original,ref,owed,code,p_actor) RETURNING id INTO p_id;
+  FOR item IN SELECT value FROM jsonb_array_elements(j->'installments') LOOP
+    due_:=(item->>'due_on')::date;
+    amount_:=private.payroll_decimal(item->>'amount');
+    IF due_ IS NULL OR due_<original OR amount_<=0 THEN RAISE EXCEPTION 'payroll_invalid' USING ERRCODE='22023'; END IF;
+    total_:=total_+amount_;
+    INSERT INTO private.payroll_recovery_installments(plan_id,due_on,amount) VALUES(p_id,due_,amount_);
+  END LOOP;
+  IF total_<>owed THEN RAISE EXCEPTION 'payroll_invalid' USING ERRCODE='22023',DETAIL='repayment_schedule_must_equal_principal'; END IF;
+  RETURN jsonb_build_object('id',p_id,'status','draft');
+ ELSIF p_action='approve_recovery_plan' THEN
+   SELECT * INTO rp FROM private.payroll_recovery_plans z WHERE z.org_unit_id=p_org AND z.id=(j->>'recovery_plan_id')::uuid
+     AND z.approved_by IS NULL AND z.created_by<>p_actor FOR UPDATE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'payroll_independent_actor_required' USING ERRCODE='23514'; END IF;
+   SELECT * INTO rule FROM public.payroll_policy_versions z WHERE z.org_unit_id=p_org
+    AND z.currency_code=rp.currency_code AND z.approved_by IS NOT NULL AND z.effective_from<=rp.originated_on
+    AND (z.effective_to IS NULL OR z.effective_to>=rp.originated_on)
+    ORDER BY z.effective_from DESC,z.version DESC LIMIT 1;
+   IF rule.id IS NULL OR (rule.configuration->>'allow_recovery')::boolean IS DISTINCT FROM true OR NOT EXISTS(
+      SELECT 1 FROM jsonb_array_elements(rule.configuration->'components') x
+      WHERE x->>'code'=rp.component_code AND x->>'kind'='deduction' AND x->>'method'='recovery') THEN
+      RAISE EXCEPTION 'payroll_policy_missing' USING ERRCODE='23514',DETAIL='recovery_rule_required';
+   END IF;
+   UPDATE private.payroll_recovery_plans SET approved_by=p_actor,approved_at=now() WHERE id=rp.id;
+   RETURN jsonb_build_object('id',rp.id,'status','approved');
+ END IF;
+ SELECT * INTO ri FROM private.payroll_recovery_installments z WHERE z.id=(j->>'installment_id')::uuid;
+ SELECT * INTO rp FROM private.payroll_recovery_plans z WHERE z.id=ri.plan_id AND z.org_unit_id=p_org AND z.approved_by IS NOT NULL;
+ SELECT * INTO r FROM public.payroll_runs z WHERE z.id=(j->>'run_id')::uuid AND z.org_unit_id=p_org AND z.status IN ('draft','calculated','rejected')
+ AND z.currency_code=rp.currency_code FOR UPDATE;
+ SELECT * INTO pp FROM public.payroll_periods z WHERE z.id=r.period_id AND z.status='open';
+ IF ri.id IS NULL OR rp.id IS NULL OR r.id IS NULL OR pp.id IS NULL OR ri.due_on>pp.ends_on THEN
+   RAISE EXCEPTION 'payroll_invalid' USING ERRCODE='22023';
+ END IF;
+ due_:=GREATEST(ri.due_on,pp.starts_on);
+ IF private.payroll_employee_unit(rp.employee_id,due_) IS DISTINCT FROM p_org THEN RAISE EXCEPTION 'payroll_forbidden' USING ERRCODE='42501'; END IF;
+ IF EXISTS(SELECT 1 FROM public.payroll_run_inputs inp JOIN public.payroll_runs previous ON previous.id=inp.run_id
+   WHERE inp.recovery_installment_id=ri.id AND inp.voided_at IS NULL AND inp.run_id<>r.id
+    AND (previous.status NOT IN ('payment_cancelled','reversed') OR NOT private.payroll_predecessor(r.id,previous.id))) THEN
+    RAISE EXCEPTION 'payroll_conflict' USING ERRCODE='23505';
+ END IF;
+ -- The installment inherits the two independently authenticated plan actors.
+ INSERT INTO public.payroll_run_inputs(run_id,employee_id,component_code,effective_on,amount,reference,created_by,approved_by,approved_at,recovery_installment_id)
+ VALUES(r.id,rp.employee_id,rp.component_code,due_,ri.amount,'SU-IFMS-RECOVERY:'||ri.id,rp.created_by,rp.approved_by,rp.approved_at,ri.id)
+ ON CONFLICT DO NOTHING RETURNING id INTO p_id;
+ SELECT COALESCE(p_id,(SELECT z.id FROM public.payroll_run_inputs z WHERE z.run_id=r.id AND z.recovery_installment_id=ri.id AND z.voided_at IS NULL)) INTO p_id;
+ IF p_id IS NULL THEN RAISE EXCEPTION 'payroll_conflict' USING ERRCODE='23505'; END IF;
+ UPDATE public.payroll_runs SET status='draft' WHERE id=r.id AND status<>'draft';
+ RETURN jsonb_build_object('id',p_id,'run_id',r.id,'status','draft');
+END $$;
+
 CREATE FUNCTION private.payroll_execute(p_org uuid,p_action text,p_payload jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE
@@ -660,9 +780,9 @@ BEGIN
  IF token IS NULL THEN RAISE EXCEPTION 'payroll_invalid' USING ERRCODE='22023'; END IF;
  auth_action:=CASE
    WHEN p_action IN ('request_scope_grant','approve_scope_grant','revoke_scope_grant','request_unit_mapping','approve_unit_mapping') THEN 'scope_admin'
-   WHEN p_action IN ('draft_policy','draft_compensation','draft_scale') THEN 'configure'
-   WHEN p_action IN ('approve_policy','approve_compensation','approve_scale','approve_input','approve_run','reject_run','return_run','finalize_run','close_period','reopen_period','reverse_run','cancel_payment') THEN 'approve'
-   WHEN p_action IN ('open_period','create_run','add_input','attach_attendance','detach_attendance','calculate_run','submit_run') THEN 'prepare'
+   WHEN p_action IN ('draft_policy','draft_compensation','draft_scale','draft_recovery_plan') THEN 'configure'
+   WHEN p_action IN ('approve_policy','approve_compensation','approve_scale','approve_input','void_input','approve_run','reject_run','return_run','finalize_run','close_period','reopen_period','reverse_run','cancel_payment','approve_recovery_plan') THEN 'approve'
+   WHEN p_action IN ('open_period','create_run','add_input','attach_attendance','detach_attendance','calculate_run','submit_run','attach_recovery_installment') THEN 'prepare'
    WHEN p_action IN ('prepare_payment','authorize_payment','confirm_settlement','reconcile_run','request_reversal','request_cancel_payment') THEN 'settle'
    END;
  config_action:=p_action IN ('request_scope_grant','approve_scope_grant','revoke_scope_grant','request_unit_mapping','approve_unit_mapping',
@@ -682,7 +802,9 @@ BEGIN
   IF reg.actor=actor AND reg.action=p_action AND reg.request=p_payload THEN RETURN reg.result; END IF;
   RAISE EXCEPTION 'payroll_conflict' USING ERRCODE='23505';
  END IF;
- IF config_action THEN out_json:=private.payroll_save_configuration(p_org,p_action,p_payload,actor);
+ IF p_action IN ('draft_recovery_plan','approve_recovery_plan','attach_recovery_installment')
+  THEN out_json:=private.payroll_recovery(p_org,p_action,p_payload,actor);
+ ELSIF config_action THEN out_json:=private.payroll_save_configuration(p_org,p_action,p_payload,actor);
  ELSE out_json:=private.payroll_move_workflow(p_org,p_action,p_payload,actor); END IF;
  INSERT INTO private.payroll_command_log(org_unit_id,request_id,actor,action,request,result)
  VALUES(p_org,token,actor,p_action,p_payload,out_json) RETURNING id INTO audit_row;
@@ -743,12 +865,22 @@ BEGIN
      FROM public.payroll_compensations v WHERE v.org_unit_id=p_org),'[]'),
   'scales',COALESCE((SELECT jsonb_agg(to_jsonb(v)||jsonb_build_object('status',CASE WHEN v.approved_by IS NOT NULL THEN 'approved' ELSE 'draft' END) ORDER BY v.effective_from DESC)
      FROM public.payroll_salary_scales v WHERE v.org_unit_id=p_org),'[]'),
+  'recovery_plans',COALESCE((SELECT jsonb_agg(to_jsonb(rp)||jsonb_build_object('principal',rp.principal::text,
+     'status',CASE WHEN rp.approved_by IS NULL THEN 'draft' ELSE 'approved' END,
+     'installments',COALESCE((SELECT jsonb_agg(to_jsonb(ri)||jsonb_build_object('amount',ri.amount::text,'status',
+       CASE WHEN EXISTS (SELECT 1 FROM public.payroll_run_inputs inp JOIN public.payroll_runs rr ON rr.id=inp.run_id
+          WHERE inp.recovery_installment_id=ri.id AND inp.voided_at IS NULL AND rr.status IN ('settled','reconciled')) THEN 'recovered'
+        WHEN EXISTS (SELECT 1 FROM public.payroll_run_inputs inp JOIN public.payroll_runs rr ON rr.id=inp.run_id
+          WHERE inp.recovery_installment_id=ri.id AND inp.voided_at IS NULL AND rr.status NOT IN ('payment_cancelled','reversed')) THEN 'attached'
+        ELSE 'scheduled' END)
+       ORDER BY ri.due_on) FROM private.payroll_recovery_installments ri WHERE ri.plan_id=rp.id),'[]'))
+       ORDER BY rp.created_at DESC) FROM private.payroll_recovery_plans rp WHERE rp.org_unit_id=p_org),'[]'),
   'periods',COALESCE((SELECT jsonb_agg(to_jsonb(v) ORDER BY v.starts_on DESC)
      FROM public.payroll_periods v WHERE v.org_unit_id=p_org),'[]'),
   'runs',COALESCE((SELECT jsonb_agg(to_jsonb(v) ORDER BY v.created_at DESC)
      FROM public.payroll_runs v WHERE v.org_unit_id=p_org AND v.period_id=p_period),'[]'),
   'inputs',COALESCE((SELECT jsonb_agg(to_jsonb(v)||jsonb_build_object('amount',v.amount::text,'quantity',v.quantity::text,
-        'status',CASE WHEN v.approved_by IS NOT NULL THEN 'approved' ELSE 'draft' END) ORDER BY v.created_at DESC)
+        'status',CASE WHEN v.voided_at IS NOT NULL THEN 'voided' WHEN v.approved_by IS NOT NULL THEN 'approved' ELSE 'draft' END) ORDER BY v.created_at DESC)
      FROM public.payroll_run_inputs v JOIN public.payroll_runs rr ON rr.id=v.run_id WHERE rr.org_unit_id=p_org AND rr.period_id=p_period),'[]'),
   'results',COALESCE((SELECT jsonb_agg(to_jsonb(v)||jsonb_build_object('gross_pay',v.gross_pay::text,'deductions',v.deductions::text,
        'net_pay',v.net_pay::text,'employer_contributions',v.employer_contributions::text,
@@ -770,6 +902,9 @@ BEGIN
       SELECT DISTINCT al.run_id,al.batch_id FROM private.payroll_attendance_links al
       JOIN public.payroll_runs rr ON rr.id=al.run_id WHERE rr.org_unit_id=p_org AND rr.period_id=p_period
     ) z),'[]'),
+  'attendance_no_impact',COALESCE((SELECT jsonb_agg(to_jsonb(z) ORDER BY z.employee_id)
+     FROM private.payroll_no_impact_coverage z JOIN public.payroll_runs rr ON rr.id=z.run_id
+     WHERE rr.org_unit_id=p_org AND rr.period_id=p_period),'[]'),
   'audit',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',g.id,'actor',g.actor,'action',g.action,'result',g.result,
         'created_at',g.created_at) ORDER BY g.created_at DESC)
      FROM (SELECT * FROM private.payroll_command_log l WHERE l.org_unit_id=p_org
@@ -791,9 +926,9 @@ $$;
 REVOKE ALL ON FUNCTION private.payroll_decimal(text),private.payroll_round(numeric,jsonb),
  private.payroll_validate_config(jsonb),private.payroll_validate_components(jsonb),private.payroll_progressive(numeric,jsonb),
  private.payroll_employee_unit(uuid,date),private.payroll_eligible(public.hr_employees,date,jsonb,boolean),
- private.payroll_predecessor(uuid,uuid),private.payroll_root_kind(uuid),private.payroll_assert_attendance(uuid),private.payroll_calculate(public.payroll_runs,public.payroll_periods),
+ private.payroll_predecessor(uuid,uuid),private.payroll_root_kind(uuid),private.payroll_no_impact_period(uuid,date,date),private.payroll_assert_attendance(uuid),private.payroll_calculate(public.payroll_runs,public.payroll_periods),
  private.payroll_move_workflow(uuid,text,jsonb,uuid),private.payroll_save_configuration(uuid,text,jsonb,uuid),
- private.payroll_execute(uuid,text,jsonb),private.payroll_read(uuid,uuid)
+ private.payroll_recovery(uuid,text,jsonb,uuid),private.payroll_execute(uuid,text,jsonb),private.payroll_read(uuid,uuid)
 FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.payroll_workspace(uuid,uuid),public.payroll_workflow(uuid,text,jsonb)
 FROM PUBLIC,anon,authenticated,service_role;
