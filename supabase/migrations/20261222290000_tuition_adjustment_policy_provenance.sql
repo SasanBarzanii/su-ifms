@@ -45,6 +45,19 @@ CREATE INDEX tuition_adjustment_requests_adjustment_policy_idx
 CREATE INDEX tuition_adjustment_requests_currency_policy_idx
   ON public.tuition_adjustment_requests(currency_policy_setting_id);
 
+DROP POLICY IF EXISTS tuition_adjustment_requests_select ON public.tuition_adjustment_requests;
+CREATE POLICY tuition_adjustment_requests_select
+  ON public.tuition_adjustment_requests
+  FOR SELECT TO authenticated
+  USING (
+    public.has_permission('tuition','view')
+    AND public.has_permission('student_finance','view')
+    AND (
+      public.has_permission('tuition','approve_adjustments')
+      OR requested_by = (SELECT auth.uid())
+    )
+  );
+
 CREATE OR REPLACE FUNCTION private.tuition_adjustment_policy_setting_id(p_on_date date)
 RETURNS uuid
 LANGUAGE sql
@@ -589,7 +602,11 @@ BEGIN
   JOIN public.student_tuition_accounts AS a ON a.id = r.account_id
   JOIN public.students AS s ON s.id = a.student_id
   JOIN public.tuition_installments AS i ON i.id = r.installment_id
-  WHERE p_status IS NULL OR r.status = p_status;
+  WHERE (p_status IS NULL OR r.status = p_status)
+    AND (
+      public.has_permission('tuition','approve_adjustments')
+      OR r.requested_by = (SELECT auth.uid())
+    );
 
   RETURN v_rows;
 END;
