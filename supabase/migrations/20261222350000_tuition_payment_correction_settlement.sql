@@ -222,7 +222,7 @@ BEGIN
  INTO reversal_pending;
  SELECT CASE WHEN EXISTS(SELECT 1 FROM public.tuition_payment_correction_events WHERE payment_id=p_payment AND event_type='receipt_void') THEN 'voided'
   WHEN reversed>0 THEN 'reversed' WHEN refunded>0 AND refunded>=(SELECT amount FROM public.tuition_payments WHERE id=p_payment) THEN 'refunded'
-  WHEN refunded>0 THEN 'partially_refunded' WHEN reversal_pending THEN 'reversal_pending_settlement' WHEN refund_pending THEN 'refund_pending_settlement' ELSE 'valid' END INTO v_receipt_status;
+  WHEN refund_pending AND refunded>0 THEN 'partially_refunded_pending_settlement' WHEN refunded>0 THEN 'partially_refunded' WHEN reversal_pending THEN 'reversal_pending_settlement' WHEN refund_pending THEN 'refund_pending_settlement' ELSE 'valid' END INTO v_receipt_status;
  SELECT jsonb_build_object('receipt_number',p.receipt_number,'payment_id',p.id,'payment_date',p.payment_date,
   'amount',p.amount::text,'currency',p.currency,'payment_method',p.payment_method,'reference_number',p.reference_number,
   'received_by',p.received_by,'student_number',s.student_number,'student_name',s.full_name,'academic_year',a.academic_year,
@@ -267,7 +267,7 @@ BEGIN
   SELECT p.id AS receipt_id,p.receipt_number,p.amount::text AS amount,p.currency,p.payment_date,p.payment_method,p.reference_number,
    p.refunded::text AS refunded_amount,p.reversed::text AS reversed_amount,(p.amount-p.refunded-p.reversed)::text AS net_amount,
    CASE WHEN p.voided THEN 'voided' WHEN p.reversed>0 THEN 'reversed' WHEN p.refunded>0 AND p.refunded>=p.amount THEN 'refunded'
-    WHEN p.refunded>0 THEN 'partially_refunded' WHEN p.reversal_pending THEN 'reversal_pending_settlement' WHEN p.refund_pending THEN 'refund_pending_settlement' ELSE 'valid' END AS receipt_status,
+    WHEN p.refund_pending AND p.refunded>0 THEN 'partially_refunded_pending_settlement' WHEN p.refunded>0 THEN 'partially_refunded' WHEN p.reversal_pending THEN 'reversal_pending_settlement' WHEN p.refund_pending THEN 'refund_pending_settlement' ELSE 'valid' END AS receipt_status,
    s.student_number,s.full_name,a.academic_year,e.faculty_name,e.department_name,e.study_mode,i.label AS installment_label
   FROM pt p JOIN public.tuition_installments i ON i.id=p.installment_id
   JOIN public.student_tuition_accounts a ON a.id=i.account_id JOIN public.students s ON s.id=a.student_id
@@ -312,7 +312,8 @@ BEGIN
    r.reviewed_by,r.reviewed_at,r.approval_reference,r.rejection_reason,r.created_at,
    p.receipt_number,p.amount::text AS original_payment_amount,p.payment_date,s.student_number,s.full_name,i.label AS installment_label,
    ce.id AS correction_event_id,
-   latest.execution_event_id,latest.execution_reference,latest.execution_at,latest.execution_actor_id,latest.settlement_status,
+   latest.execution_event_id,latest.execution_reference,latest.execution_at,latest.execution_actor_id,
+   COALESCE(latest.settlement_status,CASE WHEN ce.id IS NULL THEN NULL WHEN private.tuition_payment_correction_effective_stage(ce.policy_setting_id,ce.event_type)='approval' THEN 'effective_on_approval' ELSE 'awaiting_execution' END) AS settlement_status,
    (r.status='pending' AND r.requested_by=auth.uid()) AS can_cancel,
    (r.status='pending' AND public.has_permission('tuition','approve_payment_corrections') AND r.requested_by<>auth.uid()) AS can_approve,
    (ce.id IS NOT NULL AND COALESCE(private.tuition_payment_correction_effective_stage(ce.policy_setting_id,ce.event_type),'') IN('approval','settlement_confirmation')
