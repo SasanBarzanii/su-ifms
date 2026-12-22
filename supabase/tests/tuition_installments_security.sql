@@ -4,7 +4,10 @@ DO $assert_legacy_adjustment_endpoints_closed$
 BEGIN
   IF has_function_privilege('authenticated','public.approve_tuition_adjustment(uuid,text)','EXECUTE')
      OR has_function_privilege('authenticated','public.reject_tuition_adjustment(uuid,text,text)','EXECUTE')
-     OR has_function_privilege('authenticated','public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text)','EXECUTE') THEN
+     OR (
+       to_regprocedure('public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text)') IS NOT NULL
+       AND has_function_privilege('authenticated','public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text)','EXECUTE')
+     ) THEN
     RAISE EXCEPTION 'A legacy direct Tuition adjustment mutation endpoint remains executable.';
   END IF;
 END;
