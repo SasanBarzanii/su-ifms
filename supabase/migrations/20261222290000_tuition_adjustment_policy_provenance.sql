@@ -16,18 +16,29 @@ ALTER TABLE public.tuition_adjustment_requests
       OR (adjustment_policy_setting_id IS NOT NULL AND currency_policy_setting_id IS NOT NULL AND amount IS NOT NULL AND currency IS NOT NULL AND length(btrim(currency)) > 0)
     );
 ALTER TABLE public.tuition_adjustments
-  ADD COLUMN adjustment_policy_setting_id uuid
+  ADD COLUMN IF NOT EXISTS adjustment_policy_setting_id uuid
     REFERENCES public.institutional_policy_settings(id) ON DELETE RESTRICT,
-  ADD COLUMN currency_policy_setting_id uuid
-    REFERENCES public.institutional_policy_settings(id) ON DELETE RESTRICT,
-  ADD CONSTRAINT tuition_adjustments_policy_provenance_check
-    CHECK (
-      (adjustment_policy_setting_id IS NULL AND currency_policy_setting_id IS NULL)
-      OR (adjustment_policy_setting_id IS NOT NULL AND currency_policy_setting_id IS NOT NULL)
-    );
-CREATE INDEX tuition_adjustments_adjustment_policy_idx
+  ADD COLUMN IF NOT EXISTS currency_policy_setting_id uuid
+    REFERENCES public.institutional_policy_settings(id) ON DELETE RESTRICT;
+DO $constraint$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid='public.tuition_adjustments'::regclass
+      AND conname='tuition_adjustments_policy_provenance_check'
+  ) THEN
+    ALTER TABLE public.tuition_adjustments
+      ADD CONSTRAINT tuition_adjustments_policy_provenance_check
+      CHECK (
+        (adjustment_policy_setting_id IS NULL AND currency_policy_setting_id IS NULL)
+        OR (adjustment_policy_setting_id IS NOT NULL AND currency_policy_setting_id IS NOT NULL)
+      );
+  END IF;
+END;
+$constraint$;
+CREATE INDEX IF NOT EXISTS tuition_adjustments_adjustment_policy_idx
   ON public.tuition_adjustments(adjustment_policy_setting_id);
-CREATE INDEX tuition_adjustments_currency_policy_idx
+CREATE INDEX IF NOT EXISTS tuition_adjustments_currency_policy_idx
   ON public.tuition_adjustments(currency_policy_setting_id);
 CREATE INDEX tuition_adjustment_requests_adjustment_policy_idx
   ON public.tuition_adjustment_requests(adjustment_policy_setting_id);
