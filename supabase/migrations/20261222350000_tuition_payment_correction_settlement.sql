@@ -36,6 +36,9 @@ CREATE TABLE public.tuition_payment_correction_settlement_events(
 );
 CREATE INDEX tuition_payment_correction_settlement_event_idx
  ON public.tuition_payment_correction_settlement_events(correction_event_id,event_at DESC);
+CREATE UNIQUE INDEX tuition_payment_correction_execution_reference_idx
+ ON public.tuition_payment_correction_settlement_events(correction_event_id,execution_reference)
+ WHERE action='execution_recorded';
 CREATE UNIQUE INDEX tuition_payment_correction_settlement_one_decision_idx
  ON public.tuition_payment_correction_settlement_events(parent_event_id) WHERE parent_event_id IS NOT NULL;
 CREATE UNIQUE INDEX tuition_payment_correction_settlement_one_confirmation_idx

@@ -217,6 +217,19 @@ BEGIN
   (SELECT id FROM public.tuition_payment_correction_events WHERE request_id=v_reversal),
   'SYNTHETIC-REVERSAL-EXECUTION',NULL,now());
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
+ PERFORM public.confirm_tuition_payment_correction_settlement(v_execution,'failed','SYNTHETIC-FAILED',NULL);
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
+ BEGIN
+  PERFORM public.record_tuition_payment_correction_execution(
+   (SELECT id FROM public.tuition_payment_correction_events WHERE request_id=v_reversal),
+   'SYNTHETIC-REVERSAL-EXECUTION',NULL,now());
+  RAISE EXCEPTION 'A replay created another execution with the same reference';
+ EXCEPTION WHEN unique_violation THEN NULL;
+ END;
+ v_execution:=public.record_tuition_payment_correction_execution(
+  (SELECT id FROM public.tuition_payment_correction_events WHERE request_id=v_reversal),
+  'SYNTHETIC-REVERSAL-RETRY',NULL,now());
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
  PERFORM public.confirm_tuition_payment_correction_settlement(v_execution,'confirmed','SYNTHETIC-REVERSAL-SETTLEMENT',NULL);
  v_receipt:=public.get_tuition_receipt(v_payments[2]);
  IF v_receipt->>'receipt_status'<>'reversed' OR COALESCE((v_receipt->>'net_amount')::numeric,0)<>0 THEN
@@ -280,5 +293,31 @@ BEGIN
 END;
 $workflow$;
 
+RESET ROLE;
+-- Model the value assigned to pre-upgrade rows by ADD COLUMN, using a fresh
+-- synthetic event and ordinary approval RPCs. ROLLBACK restores the default.
+ALTER TABLE public.tuition_payment_correction_events
+ ALTER COLUMN predates_settlement_workflow SET DEFAULT true;
+SET LOCAL ROLE authenticated;
+DO $historical$
+DECLARE
+ payment uuid; installment uuid; request_id uuid; receipt jsonb; before_paid numeric;
+BEGIN
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
+ SELECT p.id,p.installment_id INTO STRICT payment,installment FROM public.tuition_payments p
+ WHERE p.reference_number='SYNTHETIC-CORRECTION-PAY-4';
+ SELECT private.tuition_payment_net_paid_for_installment(installment) INTO before_paid;
+ request_id:=public.request_tuition_payment_correction(payment,'refund',200,'cash','overpayment',
+  'Synthetic historical refund',NULL,NULL,NULL);
+ PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
+ PERFORM public.approve_tuition_payment_correction(request_id,'SYNTHETIC-HISTORICAL');
+ receipt:=public.get_tuition_receipt(payment);
+ IF (receipt->>'net_amount')::numeric IS DISTINCT FROM 800 OR
+  receipt->>'receipt_status' IS DISTINCT FROM 'partially_refunded' OR
+  private.tuition_payment_net_paid_for_installment(installment) IS DISTINCT FROM before_paid-200 THEN
+  RAISE EXCEPTION 'Historical refund lost its original financial effect';
+ END IF;
+END;
+$historical$;
 RESET ROLE;
 ROLLBACK;
