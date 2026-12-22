@@ -186,6 +186,8 @@ try {
     "student_grants_security.sql",
     "tuition_installments_security.sql",
     "tuition_fee_schedule_approval_security.sql",
+    "tuition_payment_corrections_security.sql",
+    "tuition_payment_correction_migration_alignment.sql",
     "settings_users_admin_security.sql",
     "institutional_policy_settings_security.sql",
     "institutional_policy_import_security.sql",
