@@ -190,6 +190,7 @@ try {
     "institutional_policy_settings_security.sql",
     "institutional_policy_import_security.sql",
     "procurement_creation_audit.sql",
+    "procurement_supplier_policy_fail_closed.sql",
     "purchase_order_draft_status_hardening.sql",
     "r1_accounting_privileges.sql",
     "r1_accounting_behavior.sql",
