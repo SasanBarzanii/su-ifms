@@ -70,7 +70,10 @@ export const correctionMessages = {
     "decisionError": "Unable to complete decision.",
     "cancelError": "Unable to cancel request.",
     "executionError": "Unable to record execution.",
-    "settlementError": "Unable to record settlement decision."
+    "settlementError": "Unable to record settlement decision.",
+    "policyVersion": "Policy version",
+    "denied": "You do not have permission for this action.",
+    "conflict": "This record already exists."
   },
   "KU": {
     "title": "گەڕاندنەوەی پارە، پاشگەزبوونەوەی پارەدان و هەڵوەشاندنەوەی پسووڵە",
@@ -143,7 +146,10 @@ export const correctionMessages = {
     "decisionError": "بڕیارەکە تۆمار نەکرا.",
     "cancelError": "داواکارییەکە هەڵنەوەشایەوە.",
     "executionError": "جێبەجێکردن تۆمار نەکرا.",
-    "settlementError": "بڕیاری یەکلاکردنەوە تۆمار نەکرا."
+    "settlementError": "بڕیاری یەکلاکردنەوە تۆمار نەکرا.",
+    "policyVersion": "وەشانی سیاسەت",
+    "denied": "مۆڵەتی ئەم کردارەت نییە.",
+    "conflict": "ئەم تۆمارە پێشتر هەیە."
   },
   "AR": {
     "title": "المبالغ المستردة وعكس الدفعات وإلغاء الإيصالات",
@@ -216,6 +222,9 @@ export const correctionMessages = {
     "decisionError": "تعذر تسجيل القرار.",
     "cancelError": "تعذر إلغاء الطلب.",
     "executionError": "تعذر تسجيل التنفيذ.",
-    "settlementError": "تعذر تسجيل قرار التسوية."
+    "settlementError": "تعذر تسجيل قرار التسوية.",
+    "policyVersion": "إصدار السياسة",
+    "denied": "ليس لديك إذن بهذا الإجراء.",
+    "conflict": "هذا السجل موجود بالفعل."
   }
 } as const;
