@@ -71,6 +71,18 @@ describe("Procurement suppliers API", () => {
     expect(query.insert.mock.calls[0][0]).not.toHaveProperty("created_by");
   });
 
+  it("explains when approved supplier policy configuration or required details block creation", async () => {
+    const query = { insert: vi.fn(), select: vi.fn(), single: vi.fn() };
+    query.insert.mockReturnValue(query); query.select.mockReturnValue(query);
+    query.single.mockResolvedValue({ data: null, error: { code: "42501", message: "private database policy detail" } });
+    createClientMock.mockResolvedValue({ from: vi.fn().mockReturnValue(query) });
+    const response = await POST(request({ supplier_code: "S2", supplier_name: "Supplier Two" }));
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Supplier could not be created. Verify that the effective approved Procurement supplier requirements are fully configured and provide every required supplier detail.",
+    });
+  });
+
   it("inserts only validated business fields and maps duplicate codes", async () => {
     const query = { insert: vi.fn(), select: vi.fn(), single: vi.fn() };
     query.insert.mockReturnValue(query); query.select.mockReturnValue(query);
