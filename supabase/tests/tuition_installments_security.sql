@@ -181,7 +181,7 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000003',true);
  register:=public.get_tuition_adjustment_requests('pending');
  IF jsonb_array_length(register)<>0 OR (SELECT count(*) FROM public.tuition_adjustment_requests)<>0 THEN
-  RAISE EXCEPTION 'A non-approver with view permission can see another requester\'s adjustment request';
+  RAISE EXCEPTION 'A non-approver with view permission can see another user adjustment request';
  END IF;
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  rejected:=false;BEGIN PERFORM public.request_tuition_adjustment(acc,inst,'discount','percentage',1,DATE '2026-09-01',NULL,'Missing policy reference',NULL);EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
