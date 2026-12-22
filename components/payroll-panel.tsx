@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ActionForm, ConfigurationDraft, Disclosure, ImportDraft, choiceFields, currencyField, payrollButton, payrollCard, payrollField, reasonField, referenceField, type ExecutePayroll, type PayrollT } from "@/components/payroll-forms";
+import { ActionForm, ConfigurationDraft, Disclosure, ImportDraft, RecoveryDraft, choiceFields, currencyField, payrollButton, payrollCard, payrollField, reasonField, referenceField, type ExecutePayroll, type PayrollT } from "@/components/payroll-forms";
 import { isPayrollRow, payrollPermissions, records, textValue as value, type PayrollAction, type PayrollRegister, type PayrollRow } from "@/src/lib/payroll-ui-contract";
 import { payrollCopy, payrollDynamicCopy, payrollLanguage, type PayrollCopyKey } from "@/src/lib/payroll-ui-copy";
 
@@ -120,7 +120,7 @@ function PayrollFinance({ run, t, translate }: { run: string; t: PayrollT; trans
       empty={t("noData")} render={row => cells(translate(value(row, "kind")), <Item text={value(row, "event_date")} />,
         <Item text={[value(row, "amount"), value(row, "currency")].filter(Boolean).join(" ")} />,
         <Item text={value(row, "journal_id")} />, translate(value(row, "status", "journal_status")),
-        finance.can_generate === true && !value(row, "journal_id") && <form className="min-w-44 space-y-2" onSubmit={event => void generate(event, id(row))}>
+        finance.can_generate === true && !value(row, "journal_id") && value(row, "status") !== "cancelled" && <form className="min-w-44 space-y-2" onSubmit={event => void generate(event, id(row))}>
           <label className="block">{t("date")}<input type="date" className={payrollField} name="date" dir="ltr" /></label>
           <button className={payrollButton} disabled={loading}>{t("generateJournal")}</button>
         </form>)} />
@@ -128,7 +128,7 @@ function PayrollFinance({ run, t, translate }: { run: string; t: PayrollT; trans
     <Rows rows={records(finance.budget)} headings={[t("account"), t("allocation"), t("amount"), t("reference")]} empty={t("noData")}
       render={row => cells(<Item text={value(row, "account_id")} />, <Item text={value(row, "allocation_id")} />,
         <Item text={[value(row, "amount"), value(row, "currency")].filter(Boolean).join(" ")} />,
-        <Item text={value(row, "reversal_id", "spend_id", "commitment_id", "reserve_id")} />)} />
+        <Item text={value(row, "reversal_id", "release_id", "spend_id", "commitment_id", "reserve_id")} />)} />
   </section>;
 }
 
@@ -237,11 +237,12 @@ export default function PayrollPanel({ language, permissions }: { language: stri
     <div className="space-y-2">
       {names.filter(action => access(payrollPermissions[action]) && (!row || !isCurrentRecord(row, data.actor) || !action.startsWith("approve"))).map(action =>
         <ActionForm key={action} t={t} execute={execute} action={action} fixed={fixed} busy={busy || loading} fields={
-          ["reject_run", "return_run", "request_reversal", "request_cancel_payment", "close_period", "reopen_period", "revoke_scope_grant"].includes(action) ? [reasonField]
+          ["reject_run", "return_run", "void_input", "request_reversal", "request_cancel_payment", "close_period", "reopen_period", "revoke_scope_grant"].includes(action) ? [reasonField]
               : ["prepare_payment", "confirm_settlement", "reconcile_run", "reverse_run", "cancel_payment"].includes(action) ? [referenceField] : []} />)}
     </div>;
   const actionForDraft = (row: PayrollRow, action: PayrollAction, fk: string) =>
     signoffStates.includes(status(row)) && runActions([action], { [fk]: id(row) }, row);
+  const recoveries = records(data.recovery_plans);
   const results = records(data.results).filter(row => value(row, "run_id") === run);
   const inputs = records(data.inputs).filter(row => value(row, "run_id") === run);
   const exceptions = records(data.exceptions ?? selectedRun?.exceptions).filter(row => !value(row, "run_id") || value(row, "run_id") === run);
@@ -340,6 +341,16 @@ export default function PayrollPanel({ language, permissions }: { language: stri
             <ImportDraft t={t} kind="draft_compensation" execute={execute} busy={busy || loading} invalid={() => setError("payroll_invalid")} />
           </>}
         </section>
+        <section className={payrollCard}><h4 className="font-semibold">{t("recoveryPlans")}</h4>
+          <Rows rows={recoveries} headings={[t("employee"), t("kind"), t("principal"), t("installments"), t("status"), t("manage")]} empty={empty}
+            render={row => cells(<Item text={employee(value(row, "employee_id"))} />, translate(value(row, "kind")),
+              <Item text={[value(row, "principal"), value(row, "currency_code")].filter(Boolean).join(" ")} />,
+              <ul className="space-y-1">{records(row.installments).map((item, index) => <li key={id(item) || index}>
+                <Item text={[value(item, "due_on"), value(item, "amount")].filter(Boolean).join(" · ")} /></li>)}</ul>,
+              translate(status(row)), actionForDraft(row, "approve_recovery_plan", "recovery_plan_id"))} />
+          {access("configure") && <RecoveryDraft t={t} execute={execute} employees={employeeOptions} currencies={currencyOptions}
+            components={componentOptions} busy={busy || loading} />}
+        </section>
       </>}
       {active === "periods" && <section className={payrollCard}>
         <h4 className="font-semibold">{t("periods")}</h4>
@@ -374,12 +385,21 @@ export default function PayrollPanel({ language, permissions }: { language: stri
           <Rows rows={inputs} headings={[t("employee"), t("code"), t("amount"), t("quantity"), t("status"), t("manage")]} empty={empty}
             render={row => cells(<Item text={employee(value(row, "employee_id"))} />, <Item text={value(row, "component_code")} />,
               <Item text={value(row, "amount")} />, <Item text={value(row, "quantity")} />, translate(status(row)),
-              signoffStates.includes(status(row)) && runActions(["approve_input"], { run_id: run, input_id: id(row) }, row))} />
+              ["draft", "calculated", "rejected"].includes(status(selectedRun)) && status(row) !== "voided" && runActions(signoffStates.includes(status(row)) ? ["approve_input", "void_input"] : ["void_input"], { run_id: run, input_id: id(row) }, row))} />
           {["draft", "calculated", "returned", "rejected"].includes(status(selectedRun)) && access("prepare") && <>
             <Disclosure title={t("add_input")}><ActionForm t={t} execute={execute} busy={busy || loading} action="add_input" fixed={{ run_id: run }}
               fields={[{ name: "employee_id", label: "employee", options: employeeOptions }, { name: "component_code", label: "code", options: componentOptions.length ? componentOptions : undefined },
                 { name: "quantity", label: "quantity", required: false }, { name: "amount", label: "amount", required: false },
-                { name: "effective_on", label: "date", type: "date" }, referenceField]} /></Disclosure>
+                { name: "effective_on", label: "date", type: "date" }, referenceField,
+                { name: "historical_period_id", label: "historicalPeriod", required: false,
+                  options: options(periodRows.filter(row => value(row, "ends_on") < value(selectedPeriod, "starts_on")), row => value(row, "name")) }]} /></Disclosure>
+            <Disclosure title={t("attach_recovery_installment")}><ActionForm t={t} execute={execute} busy={busy || loading}
+              action="attach_recovery_installment" fixed={{ run_id: run }} fields={[
+                { name: "installment_id", label: "installment", options: recoveries.filter(row => status(row) === "approved"
+                  && value(row, "currency_code") === value(selectedRun, "currency_code")).flatMap(plan =>
+                    options(records(plan.installments).filter(line => value(line, "due_on") <= value(selectedPeriod, "ends_on") && value(line, "status") === "scheduled"), line =>
+                        [employee(value(plan, "employee_id")), value(line, "due_on"), value(line, "amount")].filter(Boolean).join(" · "))) },
+              ]} /></Disclosure>
             <Disclosure title={t("attach_attendance")}><p className="text-sm text-slate-700">{t("attendanceNote")}</p>
               <ActionForm t={t} execute={execute} busy={busy || loading} action="attach_attendance" fixed={{ run_id: run }}
                 fields={[{ name: "batch_id", label: "attendanceBatch", options: options(records(data.attendance_batches).filter(row => status(row) !== "rejected"), row => [value(row, "reference", "batch_reference"),

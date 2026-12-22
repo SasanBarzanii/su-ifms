@@ -7,12 +7,13 @@ export type PayrollPermission = "view" | "configure" | "prepare" | "approve" | "
 export const payrollPermissions = {
   draft_scale: "configure", approve_scale: "approve", draft_policy: "configure", approve_policy: "approve", draft_compensation: "configure", approve_compensation: "approve",
   open_period: "prepare", close_period: "approve", reopen_period: "approve", create_run: "prepare",
-  add_input: "prepare", approve_input: "approve", attach_attendance: "prepare", detach_attendance: "prepare", calculate_run: "prepare",
+  add_input: "prepare", approve_input: "approve", void_input: "approve", attach_attendance: "prepare", detach_attendance: "prepare", calculate_run: "prepare",
   submit_run: "prepare", approve_run: "approve", reject_run: "approve", return_run: "approve", finalize_run: "approve",
   prepare_payment: "settle", authorize_payment: "settle", confirm_settlement: "settle", reconcile_run: "settle",
   request_reversal: "settle", reverse_run: "approve", request_cancel_payment: "settle", cancel_payment: "approve",
   request_scope_grant: "scope_admin", approve_scope_grant: "scope_admin", revoke_scope_grant: "scope_admin",
   request_unit_mapping: "scope_admin", approve_unit_mapping: "scope_admin",
+  draft_recovery_plan: "configure", approve_recovery_plan: "approve", attach_recovery_installment: "prepare",
 } as const satisfies Record<string, PayrollPermission>;
 
 export type PayrollAction = keyof typeof payrollPermissions;
@@ -28,6 +29,7 @@ export interface PayrollRegister {
   compensation?: PayrollRow[];
   scales?: PayrollRow[];
   exceptions?: PayrollRow[];
+  recovery_plans?: PayrollRow[];
   periods?: PayrollRow[];
   runs?: PayrollRow[];
   results?: PayrollRow[];
@@ -79,7 +81,15 @@ export function parsePayrollCommand(body: unknown) {
     case "create_run": valid = isUuid(row.period_id) && isCurrency(row.currency_code) && ["regular", "supplementary", "correction", "final"].includes(String(row.kind)) && present(row, "replaces_run_id", isUuid) && ((row.kind === "correction") === (row.replaces_run_id != null)); break;
     case "add_input": valid = isUuid(row.run_id) && isUuid(row.employee_id) && isText(row.component_code, 100)
       && isDate(row.effective_on) && isText(row.reference) && present(row, "quantity", isDecimal) && present(row, "amount", isDecimal)
-      && ((row.amount == null) !== (row.quantity == null)); break;
+      && ((row.amount == null) !== (row.quantity == null)) && present(row, "historical_period_id", isUuid); break;
+    case "draft_recovery_plan": valid = isUuid(row.employee_id) && isCurrency(row.currency_code)
+      && ["loan", "advance"].includes(String(row.kind)) && isDate(row.originated_on) && isText(row.origination_reference, 240)
+      && isDecimal(row.principal) && isText(row.component_code, 100) && Array.isArray(row.installments)
+      && row.installments.length > 0 && row.installments.length <= 200 && row.installments.every(item =>
+        isPayrollRow(item) && isDate(item.due_on) && isDecimal(item.amount)); break;
+    case "approve_recovery_plan": valid = isUuid(row.recovery_plan_id); break;
+    case "attach_recovery_installment": valid = isUuid(row.run_id) && isUuid(row.installment_id); break;
+    case "void_input": valid = isUuid(row.run_id) && isUuid(row.input_id) && isText(row.reason, 1000); break;
     case "approve_input": valid = isUuid(row.run_id) && isUuid(row.input_id); break;
     case "detach_attendance":
     case "attach_attendance": valid = isUuid(row.run_id) && isUuid(row.batch_id); break;

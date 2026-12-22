@@ -104,7 +104,8 @@ export function ConfigurationDraft({ t, kind, employees, scales, currencies, pol
       payload.configuration = { rounding_scale: Number(data.rounding_scale), rounding_method: data.rounding_method,
         proration: data.proration, attendance: data.attendance, employment_types: list("employment_types"),
         employment_statuses: list("employment_statuses"), contract_required: data.contract_required === "required",
-        contract_statuses: list("contract_statuses"), base_component_code: data.base_component_code, components };
+        contract_statuses: list("contract_statuses"), base_component_code: data.base_component_code, components,
+        ...(data.allow_recovery ? { allow_recovery: data.allow_recovery === "enabled" } : {}) };
     } else {
       if (isCompensation) payload.employee_id = data.employee_id;
       if (useScale) payload.scale_id = data.scale_id;
@@ -137,6 +138,7 @@ export function ConfigurationDraft({ t, kind, employees, scales, currencies, pol
         <FieldInput field={{ name: "contract_required", label: "contractRequired", options: choiceFields(t, ["required", "optional"]) }} t={t} />
         <FieldInput field={{ name: "contract_statuses", label: "contractStatuses", required: false }} t={t} />
         <FieldInput field={{ name: "base_component_code", label: "baseComponent" }} t={t} />
+        <FieldInput field={{ name: "allow_recovery", label: "allowRecovery", options: choiceFields(t, ["enabled", "disabled"]), required: false }} t={t} />
         <p className="text-sm text-slate-600 sm:col-span-2">{t("codeList")}</p>
       </>}
       {!useScale && <fieldset className="min-w-0 space-y-2 rounded-lg border border-slate-200 p-2 sm:col-span-2">
@@ -146,7 +148,7 @@ export function ConfigurationDraft({ t, kind, employees, scales, currencies, pol
           {isPolicy ? <>
             <FieldInput field={{ name: "label_" + id, label: "label" }} t={t} />
             <FieldInput field={{ name: "kind_" + id, label: "kind", options: choiceFields(t, ["earning", "deduction", "employer_contribution"]) }} t={t} />
-            <FieldInput field={{ name: "method_" + id, label: "method", options: ["fixed", "rate_base", "entered", "quantity_rate", "attendance", "progressive"].map(value =>
+            <FieldInput field={{ name: "method_" + id, label: "method", options: ["fixed", "rate_base", "entered", "quantity_rate", "attendance", "progressive", "recovery"].map(value =>
               ({ value, label: t(value as PayrollCopyKey) })) }} t={t} />
             <FieldInput field={{ name: "rate_" + id, label: "rate", required: false }} t={t} />
             <FieldInput field={{ name: "event_type_" + id, label: "eventType", required: false }} t={t} />
@@ -178,6 +180,45 @@ export function ImportDraft({ t, execute, kind, busy, invalid }: {
       <p className="text-sm text-slate-600">{t("importHint")}</p>
       <label className="block text-sm">{t("jsonDraft")}<textarea rows={6} className={payrollField} dir="ltr" name="json" required maxLength={200_000} spellCheck={false} /></label>
       <button className={payrollButton} disabled={busy}>{t(kind)}</button>
+    </form>
+  </Disclosure>;
+}
+
+export function RecoveryDraft({ t, execute, employees, currencies, components, busy }: {
+  t: PayrollT; execute: ExecutePayroll; employees: Choice[]; currencies: Choice[]; components: Choice[]; busy: boolean;
+}) {
+  const [lines, setLines] = useState([0]);
+  const [next, setNext] = useState(1);
+  return <Disclosure title={t("draft_recovery_plan")}>
+    <form className="grid gap-3 sm:grid-cols-2" onSubmit={async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const data = valuesOf(form);
+      const payload: PayrollRow = {
+        employee_id: data.employee_id, currency_code: data.currency_code, kind: data.kind, originated_on: data.originated_on,
+        origination_reference: data.origination_reference, principal: data.principal, component_code: data.component_code,
+        installments: lines.map(line => ({ due_on: data["due_on_" + line], amount: data["amount_" + line] })),
+      };
+      if (await execute("draft_recovery_plan", payload)) { form.reset(); setLines([0]); setNext(1); }
+    }}>
+      <FieldInput t={t} field={{ name: "employee_id", label: "employee", options: employees }} />
+      <FieldInput t={t} field={{ ...currencyField, options: currencies }} />
+      <FieldInput t={t} field={{ name: "kind", label: "kind", options: choiceFields(t, ["loan", "advance"]) }} />
+      <FieldInput t={t} field={{ name: "originated_on", label: "originatedOn", type: "date" }} />
+      <FieldInput t={t} field={{ name: "origination_reference", label: "reference" }} />
+      <FieldInput t={t} field={{ name: "principal", label: "principal" }} />
+      <FieldInput t={t} field={{ name: "component_code", label: "code", options: components.length ? components : undefined }} />
+      <fieldset className="min-w-0 space-y-2 rounded-lg border border-slate-200 p-2 sm:col-span-2">
+        <legend className="px-1 text-sm font-semibold">{t("installments")}</legend>
+        {lines.map(line => <div key={line} className="grid gap-2 rounded-lg bg-slate-50 p-2 sm:grid-cols-2">
+          <FieldInput t={t} field={{ name: "due_on_" + line, label: "dueOn", type: "date" }} />
+          <FieldInput t={t} field={{ name: "amount_" + line, label: "amount" }} />
+          {lines.length > 1 && <button className={payrollButton} type="button" onClick={() => setLines(previous => previous.filter(value => value !== line))}>{t("removeInstallment")}</button>}
+        </div>)}
+        <button className={payrollButton} type="button" disabled={lines.length >= 200}
+          onClick={() => { setLines(previous => [...previous, next]); setNext(previous => previous + 1); }}>{t("addInstallment")}</button>
+      </fieldset>
+      <button className={payrollButton + " justify-self-start"} disabled={busy}>{t("draft_recovery_plan")}</button>
     </form>
   </Disclosure>;
 }
