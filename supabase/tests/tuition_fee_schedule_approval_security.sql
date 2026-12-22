@@ -53,6 +53,32 @@ INSERT INTO public.user_roles(user_id,role_id)
 SELECT 'bbbbbbbb-6000-4000-8000-000000000022',id FROM public.roles WHERE name='fee-approver-approval-test';
 
 SELECT set_config('test.tuition_policy_setting_id',(SELECT id::text FROM public.institutional_policy_settings WHERE setting_key='tuition.options' AND version=9001),true);
+CREATE FUNCTION public.test_mutate_approved_tuition_plan_line(p_plan_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $function$
+BEGIN
+  UPDATE public.tuition_installment_plan_lines
+  SET label = 'Synthetic tamper attempt'
+  WHERE plan_id = p_plan_id;
+END;
+$function$;
+ALTER FUNCTION public.test_mutate_approved_tuition_plan_line(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.test_mutate_approved_tuition_plan_line(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.test_mutate_approved_tuition_plan_line(uuid) TO authenticated;
+
+CREATE FUNCTION public.test_mutate_approved_tuition_plan_metadata(p_plan_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $function$
+BEGIN
+  UPDATE public.tuition_installment_plans
+  SET effective_from = effective_from + 1
+  WHERE id = p_plan_id;
+END;
+$function$;
+ALTER FUNCTION public.test_mutate_approved_tuition_plan_metadata(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.test_mutate_approved_tuition_plan_metadata(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.test_mutate_approved_tuition_plan_metadata(uuid) TO authenticated;
+
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
 
@@ -60,6 +86,9 @@ DO $maker_checker$
 DECLARE
   v_student uuid;
   v_plan uuid;
+  v_plan_v2 uuid;
+  v_plan_v3 uuid;
+  v_future_student uuid;
   v_schedule uuid;
   v_self_schedule uuid;
   v_revision uuid;
@@ -89,9 +118,24 @@ BEGIN
     '2026-2027','Faculty of Science','Computer Science','Master''s','morning',DATE '2026-09-15',true
   );
 
-  v_plan := public.create_tuition_installment_plan(
+  v_rejected := false;
+  BEGIN
+    PERFORM public.create_tuition_installment_plan_version(
+      'Fee approval test plan','2026-2027',NULL,
+      '[{"percentage":100,"due_date":"2026-09-15","label":"Annual fee"}]'::jsonb,
+      NULL,NULL,NULL
+    );
+  EXCEPTION WHEN invalid_parameter_value THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'A Tuition plan version was created without an explicit effective date';
+  END IF;
+
+  v_plan := public.create_tuition_installment_plan_version(
     'Fee approval test plan','2026-2027',NULL,
-    '[{"percentage":100,"due_date":"2026-09-15","label":"Annual fee"}]'::jsonb
+    '[{"percentage":100,"due_date":"2026-09-15","label":"Annual fee"}]'::jsonb,
+    DATE '2026-09-01',NULL,NULL
   );
   v_rejected := false;
   BEGIN
@@ -138,9 +182,86 @@ BEGIN
   END IF;
   PERFORM public.activate_tuition_installment_plan(v_plan,'PLAN-APPROVAL-2026-01');
 
+  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
+  v_plan_v2 := public.create_tuition_installment_plan_version(
+    'Fee approval test plan','2026-2027','REVISION-2027',
+    '[{"percentage":60,"due_date":"2027-01-15","label":"First revised installment"},{"percentage":40,"due_date":"2027-05-15","label":"Second revised installment"}]'::jsonb,
+    DATE '2027-01-01',NULL,v_plan
+  );
+  v_rejected := false;
+  BEGIN
+    PERFORM public.activate_tuition_installment_plan(v_plan_v2,'MANAGER-SELF-APPROVAL-2027');
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'A plan revision creator approved their own version';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000022',true);
+  PERFORM public.activate_tuition_installment_plan(v_plan_v2,'PLAN-APPROVAL-2027-01');
+
+  -- An approver who also manages plans still cannot approve their own revision.
+  v_plan_v3 := public.create_tuition_installment_plan_version(
+    'Fee approval test plan','2026-2027','REVISION-2027-2',
+    '[{"percentage":100,"due_date":"2027-06-15","label":"Third version installment"}]'::jsonb,
+    DATE '2027-06-01',NULL,v_plan_v2
+  );
+  v_rejected := false;
+  BEGIN
+    PERFORM public.activate_tuition_installment_plan(v_plan_v3,'APPROVER-SELF-APPROVAL-2027');
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'An approver who created a plan revision approved their own version';
+  END IF;
+  v_rejected := false;
+  BEGIN
+    PERFORM public.create_tuition_installment_plan_version(
+      'Fee approval test plan','2026-2027','DUPLICATE-REVISION',
+      '[{"percentage":100,"due_date":"2027-06-15","label":"Duplicate draft"}]'::jsonb,
+      DATE '2027-06-01',NULL,v_plan_v2
+    );
+  EXCEPTION WHEN unique_violation THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'A second pending revision was created from the same predecessor';
+  END IF;
+
+  v_rejected := false;
+  BEGIN
+    PERFORM public.test_mutate_approved_tuition_plan_line(v_plan);
+  EXCEPTION WHEN check_violation THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'Approved Tuition plan installment lines could be modified';
+  END IF;
+  v_rejected := false;
+  BEGIN
+    PERFORM public.test_mutate_approved_tuition_plan_metadata(v_plan);
+  EXCEPTION WHEN check_violation THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'Approved Tuition plan effective dates could be modified';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.tuition_installment_plans older
+    JOIN public.tuition_installment_plans newer ON newer.supersedes_plan_id=older.id
+    WHERE older.id=v_plan AND older.status='superseded'
+      AND older.version_no=1 AND newer.id=v_plan_v2
+      AND newer.status='active' AND newer.version_no=2
+      AND newer.series_id=older.series_id
+  ) THEN
+    RAISE EXCEPTION 'Approved plan revision did not preserve and supersede the prior version correctly';
+  END IF;
+
   IF NOT EXISTS (
     SELECT 1 FROM public.tuition_installment_plans
-    WHERE id=v_plan AND status='active'
+    WHERE id=v_plan AND status='superseded'
       AND approval_reference='PLAN-APPROVAL-2026-01'
       AND approved_by=auth.uid() AND approved_at IS NOT NULL
   ) THEN
@@ -164,7 +285,44 @@ BEGIN
   END IF;
 
   PERFORM public.assess_student_tuition(v_student,v_schedule,v_plan);
+  IF (SELECT count(*) FROM public.tuition_installment_plan_lines WHERE plan_id=v_plan)<>1
+     OR (SELECT sum(percentage) FROM public.tuition_installment_plan_lines WHERE plan_id=v_plan)<>100
+     OR (SELECT count(*) FROM public.tuition_installment_plan_lines WHERE plan_id=v_plan_v2)<>2 THEN
+    RAISE EXCEPTION 'A plan revision changed or failed to preserve immutable installment lines';
+  END IF;
+  v_rejected := false;
+  BEGIN
+    PERFORM public.assess_student_tuition(v_student,v_schedule,v_plan_v2);
+  EXCEPTION WHEN invalid_parameter_value THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'A future Tuition plan version was accepted before its effective date';
+  END IF;
   PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
+  v_future_student := public.create_student_record(
+    'FEE-APPROVAL-2','Fee Approval Future Student',NULL,NULL,NULL,NULL,DATE '2027-01-15',
+    '2026-2027','Faculty of Science','Computer Science','Master''s','morning',DATE '2027-01-15',true
+  );
+  v_rejected := false;
+  BEGIN
+    PERFORM public.assess_student_tuition(v_future_student,v_schedule,v_plan);
+  EXCEPTION WHEN invalid_parameter_value THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'An older Tuition plan version was accepted after its successor became effective';
+  END IF;
+  PERFORM public.assess_student_tuition(v_future_student,v_schedule,v_plan_v2);
+  IF NOT EXISTS (
+    SELECT 1 FROM public.student_tuition_accounts
+    WHERE student_id=v_student AND plan_id=v_plan
+  ) OR NOT EXISTS (
+    SELECT 1 FROM public.student_tuition_accounts
+    WHERE student_id=v_future_student AND plan_id=v_plan_v2
+  ) THEN
+    RAISE EXCEPTION 'Tuition assessments did not retain the correct effective plan version';
+  END IF;
   SELECT id INTO v_installment FROM public.tuition_installments
   WHERE account_id=(SELECT id FROM public.student_tuition_accounts WHERE student_id=v_student)
     AND installment_type='scheduled' ORDER BY sequence_no LIMIT 1;

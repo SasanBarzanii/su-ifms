@@ -1,5 +1,14 @@
 \set ON_ERROR_STOP on
 BEGIN;
+DO $assert_legacy_plan_creation_closed$
+BEGIN
+  IF to_regprocedure('public.create_tuition_installment_plan(text,text,text,jsonb)') IS NOT NULL
+     AND has_function_privilege('authenticated','public.create_tuition_installment_plan(text,text,text,jsonb)','EXECUTE') THEN
+    RAISE EXCEPTION 'Legacy Tuition plan creation RPC bypasses required effective-dated versioning.';
+  END IF;
+END;
+$assert_legacy_plan_creation_closed$;
+
 DO $assert_legacy_adjustment_endpoints_closed$
 DECLARE
   v_function regprocedure;
@@ -153,7 +162,7 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
  PERFORM public.activate_tuition_fee_schedule(sch,'TEST-APPROVAL-001');
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
- pl:=public.create_tuition_installment_plan('Flexible two-part','2026-2027',NULL,'[{"percentage":60,"due_date":"2026-09-01","label":"First installment"},{"percentage":40,"due_date":"2027-01-01","label":"Second installment"}]'::jsonb);
+ pl:=public.create_tuition_installment_plan_version('Flexible two-part','2026-2027',NULL,'[{"percentage":60,"due_date":"2026-09-01","label":"First installment"},{"percentage":40,"due_date":"2027-01-01","label":"Second installment"}]'::jsonb,DATE '2026-09-01',NULL,NULL);
  rejected:=false;BEGIN PERFORM public.activate_tuition_installment_plan(pl,'SELF-PLAN-APPROVAL');EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Installment plan creator approved their own plan';END IF;
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
@@ -271,7 +280,7 @@ BEGIN
  PERFORM public.activate_tuition_fee_schedule(sch2,'TEST-APPROVAL-002');
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  sid2:=public.create_student_record('TUITION-TEST-2','Tuition Rounding Student',NULL,NULL,NULL,NULL,DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',DATE '2026-09-15',true);
- pl2:=public.create_tuition_installment_plan('Three-part exact allocation','2026-2027',NULL,'[{"percentage":33.3333,"due_date":"2026-09-01","label":"Third 1"},{"percentage":33.3333,"due_date":"2027-01-01","label":"Third 2"},{"percentage":33.3334,"due_date":"2027-05-01","label":"Third 3"}]'::jsonb);
+ pl2:=public.create_tuition_installment_plan_version('Three-part exact allocation','2026-2027',NULL,'[{"percentage":33.3333,"due_date":"2026-09-01","label":"Third 1"},{"percentage":33.3333,"due_date":"2027-01-01","label":"Third 2"},{"percentage":33.3334,"due_date":"2027-05-01","label":"Third 3"}]'::jsonb,DATE '2026-09-01',NULL,NULL);
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
  PERFORM public.activate_tuition_installment_plan(pl2,'TEST-PLAN-APPROVAL-002');
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);

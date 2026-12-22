@@ -64,7 +64,7 @@ Implemented in PR #63:
 
 ## Policy and lifecycle gaps
 
-1. **Installment-plan versioning gap:** plans have independent approval metadata, but no explicit version/effective-date range or controlled revision history.
+1. **Installment-plan versioning:** addressed in the current implementation PR with series/version identity, explicit effective dates, immutable approved lines, independent revision approval, and assessment-date selection. Legacy plan dates remain unset rather than being inferred.
 2. **Adjustment policy provenance:** addressed in this PR for new requests and approvals. Historical rows remain unlinked; policy-setting rows are protected by foreign keys against deletion.
 3. **No refund, payment-reversal or receipt-void workflow:** payment rows are immutable, but no controlled correction or refund event lifecycle exists.
 4. **No General Ledger integration:** assessment, adjustment, receipt, refund or reversal events do not create accounting journals or receivable/revenue/cash postings.
@@ -72,7 +72,7 @@ Implemented in PR #63:
 
 ## Safe next engineering slices
 
-1. Add explicit installment-plan versioning and effective-date revisions; retain previous approved versions and do not silently edit plans already used by assessments.
+1. Implemented in the current PR: effective-dated installment-plan versions with immutable predecessor records; verify CI and test-database regressions before merge.
 2. Adjustment policy provenance is implemented in this PR; the remaining work is to verify it after merge and preserve the no-backfill rule for historical rows.
 3. Define refund, payment-reversal and receipt-void event types, authority, evidence, settlement and student-balance treatment before implementing financial effects.
 4. Define the University's tuition accounting mappings, revenue/receivable recognition, payment clearing, discounts/waivers, currency valuation and period treatment before creating automatic journals.
