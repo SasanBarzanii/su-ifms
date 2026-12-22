@@ -13,10 +13,10 @@ PR #69 was synchronized with main `98d7f52454c0c65f14f16cc55d1e03917855c960`. Im
 
 ## Earlier resume point
 
-- [PR #69](https://github.com/SasanBarzanii/su-ifms/pull/69) — Tuition correction approval versus execution and settlement, open/unmerged at head `edd20b9cf22c726d6750f2388069ed4dfad9b561`. [CI run 51057625335](https://github.com/SasanBarzanii/su-ifms/actions/runs/51057625335) succeeded. The owner-supplied review reports incomplete Kurdish labels/messages and Kurdish text in the English translation dictionary; reproduce, fix and review English/Kurdish/Arabic/RTL and financial/security controls before declaring ready. Do not merge merely because CI passed.
+- [PR #69](https://github.com/SasanBarzanii/su-ifms/pull/69) — merged as `2c56519a82619fd27d00db6cd5c3f52b467f6685`. Application and disposable database CI passed on the reviewed head and merged main. See the review checkpoint above.
 - [PR #53](https://github.com/SasanBarzanii/su-ifms/pull/53) — budget enforcement readiness documentation, open; Budget Management active development remains paused.
 - [PR #21](https://github.com/SasanBarzanii/su-ifms/pull/21) — HR employee editing/job-title policy, draft. Reconcile with subsequently merged HR work before resuming or closing.
-- [Main CI 51052219248](https://github.com/SasanBarzanii/su-ifms/actions/runs/51052219248) succeeded for baseline. Main's latest code merged Tuition correction refund/reversal/void interface and safeguards in PR #68; this is distinct from unmerged PR #69 deeper execution/settlement workflow. Do not describe the entire corrections feature as unmerged.
+- Main CI `51094638596` passed after the PR #69 merge. PR #68 had previously merged the base Tuition correction interface and safeguards.
 - Inventory at baseline: 112 API routes, 72 migration SQL files, 58 application/script test files. Counts demonstrate scope, not test execution or completion.
 
 ## Module position
@@ -29,7 +29,7 @@ PR #69 was synchronized with main `98d7f52454c0c65f14f16cc55d1e03917855c960`. Im
 | Accounting Periods | Open/close/lock/reopen controls and history; integrated testing remains. |
 | General Ledger | Bounded posted-only ledger foundation; reconcile with journals and future source events. |
 | Financial Reports | Foundation and Tuition report routes present. Earlier 63-report catalogue split 15 feasible, 14 partial, 28 blocked by modules, 6 by policy; historical planning counts, not updated verification. Empty data is not a completed report. |
-| Tuition & Installments | Fee schedules/approvals, versioned plans, assessments, receipts and adjustments with policy provenance, base correction workflow merged; settlement PR #69 needs review. Automatic GL mapping/posting deliberately not enabled without approved rules. |
+| Tuition & Installments | Fee schedules/approvals, versioned plans, assessments, receipts and adjustments with policy provenance, base correction workflow merged; correction execution and settlement merged in PR #69. Automatic GL mapping/posting deliberately not enabled without approved rules. |
 | Student Grants & Financial Assistance | Repository program/award/disbursement surfaces and policy foundations exist; full lifecycle and development schema compatibility unverified. |
 | Procurement | Supplier/order register and policy validations; complete purchasing lifecycle/enforcement remains. |
 | Expenses | Expense/payment routes and configurable policy foundation; complete claims/reimbursement/enforcement/reconciliation remains. |
