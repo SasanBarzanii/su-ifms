@@ -87,7 +87,7 @@ DECLARE
   v_installment public.tuition_installments%ROWTYPE;
   v_id uuid;
 BEGIN
-  IF auth.uid() IS NULL OR NOT public.has_permission('tuition','adjust') THEN
+  IF auth.uid() IS NULL OR NOT public.has_permission('tuition','adjust')\n     OR NOT public.has_permission('tuition','view')\n     OR NOT public.has_permission('student_finance','view') THEN
     RAISE EXCEPTION 'Tuition adjustment request permission required.' USING ERRCODE = '42501';
   END IF;
   IF p_type IS NULL OR p_type NOT IN ('discount','waiver','increase')
@@ -173,7 +173,7 @@ DECLARE
   v_sequence integer;
   v_adjustment_id uuid;
 BEGIN
-  IF auth.uid() IS NULL OR NOT public.has_permission('tuition','approve_adjustments') THEN
+  IF auth.uid() IS NULL OR NOT public.has_permission('tuition','approve_adjustments')\n     OR NOT public.has_permission('tuition','view')\n     OR NOT public.has_permission('student_finance','view') THEN
     RAISE EXCEPTION 'Tuition adjustment approval permission required.' USING ERRCODE = '42501';
   END IF;
   IF p_approval_reference IS NULL OR length(btrim(p_approval_reference)) NOT BETWEEN 1 AND 120 THEN
