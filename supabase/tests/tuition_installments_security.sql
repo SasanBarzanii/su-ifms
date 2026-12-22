@@ -54,9 +54,16 @@ BEGIN
  SELECT id INTO inst2 FROM public.tuition_installments WHERE account_id=acc AND sequence_no=2;
  rejected:=false;BEGIN PERFORM public.add_tuition_adjustment(acc,inst2,'increase','percentage',5,DATE '2027-02-01',NULL,'Out of period increase test','POLICY-TEST','APPROVAL-TEST');EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Tuition increase outside its effective month was accepted';END IF;
+ rejected:=false;BEGIN PERFORM public.record_tuition_payment(inst,1,DATE '2026-10-05','unconfigured_method',NULL);EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Payment method outside the approved Tuition policy was accepted';END IF;
  pay:=public.record_tuition_payment(inst,540000,DATE '2026-10-05','cash','CASH-001');
  receipt:=public.get_tuition_receipt(pay);
  IF receipt->>'receipt_number' IS NULL OR receipt->>'student_number'<>'TUITION-TEST-1' OR receipt->>'amount'<>'540000.00' THEN RAISE EXCEPTION 'Receipt incomplete: %',receipt; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.tuition_payments WHERE id=pay
+  AND payment_method_policy_setting_id=(SELECT id FROM public.institutional_policy_settings WHERE setting_key='tuition.options' AND version=9001)
+  AND currency_policy_setting_id=(SELECT currency_policy_setting_id FROM public.student_tuition_accounts WHERE id=acc)) THEN
+  RAISE EXCEPTION 'Tuition payment did not retain exact policy-version provenance';
+ END IF;
  rep:=public.get_tuition_receipt_register('TUITION-TEST-1','2026-2027',DATE '2026-09-01',DATE '2027-06-30');
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(rep->'rows') x WHERE x->>'receipt_number'=receipt->>'receipt_number' AND x->>'amount'='540000.00') THEN RAISE EXCEPTION 'Receipt register report omitted the issued receipt';END IF;
  IF (rep->>'count')::int<>1 OR rep->'rows'->0->>'receipt_number'<>receipt->>'receipt_number' THEN RAISE EXCEPTION 'Receipt register did not return the issued receipt'; END IF;
