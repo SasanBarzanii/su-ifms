@@ -44,6 +44,12 @@ CREATE INDEX tuition_adjustment_requests_adjustment_policy_idx
   ON public.tuition_adjustment_requests(adjustment_policy_setting_id);
 CREATE INDEX tuition_adjustment_requests_currency_policy_idx
   ON public.tuition_adjustment_requests(currency_policy_setting_id);
+CREATE INDEX tuition_adjustment_requests_requested_by_idx
+  ON public.tuition_adjustment_requests(requested_by);
+CREATE INDEX tuition_adjustment_requests_reviewed_by_idx
+  ON public.tuition_adjustment_requests(reviewed_by);
+CREATE INDEX tuition_adjustments_approved_by_idx
+  ON public.tuition_adjustments(approved_by);
 
 DROP POLICY IF EXISTS tuition_adjustment_requests_select ON public.tuition_adjustment_requests;
 CREATE POLICY tuition_adjustment_requests_select
