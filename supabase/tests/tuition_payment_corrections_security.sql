@@ -84,6 +84,14 @@ INSERT INTO public.accounting_periods(
  'cccccccc-6000-4000-8000-000000000041'
 );
 
+DO $period$
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.accounting_periods WHERE CURRENT_DATE BETWEEN start_date AND end_date AND status='open') THEN
+  RAISE EXCEPTION 'The synthetic test period was not created.';
+ END IF;
+END;
+$period$;
+
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
 
@@ -94,9 +102,6 @@ DECLARE
  v_register jsonb;v_receipt jsonb;v_receipts jsonb;v_requests jsonb;v_self_denied boolean:=false;
  v_i integer;v_execution uuid;v_settlement uuid;
 BEGIN
- IF NOT EXISTS(SELECT 1 FROM public.accounting_periods WHERE CURRENT_DATE BETWEEN start_date AND end_date AND status='open') THEN
-  RAISE EXCEPTION 'The synthetic test requires an open current accounting period';
- END IF;
  v_student:=public.create_student_record(
   'TUITION-PAYMENT-CORRECTION-TEST','Payment Correction Test Student',NULL,NULL,NULL,NULL,
   DATE '2026-12-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',
