@@ -1,3 +1,4 @@
+import { isStatementNumber, statementSetups, statementUsesAsOf } from "@/src/lib/reports/statement-setup";
 import { isIsoDate, UUID_REGEX } from "@/src/lib/journal-entry-validation";
 
 export type ReportLanguage = "EN" | "KU" | "AR";
@@ -15,6 +16,28 @@ export type Register = {
   slug: string; source?: readonly string[]; provisional?: boolean; operational?: boolean; note?: Localized;
 };
 
+const statementNote = ["Shows an independently approved, dated version. Set up missing periods under Settings & Users → Financial report setup.","وەشانێکی بەرواردار و پەسەندکراوی سەربەخۆ پیشان دەدات. ماوە ونبووەکان لە ڕێکخستنی ڕاپۆرتە داراییەکان دابنێ.","يعرض إصداراً مؤرخاً ومعتمداً بمراجعة مستقلة. أعدّ الفترات الناقصة في إعداد التقارير المالية."] as const;
+const statementColumns = {
+  2:["section","statement_line","currency","amount"],
+  3:["section","statement_line","currency","amount"],
+  60:["organization","unit_code","currency","revenue","expense","net_result"],
+  62:["category","currency","records","gross_amount","settled_amount","outstanding_amount"],
+  63:["indicator_code","indicator","indicator_unit","observed","comparison","threshold","threshold_breached","owner_reference","response"],
+} as const;
+const approvedStatements: Register[] = ([2,3,60,62,63] as const).map(n=>({
+  n,domain:"accounting",slug:"approved-statement",name:statementSetups[n].title,columns:[...statementColumns[n],"statement_version"],note:statementNote,
+}));
+const statementValues:Record<string,Localized>={
+ assets:["Assets","سامانەکان","الأصول"],liabilities:["Liabilities","پابەندییەکان","الالتزامات"],
+ net_assets:["Net assets / equity","سامانەی پاک / مافی خاوەندارێتی","صافي الأصول / حقوق الملكية"],
+ unclosed_result:["Unclosed result","ئەنجامی داخراونەبوو","النتيجة غير المقفلة"],
+ opening_cash:["Opening cash","نەقدینەی سەرەتا","النقد الافتتاحي"], cash_activity:["Cash activity","چالاکیی نەقدینە","النشاط النقدي"],
+ net_result:["Posted result","ئەنجامی تۆمارکراو","النتيجة المرحلة"], operating_adjustment:["Operating adjustment","ڕێکخستنی کارپێکردن","تسوية تشغيلية"],
+ net_operating_cash:["Net operating cash","نەقدینەی پاکی کارپێکردن","صافي النقد التشغيلي"],
+ cash_change:["Net cash movement","جوڵەی پاکی نەقدینە","صافي حركة النقد"],closing_cash:["Closing cash","نەقدینەی کۆتایی","النقد الختامي"],
+ true:["Yes","بەڵێ","نعم"], false:["No","نەخێر","لا"],
+};
+
 // Each label describes the actual SQL output, not an unverified statutory statement.
 const budgetSnapshot = ["financial_year","organization","account_code","account_name","currency","allocated","reserved","committed","spent","available","closed"] as const;
 const payrollTotals = ["period_name","date","organization","currency","employee_count","gross_pay","deductions","net_pay","employer_contributions","staff_cost"] as const;
@@ -27,6 +50,7 @@ const expensesBooked:Localized=["Includes approved expenses with a recorded budg
 const tuitionMovements:Localized=["Recorded Tuition receipts and effective monetary corrections by event date, using the fee schedule's recorded classification. Not total University revenue or accrued income.","پسوڵە و ڕاستکردنەوەی پارەیی کرێی خوێندن بەپێی بەرواری ڕووداو؛ نەک کۆی داهاتی زانکۆ.","إيصالات الرسوم وتصحيحاتها المالية الفعّالة حسب تاريخ الحدث وتصنيف الجدول المسجل؛ ليست إجمالي إيرادات الجامعة أو الإيراد المستحق."];
 const historicalLedger:Localized=["Opening and closing amounts are computed from recorded posted journal lines only. Unrecorded historical opening balances are not assumed.","بڕی سەرەتایی و کۆتایی تەنها لە هێڵە تۆمارکراوەکانی دەفتەر هەژمار دەکرێت.","أرصدة الافتتاح والإقفال من القيود المرحلة المسجلة فقط، ولا تُفترض أرصدة تاريخية غير مسجلة."];
 export const reportRegisters: readonly Register[] = [
+  ...approvedStatements,
   {n:1, domain:"accounting",slug:"income-expense-movement",name:["Income & expense movements","جوڵەی داهات و خەرجی","حركة الإيرادات والمصروفات"],columns:accounting},
   {n:4, domain:"accounting",slug:"trial-movement",name:["Trial balance movements","جوڵەی ترازوی پشکنین","حركة ميزان المراجعة"],columns:accounting},
   {n:5, domain:"accounting",slug:"posted-journal-lines",name:["Posted journal lines","هێڵە تۆمارکراوەکانی ڕۆژنامە","سطور القيود المرحلة"],columns:posted},
@@ -93,6 +117,17 @@ export const reportRegisters: readonly Register[] = [
 ];
 
 export const reportFields: Record<string, Localized> = {
+ statement_version:["Approved version","وەشانی پەسەندکراو","الإصدار المعتمد"],
+ section:["Section","بەش","القسم"],statement_line:["Statement line","هێڵی ڕاپۆرت","بند القائمة"],
+ unit_code:["Unit code","کۆدی یەکە","رمز الوحدة"],revenue:["Revenue","داهات","الإيرادات"],
+ expense:["Expense","خەرجی","المصروفات"],net_result:["Net result","ئەنجامی پاک","صافي النتيجة"],
+ records:["Items","بڕگەکان","البنود"],gross_amount:["Gross amount","بڕی گشتی","المبلغ الإجمالي"],
+ indicator_code:["Indicator code","کۆدی نیشاندەر","رمز المؤشر"],indicator:["Indicator","نیشاندەر","المؤشر"],
+ indicator_unit:["Unit of measure","یەکەی پێوانە","وحدة القياس"],observed:["Observed value","بەهای پێوانەکراو","القيمة المقاسة"],
+ comparison:["Comparison","بەراورد","المقارنة"],threshold:["Threshold","سنوور","الحد"],
+ threshold_breached:["Threshold triggered","سنوور تێپەڕیوە","تحقق شرط الحد"],
+ owner_reference:["Responsible owner","بەرپرسیار","المسؤول"],response:["Response","وەڵام","الاستجابة"],
+
  opening_balance:["Recorded opening","سەرەتایی تۆمارکراو","الرصيد الافتتاحي المسجل"],closing_balance:["Recorded closing","کۆتایی تۆمارکراو","الرصيد الختامي المسجل"],
  dimension:["Period or classification","ماوە یان پۆلێن","الفترة أو التصنيف"],collected_amount:["Gross collected","کۆی کۆکراوە","إجمالي التحصيل"],corrected_amount:["Effective returns and reversals","گەڕاندنەوە و پێچەوانەکردنەوەی کاریگەر","المرتجعات والعكوس الفعّالة"],net_collected:["Net collections","کۆکراوەی خاوێن","صافي التحصيل"],
  program_code:["Program code","کۆدی بەرنامە","رمز البرنامج"],program_name:["Program name","ناوی بەرنامە","اسم البرنامج"],
@@ -142,16 +177,19 @@ export function readRegisterQuery(url: string) {
   const year=q.get("year");
   const filters=report.domain==="budget"
     ? year && /^\d{4}$/.test(year) ? {financial_year:year} : null
-    : boundedReportDates([29,45].includes(report.n)?q.get("end_date"):q.get("start_date"),q.get("end_date"));
-  const unit=q.get("unit");
+    : boundedReportDates(([29,45].includes(report.n)||statementUsesAsOf(report.n))?q.get("end_date"):q.get("start_date"),q.get("end_date"));
+  const unit=q.get("unit"), statementVersion=q.get("statement_version");
+  if (statementVersion!==null&&(!isStatementNumber(report.n)||!/^[1-9][0-9]{0,8}$/.test(statementVersion)))return null;
   if (report.domain==="payroll"&&(!unit||!UUID_REGEX.test(unit))) return null;
-  return filters?{report,page:Number(pageText),format,filters:{...filters,...(report.domain==="payroll"?{org_unit_id:unit!}:{})},language:q.get("lang") ?? "EN"}:null;
+  return filters?{report,page:Number(pageText),format,filters:{...filters,...(report.domain==="payroll"?{org_unit_id:unit!}:{}),...(statementVersion!==null?{statement_version:statementVersion}:{})},language:q.get("lang") ?? "EN"}:null;
 }
 
-export const monetaryReportColumns = new Set(["debit","credit","net_movement","planned_amount","posted_expense","provisional_difference","opening_balance","closing_balance","amount","allocated","reserved","committed","spent","available","gross_pay","deductions","net_pay","employer_contributions","staff_cost","acquisition_cost","accumulated_depreciation","carrying_amount","disposal_proceeds","invoice_amount","settled_amount","reopened_amount","outstanding_amount","collected_amount","corrected_amount","net_collected"]);
+export const monetaryReportColumns = new Set(["revenue","expense","net_result","gross_amount","observed","threshold","debit","credit","net_movement","planned_amount","posted_expense","provisional_difference","opening_balance","closing_balance","amount","allocated","reserved","committed","spent","available","gross_pay","deductions","net_pay","employer_contributions","staff_cost","acquisition_cost","accumulated_depreciation","carrying_amount","disposal_proceeds","invoice_amount","settled_amount","reopened_amount","outstanding_amount","collected_amount","corrected_amount","net_collected"]);
 export function registerCell(row:Record<string,unknown>, column:string, language:string) {
   const selected = column === "account_name" ? row[language === "KU" ? "account_name_ku" : language === "AR" ? "account_name_ar" : "account_name"] : undefined;
   const value = (typeof selected === "string" && selected.trim()) ? selected : row[column];
+  if ((column==="section"||column==="threshold_breached")&&typeof value==="string"&&Object.hasOwn(statementValues,value))return tReport(statementValues[value],language);
+  if (column==="statement_line"&&value===null)return tReport(["Total","کۆ","الإجمالي"],language);
   return typeof value === "string" || (typeof value === "number" && Number.isSafeInteger(value)) ? String(value) : "";
 }
 
@@ -165,6 +203,10 @@ export function encodeRegisterCsv(report:Register,rows:Record<string,unknown>[],
     return quote(!isExactAmount && (/^[\u0000-\u0020]*[=+\-@]/.test(value)||/^[\t\r\n]/.test(value))?"'"+value:value);
   }).join(","))].join("\r\n")+"\r\n";
 }
+
+export const reportAssurance=(report:Register,language:string)=>isStatementNumber(report.n)
+ ? tReport(["Independently approved report version. Not an audited statutory filing.","وەشانی ڕاپۆرت بە سەربەخۆیی پەسەند کراوە؛ بەڵگەنامەی یاسایی پشکنراو نییە.","إصدار تقرير معتمد بمراجعة مستقلة، وليس إقراراً نظامياً مدققاً."],language)
+ : tReport(["Operational register, not a certified statement.","تۆماری کارگێڕییە، نەک بڕوانامەی دارایی.","سجل تشغيلي وليس قائمة مالية معتمدة."],language);
 
 export const privateReportHeaders={"Cache-Control":"private, no-store, max-age=0","X-Content-Type-Options":"nosniff"};
 
@@ -182,7 +224,7 @@ export function printRegisterHtml(report:Register,rows:Record<string,unknown>[],
  table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #d3dbe6;text-align:start;padding:6px;overflow-wrap:anywhere}
  th{background:#eef2f7}thead{display:table-header-group}tr,header{break-inside:avoid}@media print{body{padding:0}}
  </style></head><body><header><img src="/brand/soran-university.jpg" alt=""><div><strong>${escapeHtml(institution)} · SU-IFMS</strong><h1>${title}</h1></div></header>
- <p>${scope}</p><p>${escapeHtml(tReport(["Operational register, not a certified statement.","تۆماری کارگێڕییە، نەک بڕوانامەی دارایی.","سجل تشغيلي وليس قائمة مالية معتمدة."],language))}</p>
+ <p>${scope}</p><p>${escapeHtml(reportAssurance(report,language))}</p>
  ${report.note?`<p>${escapeHtml(tReport(report.note,language))}</p>`:""}<table><thead><tr>${report.columns.map(c=>`<th scope="col">${escapeHtml(tReport(reportFields[c],language))}</th>`).join("")}</tr></thead>
  <tbody>${rows.map(row=>`<tr>${report.columns.map(c=>`<td><bdi>${escapeHtml(registerCell(row,c,language))}</bdi></td>`).join("")}</tr>`).join("")}</tbody></table></body></html>`;
 }

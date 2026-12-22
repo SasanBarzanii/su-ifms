@@ -4,6 +4,10 @@
 
 **Snapshot:** 22 December 2026. Source baseline: [main e8d95e8](https://github.com/SasanBarzanii/su-ifms/commit/e8d95e8dc8c5880e15fef644fe3079a00af64f47). This is a dated reconciliation of the owner-supplied progress, current repository inventory and earlier read-only development database inspection in the same session. It is not a complete independent workflow audit.
 
+## Staff-managed financial reporting
+
+The five remaining named financial reports use independently reviewed, dated input packages under [Financial report setup](operations/staff-financial-report-setup.md). No University settings, opening balances, classifications, obligations or thresholds are supplied. Applicability and completeness of institutional inputs require University confirmation.
+
 ## Development acceptance follow-up
 
 See [report and money-workflow acceptance](operations/report-acceptance-closure.md). It reconciles the recovered 63-report catalogue with the current verified data sources, documents which institutional prerequisites prevent five named reports, and records the independently controlled historical supplier-invoice remediation.
