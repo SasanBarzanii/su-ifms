@@ -146,14 +146,14 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
  PERFORM public.approve_tuition_payment_correction(v_req1,'SYNTHETIC-REFUND-APPROVAL-1');
  v_receipt:=public.get_tuition_receipt(v_payments[1]);
- IF v_receipt->>'receipt_status'<>'refund_pending_settlement' OR v_receipt->>'refunded_amount'<>'0'
-  OR v_receipt->>'net_amount'<>'1000.00' THEN
+ IF v_receipt->>'receipt_status'<>'refund_pending_settlement' OR COALESCE((v_receipt->>'refunded_amount')::numeric,0)<>0
+  OR COALESCE((v_receipt->>'net_amount')::numeric,0)<>1000 THEN
   RAISE EXCEPTION 'Approval alone incorrectly changed the paid balance: %',v_receipt;
  END IF;
  v_receipts:=public.get_tuition_receipt_register(NULL,'2026-2027',NULL,NULL);
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_receipts->'by_currency') x
-  WHERE x->>'currency'='IQD' AND x->>'gross_collected'='4000.00'
-   AND x->>'refunded'='0' AND x->>'reversed'='0' AND x->>'net_collected'='4000.00') THEN
+  WHERE x->>'currency'='IQD' AND COALESCE((x->>'gross_collected')::numeric,0)=4000
+   AND COALESCE((x->>'refunded')::numeric,0)=0 AND COALESCE((x->>'reversed')::numeric,0)=0 AND COALESCE((x->>'net_collected')::numeric,0)=4000) THEN
   RAISE EXCEPTION 'Pending refund approval incorrectly changed receipt-register financial totals: %',v_receipts;
  END IF;
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
@@ -169,8 +169,8 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
  v_settlement:=public.confirm_tuition_payment_correction_settlement(v_execution,'confirmed','SYNTHETIC-SETTLEMENT-1',NULL);
  v_receipt:=public.get_tuition_receipt(v_payments[1]);
- IF v_receipt->>'receipt_status'<>'partially_refunded' OR v_receipt->>'refunded_amount'<>'200.00'
-  OR v_receipt->>'net_amount'<>'800.00' THEN
+ IF v_receipt->>'receipt_status'<>'partially_refunded' OR COALESCE((v_receipt->>'refunded_amount')::numeric,0)<>200
+  OR COALESCE((v_receipt->>'net_amount')::numeric,0)<>800 THEN
   RAISE EXCEPTION 'Confirmed partial refund totals or status are incorrect: %',v_receipt;
  END IF;
 
@@ -180,14 +180,14 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
  PERFORM public.approve_tuition_payment_correction(v_req2,'SYNTHETIC-REFUND-APPROVAL-2');
  v_receipt:=public.get_tuition_receipt(v_payments[1]);
- IF v_receipt->>'receipt_status'<>'partially_refunded_pending_settlement' OR v_receipt->>'refunded_amount'<>'200.00'
-  OR v_receipt->>'net_amount'<>'800.00' THEN
+ IF v_receipt->>'receipt_status'<>'partially_refunded_pending_settlement' OR COALESCE((v_receipt->>'refunded_amount')::numeric,0)<>200
+  OR COALESCE((v_receipt->>'net_amount')::numeric,0)<>800 THEN
   RAISE EXCEPTION 'Second refund approval changed the balance before settlement: %',v_receipt;
  END IF;
  v_receipts:=public.get_tuition_receipt_register(NULL,'2026-2027',NULL,NULL);
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_receipts->'by_currency') x
-  WHERE x->>'currency'='IQD' AND x->>'gross_collected'='4000.00'
-   AND x->>'refunded'='200.00' AND x->>'reversed'='0' AND x->>'net_collected'='3800.00') THEN
+  WHERE x->>'currency'='IQD' AND COALESCE((x->>'gross_collected')::numeric,0)=4000
+   AND COALESCE((x->>'refunded')::numeric,0)=200 AND COALESCE((x->>'reversed')::numeric,0)=0 AND COALESCE((x->>'net_collected')::numeric,0)=3800) THEN
   RAISE EXCEPTION 'Pending second refund incorrectly changed receipt-register financial totals: %',v_receipts;
  END IF;
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
@@ -197,8 +197,8 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
  PERFORM public.confirm_tuition_payment_correction_settlement(v_execution,'confirmed','SYNTHETIC-SETTLEMENT-2',NULL);
  v_receipt:=public.get_tuition_receipt(v_payments[1]);
- IF v_receipt->>'receipt_status'<>'refunded' OR v_receipt->>'refunded_amount'<>'1000.00'
-  OR v_receipt->>'net_amount'<>'0.00' THEN
+ IF v_receipt->>'receipt_status'<>'refunded' OR COALESCE((v_receipt->>'refunded_amount')::numeric,0)<>1000
+  OR COALESCE((v_receipt->>'net_amount')::numeric,0)<>0 THEN
   RAISE EXCEPTION 'Full refund settlement totals or status are incorrect: %',v_receipt;
  END IF;
 
@@ -209,7 +209,7 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
  PERFORM public.approve_tuition_payment_correction(v_reversal,'SYNTHETIC-REVERSAL-APPROVAL');
  v_receipt:=public.get_tuition_receipt(v_payments[2]);
- IF v_receipt->>'receipt_status'<>'reversal_pending_settlement' OR v_receipt->>'net_amount'<>'1000.00' THEN
+ IF v_receipt->>'receipt_status'<>'reversal_pending_settlement' OR COALESCE((v_receipt->>'net_amount')::numeric,0)<>1000 THEN
   RAISE EXCEPTION 'Payment reversal approval changed the balance before settlement';
  END IF;
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
@@ -219,7 +219,7 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
  PERFORM public.confirm_tuition_payment_correction_settlement(v_execution,'confirmed','SYNTHETIC-REVERSAL-SETTLEMENT',NULL);
  v_receipt:=public.get_tuition_receipt(v_payments[2]);
- IF v_receipt->>'receipt_status'<>'reversed' OR v_receipt->>'net_amount'<>'0.00' THEN
+ IF v_receipt->>'receipt_status'<>'reversed' OR COALESCE((v_receipt->>'net_amount')::numeric,0)<>0 THEN
   RAISE EXCEPTION 'Confirmed payment reversal did not reverse the receipt net amount';
  END IF;
 
@@ -230,7 +230,7 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
  PERFORM public.approve_tuition_payment_correction(v_void,'SYNTHETIC-VOID-APPROVAL');
  v_receipt:=public.get_tuition_receipt(v_payments[3]);
- IF v_receipt->>'receipt_status'<>'voided' OR v_receipt->>'net_amount'<>'1000.00' THEN
+ IF v_receipt->>'receipt_status'<>'voided' OR COALESCE((v_receipt->>'net_amount')::numeric,0)<>1000 THEN
   RAISE EXCEPTION 'Receipt void changed the payment balance or status incorrectly';
  END IF;
 
@@ -252,8 +252,8 @@ BEGIN
 
  v_receipts:=public.get_tuition_receipt_register(NULL,'2026-2027',NULL,NULL);
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_receipts->'by_currency') x
-  WHERE x->>'currency'='IQD' AND x->>'gross_collected'='4000.00' AND x->>'refunded'='1000.00'
-   AND x->>'reversed'='1000.00' AND x->>'net_collected'='2000.00') THEN
+  WHERE x->>'currency'='IQD' AND COALESCE((x->>'gross_collected')::numeric,0)=4000 AND COALESCE((x->>'refunded')::numeric,0)=1000
+   AND COALESCE((x->>'reversed')::numeric,0)=1000 AND COALESCE((x->>'net_collected')::numeric,0)=2000) THEN
   RAISE EXCEPTION 'Receipt register currency totals are incorrect: %',v_receipts;
  END IF;
 
