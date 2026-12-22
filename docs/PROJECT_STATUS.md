@@ -2,7 +2,16 @@
 
 **Snapshot:** 22 December 2026. Source baseline: [main e8d95e8](https://github.com/SasanBarzanii/su-ifms/commit/e8d95e8dc8c5880e15fef644fe3079a00af64f47). This is a dated reconciliation of the owner-supplied progress, current repository inventory and earlier read-only development database inspection in the same session. It is not a complete independent workflow audit.
 
-## Current resume point
+## Tuition settlement review • 22 December 2026
+
+PR #69 was synchronized with main `98d7f52454c0c65f14f16cc55d1e03917855c960`. Implementation reviewed through `5f8ac25dbbe2ecc3dd755b99c0210c95366898f9`. The earlier resume point below records the pre-review state.
+
+- Restored Sorani and corrected English settlement text, translated panel feedback, and added dictionary coverage checks. Headless Chromium exercised the correction panel with two synthetic receipts at 390 px in English, Sorani and Arabic. Direction was LTR/RTL/RTL and each execution submitted its own reference. This check used a mocked API.
+- The settlement migration preserves the balance effect of pre-upgrade approvals, keeps receipt voids out of settlement, reads evidence requirements from the request's policy version, and rejects reused execution references. Added disposable SQL assertions for historical balances, receipt voids, failure and retry.
+- Application and disposable database jobs passed on the [first repair commit](https://github.com/SasanBarzanii/su-ifms/actions/runs/51092939633). Use the [current PR checks](https://github.com/SasanBarzanii/su-ifms/pull/69/checks) for the final reviewed head. Local Vitest ran 468 tests; the local production build was blocked by Turbopack's port-binding restriction.
+- Read-only development catalog inspection confirmed 43 ledger entries, the original correction event table and approval RPC. The settlement table and execution RPC are absent. Reconcile dependency definitions, migration history and recovery procedures before applying development SQL.
+
+## Earlier resume point
 
 - [PR #69](https://github.com/SasanBarzanii/su-ifms/pull/69) — Tuition correction approval versus execution and settlement, open/unmerged at head `edd20b9cf22c726d6750f2388069ed4dfad9b561`. [CI run 51057625335](https://github.com/SasanBarzanii/su-ifms/actions/runs/51057625335) succeeded. The owner-supplied review reports incomplete Kurdish labels/messages and Kurdish text in the English translation dictionary; reproduce, fix and review English/Kurdish/Arabic/RTL and financial/security controls before declaring ready. Do not merge merely because CI passed.
 - [PR #53](https://github.com/SasanBarzanii/su-ifms/pull/53) — budget enforcement readiness documentation, open; Budget Management active development remains paused.
