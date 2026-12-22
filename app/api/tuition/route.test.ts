@@ -141,3 +141,101 @@ describe("Tuition adjustment maker-checker API", () => {
     });
   });
 });
+
+
+describe("Tuition payment-correction API", () => {
+  it("requires the separate payment-correction request permission", async () => {
+    requirePermissionMock.mockResolvedValue(false);
+    const response = await POST(request({
+      action: "request_payment_correction",
+      payment_id: planId,
+      type: "receipt_void",
+      reason_code: "incorrect_receipt",
+      reason_details: "Receipt was issued with an incorrect student reference",
+    }));
+    expect(requirePermissionMock).toHaveBeenCalledWith("tuition", "request_payment_corrections");
+    expect(response.status).toBe(403);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
+  it("submits a refund request through the immutable maker-checker RPC", async () => {
+    const response = await POST(request({
+      action: "request_payment_correction",
+      payment_id: planId,
+      type: "refund",
+      amount: "25.50",
+      refund_method: "configured_method",
+      reason_code: "configured_reason",
+      reason_details: "Refund requested with supporting evidence",
+      policy_reference: "POLICY-REF",
+      supporting_document_reference: "DOC-REF",
+      settlement_evidence_reference: "SETTLEMENT-REF",
+    }));
+    expect(response.status).toBe(200);
+    expect(rpcMock).toHaveBeenCalledWith("request_tuition_payment_correction", {
+      p_payment: planId,
+      p_type: "refund",
+      p_amount: "25.50",
+      p_refund_method: "configured_method",
+      p_reason_code: "configured_reason",
+      p_reason_details: "Refund requested with supporting evidence",
+      p_policy_reference: "POLICY-REF",
+      p_supporting_document_reference: "DOC-REF",
+      p_settlement_evidence_reference: "SETTLEMENT-REF",
+    });
+  });
+
+  it("does not accept an amount or refund method for receipt voids", async () => {
+    const response = await POST(request({
+      action: "request_payment_correction",
+      payment_id: planId,
+      type: "receipt_void",
+      amount: "10",
+      refund_method: "cash",
+      reason_code: "incorrect_receipt",
+      reason_details: "Receipt was issued incorrectly",
+    }));
+    expect(response.status).toBe(400);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
+  it("requires independent approval permission before applying a correction", async () => {
+    requirePermissionMock.mockResolvedValue(false);
+    const response = await POST(request({
+      action: "approve_payment_correction",
+      id: requestId,
+      approval_reference: "CORRECTION-APPROVAL-001",
+    }));
+    expect(requirePermissionMock).toHaveBeenCalledWith("tuition", "approve_payment_corrections");
+    expect(response.status).toBe(403);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
+  it("approves a correction through the independent approval RPC", async () => {
+    const response = await POST(request({
+      action: "approve_payment_correction",
+      id: requestId,
+      approval_reference: "CORRECTION-APPROVAL-001",
+    }));
+    expect(response.status).toBe(200);
+    expect(rpcMock).toHaveBeenCalledWith("approve_tuition_payment_correction", {
+      p_request: requestId,
+      p_approval_reference: "CORRECTION-APPROVAL-001",
+    });
+  });
+
+  it("requires both decision reference and reason to reject a correction", async () => {
+    const response = await POST(request({
+      action: "reject_payment_correction",
+      id: requestId,
+      decision_reference: "DECISION-001",
+      rejection_reason: "No evidence",
+    }));
+    expect(response.status).toBe(200);
+    expect(rpcMock).toHaveBeenCalledWith("reject_tuition_payment_correction", {
+      p_request: requestId,
+      p_decision_reference: "DECISION-001",
+      p_reason: "No evidence",
+    });
+  });
+});

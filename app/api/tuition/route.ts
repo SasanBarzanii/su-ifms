@@ -9,17 +9,18 @@ export async function GET(request:Request){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(policyDate)||Number.isNaN(new Date(policyDate+"T00:00:00Z").getTime())||new Date(policyDate+"T00:00:00Z").toISOString().slice(0,10)!==policyDate)return fail("Invalid tuition policy date.",400);
   const studentsQuery=db.from("students").select("id,student_number,full_name,student_enrollments(id,academic_year,faculty_name,department_name,study_level,study_mode,enrollment_start_date,is_current)").is("archived_at",null).order("student_number");
   if(studentSearch)studentsQuery.or("student_number.ilike.%"+studentSearch+"%,full_name.ilike.%"+studentSearch+"%");
-  const [r,s,f,p,receiptRegister,policy,adjustmentRequests]=await Promise.all([
+  const [r,s,f,p,receiptRegister,policy,adjustmentRequests,paymentCorrectionRequests]=await Promise.all([
    db.rpc("get_tuition_register",{p_query:q||null,p_year:u.searchParams.get("year"),p_mode:u.searchParams.get("mode"),p_status:u.searchParams.get("status"),p_start:u.searchParams.get("start_date"),p_end:u.searchParams.get("end_date")}),
    studentsQuery.limit(100),
    db.from("tuition_fee_schedules").select("id,academic_year,faculty_name,department_name,study_level,study_mode,annual_fee,currency,currency_policy_setting_id,version,status,effective_from,effective_to,approval_reference,approved_by,approved_at").limit(500),
    db.from("tuition_installment_plans").select("id,name,academic_year,status,approved_by,approved_at,approval_reference,source_reference,series_id,version_no,supersedes_plan_id,effective_from,effective_to,tuition_installment_plan_lines(sequence_no,percentage,due_date,label)").order("academic_year").order("name").order("version_no").limit(200),
    db.rpc("get_tuition_receipt_register",{p_query:q||null,p_year:u.searchParams.get("year"),p_start:u.searchParams.get("start_date"),p_end:u.searchParams.get("end_date")}),
    db.rpc("tuition_policy_options",{p_on_date:policyDate}),
-   db.rpc("get_tuition_adjustment_requests",{p_status:"pending"})
+   db.rpc("get_tuition_adjustment_requests",{p_status:"pending"}),
+   db.rpc("get_tuition_payment_correction_requests",{p_status:null})
   ]);
-  if(r.error||s.error||f.error||p.error||receiptRegister.error||policy.error||adjustmentRequests.error)return fail("Unable to load tuition records, requests or effective policy options.",500);
-  return NextResponse.json({success:true,rows:r.data?.rows??[],students:s.data??[],schedules:f.data??[],plans:p.data??[],receipts:receiptRegister.data?.rows??[],policyOptions:policy.data??{},adjustmentRequests:adjustmentRequests.data??[]});
+  if(r.error||s.error||f.error||p.error||receiptRegister.error||policy.error||adjustmentRequests.error||paymentCorrectionRequests.error)return fail("Unable to load tuition records, requests or effective policy options.",500);
+  return NextResponse.json({success:true,rows:r.data?.rows??[],students:s.data??[],schedules:f.data??[],plans:p.data??[],receipts:receiptRegister.data?.rows??[],policyOptions:policy.data??{},adjustmentRequests:adjustmentRequests.data??[],paymentCorrectionRequests:paymentCorrectionRequests.data?.rows??[]});
  }catch{return fail("Unable to load tuition records.",500);}
 }
 export async function POST(request:Request){
@@ -36,6 +37,31 @@ export async function POST(request:Request){
  case "reject_adjustment":if(!(await requirePermission("tuition","approve_adjustments"))||!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Adjustment approval permission required.",403);if(!uuid(s("id"))||s("rejection_reason").trim().length<5||s("rejection_reason").length>1000)return fail("A valid adjustment request and rejection reason are required.");r=await db.rpc("reject_tuition_adjustment_request",{p_request:s("id"),p_rejection_reason:s("rejection_reason")});break;
  case "cancel_adjustment":if(!(await requirePermission("tuition","adjust"))||!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Adjustment request permission required.",403);if(!uuid(s("id")))return fail("Invalid adjustment request.");r=await db.rpc("cancel_tuition_adjustment_request",{p_request:s("id")});break;
  case "payment":if(!(await requirePermission("tuition","record_payments")))return fail("Payment permission required.",403);if(!uuid(s("installment_id")))return fail("Select an installment.");r=await db.rpc("record_tuition_payment",{p_installment:s("installment_id"),p_amount:s("amount"),p_date:s("payment_date"),p_method:s("payment_method"),p_reference:s("reference_number")||null});break;
+ case "request_payment_correction":{
+  if(!(await requirePermission("tuition","request_payment_corrections"))||!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Payment-correction request permission required.",403);
+  if(!uuid(s("payment_id")))return fail("Select a valid original payment.");
+  const type=s("type");
+  if(!["refund","payment_reversal","receipt_void"].includes(type))return fail("Select a valid correction type.");
+  if(s("reason_code").length<1||s("reason_code").length>120||s("reason_details").length<5||s("reason_details").length>1000)return fail("A configured reason and explanation of at least five characters are required.");
+  if(s("policy_reference").length>1000||s("supporting_document_reference").length>1024||s("settlement_evidence_reference").length>1024)return fail("Evidence reference is too long.");
+  const amount=type==="refund"?s("amount"):null;
+  if(type==="refund"&&(!amount||!/^\d+(\.\d{1,2})?$/.test(amount)||Number(amount)<=0))return fail("Enter a valid positive refund amount.");
+  if(type!=="refund"&&(s("amount")||s("refund_method")))return fail("Only refunds accept an amount and refund method.");
+  r=await db.rpc("request_tuition_payment_correction",{p_payment:s("payment_id"),p_type:type,p_amount:amount,p_refund_method:type==="refund"?s("refund_method"):null,p_reason_code:s("reason_code"),p_reason_details:s("reason_details"),p_policy_reference:s("policy_reference")||null,p_supporting_document_reference:s("supporting_document_reference")||null,p_settlement_evidence_reference:s("settlement_evidence_reference")||null});
+  break;
+ }
+ case "approve_payment_correction":
+  if(!(await requirePermission("tuition","approve_payment_corrections"))||!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Payment-correction approval permission required.",403);
+  if(!uuid(s("id"))||s("approval_reference").length<1||s("approval_reference").length>120)return fail("A valid request and approval reference are required.");
+  r=await db.rpc("approve_tuition_payment_correction",{p_request:s("id"),p_approval_reference:s("approval_reference")});break;
+ case "reject_payment_correction":
+  if(!(await requirePermission("tuition","approve_payment_corrections"))||!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Payment-correction approval permission required.",403);
+  if(!uuid(s("id"))||s("decision_reference").length<1||s("decision_reference").length>120||s("rejection_reason").length<5||s("rejection_reason").length>1000)return fail("A valid decision reference and rejection reason are required.");
+  r=await db.rpc("reject_tuition_payment_correction",{p_request:s("id"),p_decision_reference:s("decision_reference"),p_reason:s("rejection_reason")});break;
+ case "cancel_payment_correction":
+  if(!(await requirePermission("tuition","request_payment_corrections"))||!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Payment-correction request permission required.",403);
+  if(!uuid(s("id")))return fail("Invalid correction request.");
+  r=await db.rpc("cancel_tuition_payment_correction",{p_request:s("id")});break;
  default:return fail("Unknown tuition action.");}
  if(r.error){if(r.error.code==="42501")return fail("Not authorized.",403);if(r.error.code==="23505")return fail("Tuition record already exists.",409);return fail("Tuition action failed validation.");}return NextResponse.json({success:true,id:r.data});
  }catch{return fail("Unable to complete tuition action.",500);}
