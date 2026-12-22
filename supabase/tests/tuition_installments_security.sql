@@ -102,6 +102,18 @@ SELECT u.user_id,r.id FROM public.roles r CROSS JOIN (VALUES
  ('bbbbbbbb-6000-4000-8000-000000000001'::uuid),
  ('bbbbbbbb-6000-4000-8000-000000000002'::uuid)
 ) AS u(user_id) WHERE r.name='tuition-admin-test';
+UPDATE public.institutional_policy_settings SET status='superseded'
+WHERE setting_key='tuition.adjustments' AND version=9002;
+INSERT INTO public.institutional_policy_settings(
+ setting_key,category,label,value_text,value_type,effective_from,effective_to,version,status,
+ created_by,approved_by,approved_at,approval_reference
+) VALUES (
+ 'tuition.adjustments','Student Finance','Next synthetic Tuition adjustment options',
+ '{"adjustment_types":["discount","waiver","increase"],"calculation_types":["percentage","fixed"],"require_policy_reference":true}',
+ 'json',DATE '2027-01-01',NULL,9003,'active',
+ 'bbbbbbbb-6000-4000-8000-000000000001','bbbbbbbb-6000-4000-8000-000000000002',now(),'SYNTHETIC-TUITION-ADJUSTMENTS-2'
+);
+
 SELECT set_config('test.tuition_policy_setting_id',(SELECT id::text FROM public.institutional_policy_settings WHERE setting_key='tuition.options' AND version=9001),true);
 SELECT set_config('test.tuition_adjustment_policy_setting_id',(SELECT id::text FROM public.institutional_policy_settings WHERE setting_key='tuition.adjustments' AND version=9002),true);
 SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
@@ -133,17 +145,7 @@ BEGIN
  rejected:=false;BEGIN PERFORM public.add_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Legacy direct adjustment','POLICY-TEST','BYPASS');EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Legacy one-step adjustment RPC bypassed independent approval';END IF;
  req:=public.request_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Approved early payment discount','POLICY-TEST');
- UPDATE public.institutional_policy_settings SET status='superseded'
- WHERE id=current_setting('test.tuition_adjustment_policy_setting_id')::uuid;
- INSERT INTO public.institutional_policy_settings(
-  setting_key,category,label,value_text,value_type,effective_from,effective_to,version,status,
-  created_by,approved_by,approved_at,approval_reference
- ) VALUES (
-  'tuition.adjustments','Student Finance','Next synthetic Tuition adjustment options',
-  '{"adjustment_types":["discount","waiver","increase"],"calculation_types":["percentage","fixed"],"require_policy_reference":true}',
-  'json',DATE '2027-01-01',NULL,9003,'active',
-  'bbbbbbbb-6000-4000-8000-000000000001','bbbbbbbb-6000-4000-8000-000000000002',now(),'SYNTHETIC-TUITION-ADJUSTMENTS-2'
- );
+
  IF NOT EXISTS(SELECT 1 FROM public.tuition_adjustment_requests WHERE id=req
    AND adjustment_policy_setting_id=current_setting('test.tuition_adjustment_policy_setting_id')::uuid
    AND currency_policy_setting_id=current_setting('test.tuition_policy_setting_id')::uuid
