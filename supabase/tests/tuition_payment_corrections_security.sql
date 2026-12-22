@@ -75,6 +75,8 @@ BEGIN
 END;
 $invalid_policy$;
 
+SELECT set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
+
 INSERT INTO public.accounting_periods(
  period_name,financial_year,period_type,start_date,end_date,status,created_by
 ) VALUES(
