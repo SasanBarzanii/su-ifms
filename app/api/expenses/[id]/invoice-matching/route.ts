@@ -5,7 +5,7 @@ import { UUID_REGEX } from "@/src/lib/journal-entry-validation";
 import { createClient } from "@/src/lib/supabase-server";
 
 type Context = { params: Promise<{ id: string }> };
-const actions = new Set(["save_lines", "authorize_variance"]);
+const actions = new Set(["save_lines", "authorize_variance", "submit_legacy", "approve_legacy", "reject_legacy"]);
 
 function responseError(code?: string, message?: string) {
   const status = code === "42501" ? 403 : code === "P0002" ? 404
@@ -39,13 +39,13 @@ export async function POST(request: Request, context: Context) {
     const body: { action?: unknown; data?: unknown } | null = await request.json().catch(() => null);
     if (!UUID_REGEX.test(id) || typeof body?.action !== "string" || !actions.has(body.action)
         || !body.data || typeof body.data !== "object" || Array.isArray(body.data)) return responseError("22023");
-    if (body.action === "save_lines"
-      ? !(await requirePermission("expenses", "create"))
-      : !(await requirePermission("procurement", "approve_invoice_variance"))) {
-      return responseError("42501", "expense_invoice_forbidden");
-    }
+    const [module,permission]=body.action==="save_lines"?["expenses","create"]:
+      body.action==="authorize_variance"?["procurement","approve_invoice_variance"]:
+      body.action==="submit_legacy"?["procurement","reconcile_historical_invoice"]:["procurement","approve_historical_invoice"];
+    if (!(await requirePermission(module,permission))) return responseError("42501","expense_invoice_forbidden");
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("mutate_procurement_invoice_match", {
+    const fn=body.action.endsWith("_legacy")?"reconcile_historical_invoice":"mutate_procurement_invoice_match";
+    const { data, error } = await supabase.rpc(fn, {
       p_expense: id, p_action: body.action, p_data: body.data,
     });
     return error ? responseError(error.code, error.message) : NextResponse.json(data);

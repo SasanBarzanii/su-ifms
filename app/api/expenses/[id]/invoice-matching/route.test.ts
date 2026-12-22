@@ -29,6 +29,17 @@ describe("supplier invoice matching API", () => {
    expect((await POST(request("save_lines", []), context)).status).toBe(400);
    expect(createClient).not.toHaveBeenCalled();
  });
+ it("routes historical evidence only through the separate approval capability and RPC", async () => {
+   const data={reconciliation_id:id,reference:"SYN-REVIEW"};
+   requirePermission.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+   expect((await POST(request("approve_legacy",data),context)).status).toBe(403);
+   expect(requirePermission).toHaveBeenCalledWith("procurement","approve_historical_invoice");
+   expect(createClient).not.toHaveBeenCalled();
+   const rpc=vi.fn().mockResolvedValue({data:{decision:"approved"}});
+   createClient.mockResolvedValue({rpc});
+   expect((await POST(request("approve_legacy",data),context)).status).toBe(200);
+   expect(rpc).toHaveBeenCalledWith("reconcile_historical_invoice",{p_expense:id,p_action:"approve_legacy",p_data:data});
+ });
  it("requires the separate invoice variance permission", async () => {
    requirePermission.mockImplementation(async (module: string, action: string) => module === "expenses" && action === "view");
    expect((await POST(request("authorize_variance", { reference: "test", reason: "synthetic" }), context)).status).toBe(403);
