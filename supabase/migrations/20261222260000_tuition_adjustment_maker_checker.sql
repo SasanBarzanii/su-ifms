@@ -432,7 +432,7 @@ BEGIN
     'reason', r.reason,
     'policy_reference', r.policy_reference,
     'status', r.status,
-    'requested_by', r.requested_by,
+    'can_cancel', r.requested_by = auth.uid(),
     'requested_at', r.requested_at,
     'reviewed_by', r.reviewed_by,
     'reviewed_at', r.reviewed_at,
