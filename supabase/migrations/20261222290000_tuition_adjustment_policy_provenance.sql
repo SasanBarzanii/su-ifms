@@ -582,7 +582,7 @@ BEGIN
     'installment_label', i.label,
     'due_date', i.due_date,
     'original_amount', i.original_amount::text,
-    'currency', i.currency
+    'currency', r.currency
   ) ORDER BY r.requested_at DESC), '[]'::jsonb)
   INTO v_rows
   FROM public.tuition_adjustment_requests AS r
