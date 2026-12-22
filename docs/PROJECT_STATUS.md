@@ -1,0 +1,47 @@
+# SU-IFMS — current verified state and handoff
+
+**Snapshot:** 22 December 2026. Source baseline: [main e8d95e8](https://github.com/SasanBarzanii/su-ifms/commit/e8d95e8dc8c5880e15fef644fe3079a00af64f47). This is a dated reconciliation of the owner-supplied progress, current repository inventory and earlier read-only development database inspection in the same session. It is not a complete independent workflow audit.
+
+## Current resume point
+
+- [PR #69](https://github.com/SasanBarzanii/su-ifms/pull/69) — Tuition correction approval versus execution and settlement, open/unmerged at head `edd20b9cf22c726d6750f2388069ed4dfad9b561`. [CI run 51057625335](https://github.com/SasanBarzanii/su-ifms/actions/runs/51057625335) succeeded. The owner-supplied review reports incomplete Kurdish labels/messages and Kurdish text in the English translation dictionary; reproduce, fix and review English/Kurdish/Arabic/RTL and financial/security controls before declaring ready. Do not merge merely because CI passed.
+- [PR #53](https://github.com/SasanBarzanii/su-ifms/pull/53) — budget enforcement readiness documentation, open; Budget Management active development remains paused.
+- [PR #21](https://github.com/SasanBarzanii/su-ifms/pull/21) — HR employee editing/job-title policy, draft. Reconcile with subsequently merged HR work before resuming or closing.
+- [Main CI 51052219248](https://github.com/SasanBarzanii/su-ifms/actions/runs/51052219248) succeeded for baseline. Main's latest code merged Tuition correction refund/reversal/void interface and safeguards in PR #68; this is distinct from unmerged PR #69 deeper execution/settlement workflow. Do not describe the entire corrections feature as unmerged.
+- Inventory at baseline: 112 API routes, 72 migration SQL files, 58 application/script test files. Counts demonstrate scope, not test execution or completion.
+
+## Module position
+
+| Module | Repository position / remaining verification |
+|---|---|
+| Dashboard | Core exists; validate metrics against underlying module data. |
+| Chart of Accounts | Types, hierarchy, validation, CRUD foundation; previously reported main/development edit-controls inconsistency warrants inspection. |
+| Journal Entries / Accounting | Draft/submit/post/reverse and audit foundations plus decimal safeguards; verify entire lifecycle, period controls and integration. |
+| Accounting Periods | Open/close/lock/reopen controls and history; integrated testing remains. |
+| General Ledger | Bounded posted-only ledger foundation; reconcile with journals and future source events. |
+| Financial Reports | Foundation and Tuition report routes present. Earlier 63-report catalogue split 15 feasible, 14 partial, 28 blocked by modules, 6 by policy; historical planning counts, not updated verification. Empty data is not a completed report. |
+| Tuition & Installments | Fee schedules/approvals, versioned plans, assessments, receipts and adjustments with policy provenance, base correction workflow merged; settlement PR #69 needs review. Automatic GL mapping/posting deliberately not enabled without approved rules. |
+| Student Grants & Financial Assistance | Repository program/award/disbursement surfaces and policy foundations exist; full lifecycle and development schema compatibility unverified. |
+| Procurement | Supplier/order register and policy validations; complete purchasing lifecycle/enforcement remains. |
+| Expenses | Expense/payment routes and configurable policy foundation; complete claims/reimbursement/enforcement/reconciliation remains. |
+| Human Resources | Repository has substantially more than employee register: organization, professional records, leave workflow/balances/accrual/carry-forward/expiry, separation and performance foundations. Not proven complete/deployed; reconcile HR draft PR. |
+| Attendance & Scheduling | Repository has schedule, shared assignment/group, holidays, corrections, operating modes, biometric, calculation, financial policy/period and Payroll handoff implementation artifacts. Detailed agreed requirements still require conformance and end-to-end/development DB verification. |
+| Payroll | Attendance export contract does not implement Payroll; separate operational module remains. |
+| Fixed Assets | Register/disposal controls and policy readiness exist; complete lifecycle, depreciation and accounting integration unverified. |
+| Budget Management | Existing foundations retained; **PAUSED — no active development until explicit owner authorization.** |
+| Audit | Audit register and coverage foundations; system-wide immutable audit/permissions verification remains. |
+| Settings & Users | Permission/role and institutional policy foundations; complete access governance and effective policy enforcement remain. |
+
+See module [requirements](REQUIREMENTS.md) and the existing [historical agent reports](agent-reports/) for implementation evidence and detailed designs, particularly [Tuition plan versioning](agent-reports/tuition-installment-plan-versioning.md), [Tuition correction/GL readiness (historical)](agent-reports/tuition-refund-and-general-ledger-readiness.md), [Attendance delivery review](agent-reports/attendance-scheduling-delivery-review.md) and [Payroll handoff](agent-reports/attendance-payroll-handoff-contract.md). Reconcile old report assertions against current source rather than treating them as live status.
+
+## Development database and security
+
+The connected **Soran University** Supabase project is owner-designated development/test. Prior read-only connectivity and SQL inspection: active healthy, PostgreSQL 17, 35 public tables, all 35 RLS enabled; linked DB execution role had read and DML/schema privileges. Read connectivity and recorded write capability are distinct from a performed write. No need to modify records to prove permission.
+
+- 72 repository migrations vs 43 hosted development migration ledger entries at earlier inspection. 37 repo filenames have no exact name match; 31 shared names have a differing recorded version; seven hosted entries use names not present in repo. These are name/version comparisons, not proof of exact missing schema: some hosted migrations have alignment/reconstructed names, including Tuition. Most HR, Attendance and Student Grants migration names are absent from the hosted ledger; table inventory also lacks those module tables. Inspect actual SQL, schema, policies, RPCs and history; reconcile equivalence and order before applying anything. Never blindly replay, mark applied or reset.
+- Supabase warning-level findings in the prior inspection: one anonymous-executable SECURITY DEFINER function (`handle_new_user()`), compromised-password protection disabled, seven RLS initialization-plan warnings and 39 signed-in-executable SECURITY DEFINER functions. Review actual authorization/intent and remediation separately; these are advisor findings, not blanket proven exploits. RLS enabled alone does not establish correctness.
+- Original operating Codespace remains untouched. Production is not authorized. No Supabase migration, deployment, financial transaction or configuration change was performed by the documentation handoff.
+
+## Status maintenance
+
+After every material task update snapshot date, exact main/branch SHA, PR state and current-head checks, implementation/evidence scope, dev ledger compatibility, outstanding defects/policy blockers and next action. Distinguish repo presence / merged / migrated / tested / integrated / production accepted. Do not calculate a completion percentage from screens, counts or CI. Production gate remains closed until [roadmap](ROADMAP.md) acceptance criteria and explicit owner release authorization.

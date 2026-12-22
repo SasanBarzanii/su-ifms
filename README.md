@@ -1,10 +1,17 @@
 # Soran University Integrated Financial Management System (SU-IFMS)
 
 SU-IFMS is a Next.js application with Supabase authentication and PostgreSQL
-database migrations. The repository currently contains accounting controls,
-Chart of Accounts, journal and period workflows, a bounded General Ledger, and
-additional conditional finance foundations. The working tree and roadmap do
+database migrations. The repository contains accounting, finance, procurement, assets, student finance,
+HR, attendance, policy and audit implementation work at different maturity levels. The working tree and roadmap do
 not establish a hosted production environment or institutional acceptance.
+
+## Project continuity (start here)
+
+For Codex or any new development session, start with [AGENTS.md](AGENTS.md) and the
+[SU-IFMS handoff](docs/CODEX_HANDOFF.md). Read the [owner-agreed working rules](docs/WORKING_RULES.md),
+[module requirements](docs/REQUIREMENTS.md), [current project status](docs/PROJECT_STATUS.md)
+and [remaining roadmap](docs/ROADMAP.md). These living documents capture the project-owner
+agreement; older phase reports are preserved as historical evidence.
 
 ## Local development
 
@@ -68,10 +75,15 @@ For the separate original operating Codespace, see the [Phase 6 handoff](docs/ag
 
 ## Scope and release status
 
-The approved working roadmap is recorded in
-[`docs/agent-reports/su-ifms-r0-roadmap-authority-and-requirements-baseline.md`](docs/agent-reports/su-ifms-r0-roadmap-authority-and-requirements-baseline.md).
-R1 and R2 repository work is assessed in the final reports under
-`docs/agent-reports/`. R3–R9 remain conditional future workstreams. Hosted
-backups/restoration, centralized monitoring and alerting, hosted CI and release
-controls, institutional policy approval, Finance UAT, independent review, and
-production release authorization are not established by local tests.
+The connected Soran University Supabase project is designated development/testing only.
+Verify its identity and reconcile ledger/schema before development writes. Keep the
+original operating Codespace untouched. Budget Management active development is paused
+until the owner authorizes it. Production deployment, migrations and data changes require
+separate explicit authorization after whole-system readiness checks.
+
+The current module scope, evidence and next task are recorded in the
+[status](docs/PROJECT_STATUS.md) and [roadmap](docs/ROADMAP.md). The earlier
+[R0 requirements baseline](docs/agent-reports/su-ifms-r0-roadmap-authority-and-requirements-baseline.md)
+and R1/R2 reports remain valuable historical references; they are not assertions of
+current completion. Neither a green CI run nor a merged PR establishes production
+readiness, institutional approval or provider deployment authorization.

@@ -31,6 +31,11 @@ contacts are intentionally omitted until approved.
 * [Release and recovery controls](release-and-recovery.md)
 * [Performance measurement](performance.md)
 
-Provider-level tasks require separate authorization. Do not deploy, connect a
-hosted project, rotate real credentials, or restore production data as part of
-repository CI or local development.
+Provider-level production tasks require separate authorization. The project owner has
+specifically designated the connected Soran University Supabase project as development/test
+and authorized appropriate development testing and reviewed migrations after identity,
+ledger/schema and compatibility checks. This authorization does not apply to any other
+hosted project or production. CI and disposable local testing must never target an existing
+hosted database. Do not deploy, rotate real credentials, or restore production data as
+part of repository CI or local development. Keep the original operating Codespace untouched.
+See the [working rules](../WORKING_RULES.md) and [current handoff](../CODEX_HANDOFF.md).
