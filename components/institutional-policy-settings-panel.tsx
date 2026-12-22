@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/src/lib/supabase-client";
+import { expenseCorrectionPolicyHelp } from "@/src/lib/expense-correction-copy";
 
 type PolicySetting = {
  id:string; setting_key:string; category:string; label:string; description:string|null;
@@ -161,6 +162,13 @@ export default function InstitutionalPolicySettingsPanel({permissions,language="
       <pre className="mt-2 overflow-x-auto rounded bg-white p-3 text-xs text-slate-700" dir="ltr">{JSON.stringify({
         currencies: {}, recognition: null, rounding: null, invoice_match: null, allow_partial_payments: null,
         allow_prior_payment_date: null, require_supporting_document: null, require_reimbursement_evidence: null,
+      }, null, 2)}</pre>
+    </div>}
+    {settingKey.trim()==="expenses.corrections"&&valueType==="json"&&<div className="md:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <p className="text-sm text-slate-700">{expenseCorrectionPolicyHelp[language as keyof typeof expenseCorrectionPolicyHelp] ?? expenseCorrectionPolicyHelp.EN}</p>
+      <pre className="mt-2 overflow-x-auto rounded bg-white p-3 text-xs text-slate-700" dir="ltr">{JSON.stringify({
+        allow_recovery: null, allow_reissue: null, allow_partial: null, recovery_budget_mode: null,
+        partial_journal_rounding: null, journal_date_rule: null,
       }, null, 2)}</pre>
     </div>}
     {settingKey.trim()==="expenses.options"&&valueType==="json"&&<div className="md:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3"><p className="text-sm font-semibold text-[#10294b]">{t.expenseTemplateTitle}</p><p className="mt-1 text-xs text-slate-600">{t.expenseTemplateHint}</p><pre className="mt-2 overflow-x-auto rounded bg-white p-3 text-xs text-slate-700">{t.expenseTemplate}</pre></div>}

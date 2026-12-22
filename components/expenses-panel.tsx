@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useState} from "react";
 import ProcurementInvoiceMatchingPanel from "@/components/procurement-invoice-matching-panel";
 import { invoiceMatchError } from "@/src/lib/procurement-invoice-text";
+import { ExpensePaymentCorrections } from "./expense-payment-corrections";
 
 type Supplier={id:string;supplier_code:string;supplier_name:string;is_active:boolean};
 type Payment={id:string;amount:string;currency_code:string;payment_date:string;payment_method:string;payment_reference:string;settlement:{decision:"confirmed"|"failed";reference:string}|null;can_decide:boolean};
@@ -170,7 +171,10 @@ export default function ExpensesPanel(p:Props){
        <label>{t.reference}<input name="reference" required maxLength={160} className="mt-1 block rounded border p-2" /></label>
        <button value="confirmed" disabled={!!busy} className="rounded border px-3 py-2">{t.confirm}</button>
        <button value="failed" disabled={!!busy} className="rounded border px-3 py-2">{t.fail}</button>
-      </form>}</li>)}</ul></details>}
+      </form>}
+      {x.settlement?.decision==="confirmed"&&<ExpensePaymentCorrections expenseId={row.id} paymentId={x.id} currency={x.currency_code}
+        paymentMethods={policy.payment_methods} language={p.language} onPaymentChanged={load} />}
+      </li>)}</ul></details>}
    </article>)}</div>}
   </section>
  </div>;
