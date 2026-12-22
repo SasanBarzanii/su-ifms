@@ -23,7 +23,7 @@ export default function TuitionPaymentCorrectionsPanel({language,receipts,policy
  const submit=async(e:React.FormEvent)=>{e.preventDefault();setError("");setMessage("");const receipt=receipts.find(x=>x.receipt_id===selected);
   if(!ready){setError(t.incomplete);return;}if(!receipt){setError(t.noReceipts);return;}if(!requestTypes.includes(type)||!reasons.includes(reasonCode)){setError(t.incomplete);return;}
   if(details.trim().length<5){setError(t.reasonRequired);return;}if(options?.require_policy_reference&&!policyReference.trim()){setError(t.refRequired);return;}if(options?.require_supporting_document&&!documentReference.trim()){setError(t.docRequired);return;}
-  
+
   if(type==="refund"&&(!amount||!/^\d+(\.\d{1,2})?$/.test(amount)||Number(amount)<=0||!(options?.refund_methods??[]).includes(method))){setError(t.incomplete);return;}
   setBusy(true);try{const r=await fetch("/api/tuition",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"request_payment_correction",payment_id:selected,type,amount:type==="refund"?amount:"",refund_method:type==="refund"?method:"",reason_code:reasonCode,reason_details:details,policy_reference:policyReference,supporting_document_reference:documentReference,settlement_evidence_reference:""})});if(!r.ok){setError(r.status===403?t.denied:r.status===409?t.conflict:t.submitError);return;}setMessage(t.submitted);setSelected("");setType("");setAmount("");setMethod("");setReasonCode("");setDetails("");setPolicyReference("");setDocumentReference("");await load();onRefresh();}catch{setError(t.submitError);}finally{setBusy(false);}
  };
@@ -45,7 +45,7 @@ export default function TuitionPaymentCorrectionsPanel({language,receipts,policy
    <label className="text-sm sm:col-span-2">{t.details}<textarea required minLength={5} maxLength={1000} value={details} onChange={e=>setDetails(e.target.value)} className="mt-1 w-full rounded-lg border p-2" rows={2}/></label>
    {field(t.policy,policyReference,setPolicyReference,options?.require_policy_reference===true)}
    {field(t.document,documentReference,setDocumentReference,options?.require_supporting_document===true)}
-   
+
    <button disabled={busy||!selected||!type||!reasonCode||details.trim().length<5} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2 xl:col-span-3">{t.submit}</button>
   </form>}</div>}
   <div className="space-y-3"><h4 className="font-semibold text-[#10294b]">{t.title}</h4>{requests.length===0?<p className="text-sm text-slate-500">{t.none}</p>:requests.map(x=><article key={x.id} className="rounded-lg border p-3">

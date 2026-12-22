@@ -4,6 +4,8 @@
 
 ## Next active work: Tuition & Installments
 
+See the [review checkpoint](PROJECT_STATUS.md) for completed translation repairs, browser checks and development catalog comparison.
+
 1. Inspect live [PR #69](https://github.com/SasanBarzanii/su-ifms/pull/69), current head/CI/diff and dependencies. Reproduce reported Kurdish dictionary defects, fix accurate English/Sorani/Arabic messages and RTL, add regression checks for missing/misplaced translation keys, verify relevant UI.
 2. Independently review permission boundaries and direct RPC/API calls, maker/checker and execution/settlement actor separation, immutable correction events, exact precision, policy provenance/effective stage and retry/idempotency. Verify original receipts and installment balances remain unchanged until approved effective stage; distinguish receipt void from actual return/settlement. Do not invent/seed approved policy values or ledger mappings.
 3. Validate whole PR (application and clean isolated migration/security tests, plus UI checks). Merge only after relevant defects are resolved and exact head checks/review pass. Existing merge authority applies.
