@@ -238,4 +238,75 @@ describe("Tuition payment-correction API", () => {
       p_reason: "No evidence",
     });
   });
+  it("requires the separate permission to record correction execution", async () => {
+    requirePermissionMock.mockResolvedValue(false);
+    const response = await POST(request({
+      action: "record_payment_correction_execution",
+      correction_event_id: planId,
+      execution_reference: "EXEC-001",
+      executed_at: "2026-12-22T12:00:00.000Z",
+    }));
+    expect(requirePermissionMock).toHaveBeenCalledWith("tuition", "record_payment_correction_execution");
+    expect(response.status).toBe(403);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
+  it("records execution with its external reference and timestamp", async () => {
+    const response = await POST(request({
+      action: "record_payment_correction_execution",
+      correction_event_id: planId,
+      execution_reference: "EXEC-001",
+      execution_evidence_reference: "BANK-TRANSFER-REF",
+      executed_at: "2026-12-22T12:00:00.000Z",
+    }));
+    expect(response.status).toBe(200);
+    expect(rpcMock).toHaveBeenCalledWith("record_tuition_payment_correction_execution", {
+      p_correction_event: planId,
+      p_execution_reference: "EXEC-001",
+      p_evidence_reference: "BANK-TRANSFER-REF",
+      p_executed_at: "2026-12-22T12:00:00.000Z",
+    });
+  });
+
+  it("requires independent settlement-confirmation permission", async () => {
+    requirePermissionMock.mockResolvedValue(false);
+    const response = await POST(request({
+      action: "confirm_payment_correction_settlement",
+      execution_event_id: requestId,
+      outcome: "confirmed",
+      decision_reference: "SETTLEMENT-DECISION-001",
+    }));
+    expect(requirePermissionMock).toHaveBeenCalledWith("tuition", "confirm_payment_correction_settlement");
+    expect(response.status).toBe(403);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
+  it("confirms or fails settlement through the immutable decision RPC", async () => {
+    const response = await POST(request({
+      action: "confirm_payment_correction_settlement",
+      execution_event_id: requestId,
+      outcome: "confirmed",
+      decision_reference: "SETTLEMENT-DECISION-001",
+      settlement_evidence_reference: "BANK-SETTLEMENT-EVIDENCE",
+    }));
+    expect(response.status).toBe(200);
+    expect(rpcMock).toHaveBeenCalledWith("confirm_tuition_payment_correction_settlement", {
+      p_execution_event: requestId,
+      p_outcome: "confirmed",
+      p_decision_reference: "SETTLEMENT-DECISION-001",
+      p_evidence_reference: "BANK-SETTLEMENT-EVIDENCE",
+    });
+  });
+
+  it("rejects invalid settlement outcomes before calling the database", async () => {
+    const response = await POST(request({
+      action: "confirm_payment_correction_settlement",
+      execution_event_id: requestId,
+      outcome: "maybe",
+      decision_reference: "SETTLEMENT-DECISION-001",
+    }));
+    expect(response.status).toBe(400);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
 });
