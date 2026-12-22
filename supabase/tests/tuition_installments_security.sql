@@ -14,6 +14,42 @@ INSERT INTO public.institutional_policy_settings(
  'json',DATE '2026-01-01',NULL,9001,'active',
  'bbbbbbbb-6000-4000-8000-000000000001','bbbbbbbb-6000-4000-8000-000000000002',now(),'SYNTHETIC-TUITION-OPTIONS'
 );
+
+DO $assert_tuition_policy_activation_validation$
+DECLARE
+  v_bad_values jsonb[] := ARRAY[
+    '{"currencies":[],"payment_methods":[{"value":"cash"}]}'::jsonb,
+    '{"currencies":[{"value":"iqd"}],"payment_methods":[{"value":"cash"}]}'::jsonb,
+    '{"currencies":[{"value":"IQD"}],"payment_methods":[{"value":"Cash"}]}'::jsonb,
+    '{"currencies":[{"value":"IQD"},{"value":"IQD"}],"payment_methods":[{"value":"cash"}]}'::jsonb
+  ];
+  v_bad jsonb;
+  v_index integer := 0;
+  v_rejected boolean;
+BEGIN
+  FOREACH v_bad IN ARRAY v_bad_values LOOP
+    v_index := v_index + 1;
+    v_rejected := false;
+    BEGIN
+      INSERT INTO public.institutional_policy_settings(
+        setting_key,category,label,value_text,value_type,effective_from,version,status,
+        created_by,approved_by,approved_at,approval_reference
+      ) VALUES (
+        'tuition.options','Student Finance','Malformed Tuition options',
+        v_bad::text,'json',DATE '2027-01-01',9100+v_index,'active',
+        'bbbbbbbb-6000-4000-8000-000000000001',
+        'bbbbbbbb-6000-4000-8000-000000000002',
+        now(),'SYNTHETIC-INVALID-TUITION-OPTIONS'
+      );
+    EXCEPTION WHEN check_violation THEN
+      v_rejected := true;
+    END;
+    IF NOT v_rejected THEN
+      RAISE EXCEPTION 'Malformed Tuition policy % was activated.',v_index;
+    END IF;
+  END LOOP;
+END;
+$assert_tuition_policy_activation_validation$;
 INSERT INTO public.permissions(module,action,description) VALUES
 ('tuition','view','test'),('tuition','manage_schedules','test'),('tuition','approve_schedules','test'),('tuition','create_accounts','test'),('tuition','adjust','test'),('tuition','record_payments','test'),
 ('student_finance','view','test'),('student_finance','create','test'),('student_finance','manage_enrollments','test'),
