@@ -41,6 +41,11 @@ ALTER TABLE public.tuition_adjustments
     REFERENCES public.tuition_adjustment_requests(id) ON DELETE RESTRICT,
   ADD COLUMN approved_by uuid REFERENCES auth.users(id) ON DELETE RESTRICT,
   ADD COLUMN approved_at timestamptz;
+ALTER TABLE public.tuition_adjustments
+  ADD CONSTRAINT tuition_adjustments_approval_evidence_check CHECK (
+    (request_id IS NULL AND approved_by IS NULL AND approved_at IS NULL)
+    OR (request_id IS NOT NULL AND approved_by IS NOT NULL AND approved_at IS NOT NULL)
+  );
 
 CREATE INDEX tuition_adjustment_requests_status_date_idx
   ON public.tuition_adjustment_requests(status, requested_at DESC);
