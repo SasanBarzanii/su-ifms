@@ -385,3 +385,63 @@ REVOKE ALL ON FUNCTION public.cancel_tuition_adjustment_request(uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.cancel_tuition_adjustment_request(uuid)
   TO authenticated;
+
+
+CREATE OR REPLACE FUNCTION public.get_tuition_adjustment_requests(p_status text DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_rows jsonb;
+BEGIN
+  IF auth.uid() IS NULL
+     OR NOT public.has_permission('tuition','view')
+     OR NOT public.has_permission('student_finance','view') THEN
+    RAISE EXCEPTION 'Tuition adjustment request access is not authorized.' USING ERRCODE = '42501';
+  END IF;
+  IF p_status IS NOT NULL AND p_status NOT IN ('pending','approved','rejected','cancelled') THEN
+    RAISE EXCEPTION 'Invalid adjustment request status.' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id', r.id,
+    'account_id', r.account_id,
+    'installment_id', r.installment_id,
+    'adjustment_type', r.adjustment_type,
+    'calculation_type', r.calculation_type,
+    'rate', r.rate::text,
+    'effective_from', r.effective_from,
+    'effective_to', r.effective_to,
+    'reason', r.reason,
+    'policy_reference', r.policy_reference,
+    'status', r.status,
+    'requested_by', r.requested_by,
+    'requested_at', r.requested_at,
+    'reviewed_by', r.reviewed_by,
+    'reviewed_at', r.reviewed_at,
+    'approval_reference', r.approval_reference,
+    'rejection_reason', r.rejection_reason,
+    'student_number', s.student_number,
+    'full_name', s.full_name,
+    'installment_label', i.label,
+    'due_date', i.due_date,
+    'original_amount', i.original_amount::text,
+    'currency', i.currency
+  ) ORDER BY r.requested_at DESC), '[]'::jsonb)
+  INTO v_rows
+  FROM public.tuition_adjustment_requests AS r
+  JOIN public.student_tuition_accounts AS a ON a.id = r.account_id
+  JOIN public.students AS s ON s.id = a.student_id
+  JOIN public.tuition_installments AS i ON i.id = r.installment_id
+  WHERE p_status IS NULL OR r.status = p_status;
+
+  RETURN v_rows;
+END;
+$function$;
+ALTER FUNCTION public.get_tuition_adjustment_requests(text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.get_tuition_adjustment_requests(text)
+  FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.get_tuition_adjustment_requests(text)
+  TO authenticated;
