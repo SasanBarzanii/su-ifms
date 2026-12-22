@@ -1,7 +1,9 @@
 \set ON_ERROR_STOP on
 BEGIN;
 INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
-VALUES('bbbbbbbb-6000-4000-8000-000000000001','authenticated','authenticated','tuition-admin@example.invalid','','{}','{}',now(),now());
+VALUES
+('bbbbbbbb-6000-4000-8000-000000000001','authenticated','authenticated','tuition-admin@example.invalid','','{}','{}',now(),now()),
+('bbbbbbbb-6000-4000-8000-000000000002','authenticated','authenticated','tuition-approver@example.invalid','','{}','{}',now(),now());
 INSERT INTO public.permissions(module,action,description) VALUES
 ('tuition','view','test'),('tuition','manage_schedules','test'),('tuition','approve_schedules','test'),('tuition','create_accounts','test'),('tuition','adjust','test'),('tuition','record_payments','test'),
 ('student_finance','view','test'),('student_finance','create','test'),('student_finance','manage_enrollments','test'),
@@ -9,16 +11,28 @@ INSERT INTO public.permissions(module,action,description) VALUES
 INSERT INTO public.roles(name,description) VALUES('tuition-admin-test','synthetic test');
 INSERT INTO public.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
 WHERE r.name='tuition-admin-test' AND (p.module='tuition' OR (p.module='student_finance' AND p.action IN('view','create','manage_enrollments')) OR (p.module='reports' AND p.action IN('view','view_student_finance')) OR (p.module='audit' AND p.action='view'));
-INSERT INTO public.user_roles(user_id,role_id) SELECT 'bbbbbbbb-6000-4000-8000-000000000001',id FROM public.roles WHERE name='tuition-admin-test';
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT u.user_id,r.id FROM public.roles r CROSS JOIN (VALUES
+ ('bbbbbbbb-6000-4000-8000-000000000001'::uuid),
+ ('bbbbbbbb-6000-4000-8000-000000000002'::uuid)
+) AS u(user_id) WHERE r.name='tuition-admin-test';
 SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
 DO $workflow$
 DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;inst2 uuid;pay uuid;receipt jsonb;rep jsonb;register jsonb;rejected boolean;
 BEGIN
  sid:=public.create_student_record('TUITION-TEST-1','Tuition Test Student',NULL,NULL,NULL,NULL,DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',DATE '2026-09-15',true);
  sch:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Bachelor','morning',1000000,'IQD',DATE '2026-09-01',NULL,'Synthetic test schedule');
+ rejected:=false;BEGIN PERFORM public.activate_tuition_fee_schedule(sch,'SELF-APPROVAL');EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Fee schedule creator approved their own schedule';END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
  PERFORM public.activate_tuition_fee_schedule(sch,'TEST-APPROVAL-001');
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  pl:=public.create_tuition_installment_plan('Flexible two-part','2026-2027',NULL,'[{"percentage":60,"due_date":"2026-09-01","label":"First installment"},{"percentage":40,"due_date":"2027-01-01","label":"Second installment"}]'::jsonb);
- PERFORM public.activate_tuition_installment_plan(pl);
+ rejected:=false;BEGIN PERFORM public.activate_tuition_installment_plan(pl,'SELF-PLAN-APPROVAL');EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Installment plan creator approved their own plan';END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
+ PERFORM public.activate_tuition_installment_plan(pl,'TEST-PLAN-APPROVAL-001');
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  acc:=public.assess_student_tuition(sid,sch,pl);
  SELECT id INTO inst FROM public.tuition_installments WHERE account_id=acc AND sequence_no=1;
  PERFORM public.add_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Approved early payment discount','POLICY-TEST','APPROVAL-TEST');
@@ -41,10 +55,14 @@ BEGIN
  register:=public.get_tuition_register(NULL,'2026-2027',NULL,NULL,NULL,NULL);
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(register->'rows') x WHERE x->>'installment_id'=inst::text AND x->>'outstanding_amount'='0.00' AND x->>'installment_status'='paid') THEN RAISE EXCEPTION 'Discount was not reflected in installment balance';END IF;
  sch2:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Bachelor','morning',1100000,'IQD',DATE '2026-09-01',NULL,'Second version test');
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
  PERFORM public.activate_tuition_fee_schedule(sch2,'TEST-APPROVAL-002');
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  sid2:=public.create_student_record('TUITION-TEST-2','Tuition Rounding Student',NULL,NULL,NULL,NULL,DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',DATE '2026-09-15',true);
  pl2:=public.create_tuition_installment_plan('Three-part exact allocation','2026-2027',NULL,'[{"percentage":33.3333,"due_date":"2026-09-01","label":"Third 1"},{"percentage":33.3333,"due_date":"2027-01-01","label":"Third 2"},{"percentage":33.3334,"due_date":"2027-05-01","label":"Third 3"}]'::jsonb);
- PERFORM public.activate_tuition_installment_plan(pl2);
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
+ PERFORM public.activate_tuition_installment_plan(pl2,'TEST-PLAN-APPROVAL-002');
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  acc2:=public.assess_student_tuition(sid2,sch2,pl2);
  IF (SELECT sum(original_amount) FROM public.tuition_installments WHERE account_id=acc2)<>(SELECT annual_fee FROM public.student_tuition_accounts WHERE id=acc2) THEN RAISE EXCEPTION 'Installment rounding does not reconcile to annual tuition';END IF;
  rejected:=false;BEGIN PERFORM public.assess_student_tuition(sid,sch2,pl);EXCEPTION WHEN unique_violation THEN rejected:=true;END;

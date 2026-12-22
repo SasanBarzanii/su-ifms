@@ -1173,7 +1173,7 @@ export default function Home() {
                 canViewAudit={(permissions?.includes("student_finance.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
               />
             ) : displayedActive === "Tuition & Installments" ? (
-              <TuitionInstallmentsPanel language={language} canView={(permissions?.includes("tuition.view") ?? false) && (permissions?.includes("student_finance.view") ?? false)} canManageSchedules={permissions?.includes("tuition.manage_schedules") ?? false} canApproveSchedules={permissions?.includes("tuition.approve_schedules") ?? false} canAssess={permissions?.includes("tuition.create_accounts") ?? false} canAdjust={permissions?.includes("tuition.adjust") ?? false} canPay={permissions?.includes("tuition.record_payments") ?? false} />
+              <TuitionInstallmentsPanel language={language} canView={(permissions?.includes("tuition.view") ?? false) && (permissions?.includes("student_finance.view") ?? false)} canManageSchedules={permissions?.includes("tuition.manage_schedules") ?? false} canApproveSchedules={permissions?.includes("tuition.approve_schedules") ?? false} canApprovePlans={permissions?.includes("tuition.approve_plans") ?? false} canAssess={permissions?.includes("tuition.create_accounts") ?? false} canAdjust={permissions?.includes("tuition.adjust") ?? false} canPay={permissions?.includes("tuition.record_payments") ?? false} />
             ) : displayedActive === "Student Grants & Financial Assistance" ? (
               <StudentGrantsPanel
                 language={language}
