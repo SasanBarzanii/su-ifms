@@ -4,6 +4,10 @@
 
 **Snapshot:** 22 December 2026. Source baseline: [main e8d95e8](https://github.com/SasanBarzanii/su-ifms/commit/e8d95e8dc8c5880e15fef644fe3079a00af64f47). This is a dated reconciliation of the owner-supplied progress, current repository inventory and earlier read-only development database inspection in the same session. It is not a complete independent workflow audit.
 
+## Development Batch 1 checkpoint
+
+The development ledger now contains both Tuition settlement migrations, recorded as `20261222155815` and `20261222155831`. Their recorded SQL fingerprints match source files `20261222350000` and `20261222360000`. Read-only inspection confirmed forced RLS on settlement events, no direct authenticated writes, and both execution and confirmation RPCs. These migrations were already present when this checkpoint was inspected. Full workflow verification and Batch 1 functional development remain outstanding.
+
 ## Tuition settlement review • 22 December 2026
 
 PR #69 was synchronized with main `98d7f52454c0c65f14f16cc55d1e03917855c960`. Implementation reviewed through `5f8ac25dbbe2ecc3dd755b99c0210c95366898f9`. The earlier resume point below records the pre-review state.
