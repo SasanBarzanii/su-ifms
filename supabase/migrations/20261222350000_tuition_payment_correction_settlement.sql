@@ -299,7 +299,7 @@ BEGIN
    latest.execution_event_id,latest.execution_reference,latest.execution_at,latest.execution_actor_id,latest.settlement_status,
    (r.status='pending' AND r.requested_by=auth.uid()) AS can_cancel,
    (r.status='pending' AND public.has_permission('tuition','approve_payment_corrections') AND r.requested_by<>auth.uid()) AS can_approve,
-   (ce.id IS NOT NULL AND private.tuition_payment_correction_effective_stage(ce.policy_setting_id,ce.event_type)='settlement_confirmation'
+   (ce.id IS NOT NULL AND COALESCE(private.tuition_payment_correction_effective_stage(ce.policy_setting_id,ce.event_type),'') IN('approval','settlement_confirmation')
     AND (latest.execution_event_id IS NULL OR latest.settlement_status='failed') AND NOT EXISTS(SELECT 1 FROM public.tuition_payment_correction_settlement_events z WHERE z.correction_event_id=ce.id AND z.action='settlement_confirmed')
     AND public.has_permission('tuition','record_payment_correction_execution')) AS can_execute,
    (latest.execution_event_id IS NOT NULL AND latest.settlement_status='awaiting_confirmation'
