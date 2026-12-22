@@ -26,9 +26,11 @@ BEGIN
  IF NOT rejected THEN RAISE EXCEPTION 'Fee schedule creator approved their own schedule';END IF;
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
  PERFORM public.activate_tuition_fee_schedule(sch,'TEST-APPROVAL-001');
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  pl:=public.create_tuition_installment_plan('Flexible two-part','2026-2027',NULL,'[{"percentage":60,"due_date":"2026-09-01","label":"First installment"},{"percentage":40,"due_date":"2027-01-01","label":"Second installment"}]'::jsonb);
  rejected:=false;BEGIN PERFORM public.activate_tuition_installment_plan(pl,'SELF-PLAN-APPROVAL');EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Installment plan creator approved their own plan';END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
  PERFORM public.activate_tuition_installment_plan(pl,'TEST-PLAN-APPROVAL-001');
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  acc:=public.assess_student_tuition(sid,sch,pl);
