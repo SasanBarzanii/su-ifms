@@ -33,3 +33,7 @@ The Development Batch 1 branch implements controlled source journals, Budget Man
 A minimal prompt for any future session is: **Read AGENTS.md and docs/CODEX_HANDOFF.md, synchronize with the latest SU-IFMS state, and continue the next agreed task.**
 
 At end of each material task, update current status with date, source SHA, changed files/PR, actual checks and links, open issues, next action and any authorization boundary. Update requirements coverage and roadmap only where evidence changes them. Keep legacy reports as historical records. Avoid unnecessary questions and long mobile-unfriendly updates.
+
+## Payroll development handoff
+
+See [Payroll and remaining financial workflows](operations/payroll-implementation-handoff.md) for configuration order, integration controls, and the development-only rollout boundary. Older planning snapshots are historical; verify implementation and checks on the actual feature or merged commit.
