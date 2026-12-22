@@ -4,6 +4,17 @@
 
 **Snapshot:** 22 December 2026. Source baseline: [main e8d95e8](https://github.com/SasanBarzanii/su-ifms/commit/e8d95e8dc8c5880e15fef644fe3079a00af64f47). This is a dated reconciliation of the owner-supplied progress, current repository inventory and earlier read-only development database inspection in the same session. It is not a complete independent workflow audit.
 
+## Development Batch 2 checkpoint
+
+The [Payroll development handoff](operations/payroll-implementation-handoff.md) covers the operator setup and the remaining financial workflows. The feature branch includes Batch 1 while it is not on main.
+
+- Restores the HR prerequisites and Attendance policies, approvals and versioned Payroll handoff without changing the manual/device operating mode decision. Approved Attendance rounding is applied before export; an approved no-impact period provides coverage without creating a deduction.
+- Adds scoped, effective-dated Payroll configuration and compensation, calculations, approvals, installment recovery, settlement, corrective runs and authorized reports/exports. Payroll links to Budget Management and originates traceable Accounting drafts without replacing independent posting.
+- Adds independently approved settled Expense corrections and linked recoveries/reissues, plus Procurement invoice-line allocations against accepted receipt lines. An order with legacy approved invoices missing allocation evidence requires reconciliation rather than inferred quantities.
+- An isolated PostgreSQL 17.5 run applied 89 migrations and passed all 51 SQL suites in both canonical and late-workforce order. GitHub CI separately checks the branch against a disposable Supabase PostgreSQL instance, including concurrent settlement. Synthetic mobile checks are not hosted transactions or physical biometric validation.
+
+Development rollout and merge status must be checked against the current pull request and provider migration ledger, not inferred from these isolated results. No institutional values or real records are seeded. Production remains outside scope; comprehensive verification and the owner's acceptance testing stay in Prompt 3.
+
 ## Development Batch 1 checkpoint
 
 **Verified application head:** [e879c7d](https://github.com/SasanBarzanii/su-ifms/commit/e879c7df2a3740d419c8bc6270e418e7e3634991) on `dev/batch-1-authorization`. [CI run 51171548030](https://github.com/SasanBarzanii/su-ifms/actions/runs/51171548030) passed application and staged disposable database jobs. Vitest passed 491 tests. Chromium exercised the financial workflows at 390 px in English, Sorani Kurdish and Arabic using synthetic API responses. PostgreSQL tests covered actual source journal posting, independent approvals, invalid requests, budget use and release, purchase quantity limits, settlement and asset disposal arithmetic.
