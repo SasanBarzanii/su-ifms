@@ -2,6 +2,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { shellLabels } from "@/src/lib/workspace-navigation";
+import { tReport } from "@/src/lib/reporting-workspace";
 
 type UserProfileData = {
   fullName: string;
@@ -10,7 +12,7 @@ type UserProfileData = {
   permissions: string[];
 };
 
-export default function UserProfile() {
+export default function UserProfile({language="EN"}:{language?:string}) {
   const [profile, setProfile] = useState<UserProfileData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -38,11 +40,11 @@ export default function UserProfile() {
   }, []);
 
   if (loading) {
-    return <span className="text-sm text-slate-500">Loading profile...</span>;
+    return <span className="text-sm text-slate-500">{tReport(shellLabels.profileLoading,language)}</span>;
   }
 
   if (!profile) {
-    return <span className="text-sm text-red-600">Profile unavailable</span>;
+    return <span className="text-sm text-red-600">{tReport(shellLabels.unavailable,language)}</span>;
   }
 
   return (
@@ -51,7 +53,7 @@ export default function UserProfile() {
         {profile.fullName}
       </span>
       <span className="text-xs font-medium text-blue-700">
-        {profile.roles.join(", ") || "No role assigned"}
+        {profile.roles.join(", ") || tReport(shellLabels.noRole,language)}
       </span>
     </div>
   );

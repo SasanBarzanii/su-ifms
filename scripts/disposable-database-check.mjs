@@ -209,7 +209,7 @@ try {
   // Use exact suite families, not every unmanaged SQL file that may be
   // added to the repository for inspection or operator use.
   const workflowTests = readdirSync(tempTests)
-    .filter((name) => name === "human_resources_foundation.sql" ||
+    .filter((name) => name === "human_resources_foundation.sql" || name === "reporting_release_verification.sql" ||
       /^(?:hr_|attendance_|payroll_|workforce_|settled_expense_|expense_correction|procurement_invoice_).*\.sql$/.test(name))
     .sort();
   for (const name of new Set([...testNames, ...workflowTests])) {

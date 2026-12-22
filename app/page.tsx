@@ -4,7 +4,7 @@
 import PurchaseRequisitionsPanel from "@/components/purchase-requisitions-panel";
 import BudgetWorkflowPanel from "@/components/budget-workflow-panel";
 import PayrollPanel from "@/components/payroll-panel";
-import { payrollCopy, payrollLanguage } from "@/src/lib/payroll-ui-copy";
+
 import SourceJournalsPanel from "@/components/source-journals-panel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -20,6 +20,10 @@ import FixedAssetsPanel from "@/components/fixed-assets-panel";
 import StudentFinancePanel from "@/components/student-finance-panel";
 import TuitionInstallmentsPanel from "@/components/tuition-installments-panel";
 import TuitionReportsPanel from "@/components/tuition-reports-panel";
+import FinancialRegisterPanel from "@/components/financial-register-panel";
+import ExecutiveDashboardPanel from "@/components/executive-dashboard-panel";
+import { groupLabel, moduleLabel, shellLabels, workspaceLanguage } from "@/src/lib/workspace-navigation";
+import { tReport } from "@/src/lib/reporting-workspace";
 import StudentGrantsPanel from "@/components/student-grants-panel";
 import SettingsUsersPanel from "@/components/settings-users-panel";
 import AuditCompliancePanel from "@/components/audit-compliance-panel";
@@ -956,7 +960,9 @@ export default function Home() {
   }, []);
 
   const current = translations[language];
-  const moduleName = (name: string) => name === "Payroll" ? payrollCopy(payrollLanguage(language), "payroll") : name;
+  const moduleName = (name: string) => moduleLabel(name,language);
+  const shell=(label:keyof typeof shellLabels)=>tReport(shellLabels[label],language);
+  const locale=workspaceLanguage(language);
 
   const visibleModules =
     permissions === null
@@ -976,44 +982,44 @@ export default function Home() {
   return (
     <>
       <BrandWelcome />
-      <main className="min-h-screen bg-[#f4f6fa] text-slate-800">
+      <main lang={locale.lang} dir={locale.dir} className="min-h-screen bg-[#f4f6fa] text-slate-800">
       <div className="flex min-h-screen">
         {menuOpen && (
           <button
-            aria-label="Close navigation"
+            aria-label={shell("close")}
             onClick={() => setMenuOpen(false)}
             className="fixed inset-0 z-20 bg-black/40 lg:hidden"
           />
         )}
 
         <aside
-          className={`fixed inset-y-0 left-0 z-30 flex w-72 flex-col bg-[#10294b] text-white transition-transform lg:static lg:translate-x-0 ${
-            menuOpen ? "translate-x-0" : "-translate-x-full"
+          className={`fixed inset-y-0 start-0 z-30 flex w-72 flex-col bg-[#10294b] text-white transition-transform lg:static lg:translate-x-0 ${
+            menuOpen ? "translate-x-0" : locale.dir==="rtl" ? "translate-x-full" : "-translate-x-full"
           }`}
         >
           <div className="border-b border-white/10 px-6 py-6">
             <div className="flex items-center gap-3">
               <BrandMarks light compact/>
               <div>
-                <h1 className="text-lg font-bold">SORAN UNIVERSITY</h1>
+                <h1 className="text-lg font-bold">{shell("university")}</h1>
                 <p className="text-xs tracking-widest text-blue-200">
-                  FINANCIAL MANAGEMENT
+                  {shell("financialManagement")}
                 </p>
               </div>
             </div>
             <p className="mt-5 text-xs italic text-[#e4c66e]">
-              From Human Building towards Nation Building
+              {shell("slogan")}
             </p>
           </div>
 
           <nav className="flex-1 space-y-5 overflow-y-auto px-4 py-6">
             {permissions === null ? (
               <p className="px-3 text-sm text-blue-200">
-                Loading permissions...
+                {shell("loading")}
               </p>
             ) : visibleModules.length === 0 ? (
               <p className="px-3 text-sm text-blue-200">
-                No modules are assigned to this account.
+                {shell("noModules")}
               </p>
             ) : (
               Array.from(
@@ -1021,26 +1027,33 @@ export default function Home() {
               ).map((group) => (
                 <div key={group}>
                   <p className="mb-2 px-3 text-[10px] font-bold tracking-[0.2em] text-blue-300">
-                    {group}
+                    {groupLabel(group,language)}
                   </p>
 
                   <div className="space-y-1">
                     {visibleModules
                       .filter((item) => item.group === group)
-                      .map((item) => (
+                      .map((item) => item.name==="Chart of Accounts" ? (
+                        <Link key={item.name} href="/chart-of-accounts" onClick={()=>setMenuOpen(false)}
+                         className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-start text-sm text-blue-100 hover:bg-white/10">
+                          <span aria-hidden="true" className="w-5 text-center text-lg">{item.icon}</span>
+                          {moduleName(item.name)}
+                        </Link>
+                      ) : (
                         <button
                           key={item.name}
+                          aria-current={displayedActive===item.name?"page":undefined}
                           onClick={() => {
                             setActive(item.name);
                             setMenuOpen(false);
                           }}
-                          className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition ${
+                          className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-start text-sm transition ${
                             displayedActive === item.name
                               ? "bg-[#d6b45a] font-semibold text-[#10294b]"
                               : "text-blue-100 hover:bg-white/10"
                           }`}
                         >
-                          <span className="w-5 text-center text-lg">
+                          <span aria-hidden="true" className="w-5 text-center text-lg">
                             {item.icon}
                           </span>
                           {moduleName(item.name)}
@@ -1055,7 +1068,7 @@ export default function Home() {
           <div className="border-t border-white/10 p-5">
             <p className="text-xs text-blue-200">SU-IFMS</p>
             <p className="mt-1 text-[10px] text-blue-300">
-              Development Preview · Not for live transactions
+              {shell("notLive")}
             </p>
           </div>
         </aside>
@@ -1066,15 +1079,16 @@ export default function Home() {
               <button
                 onClick={() => setMenuOpen(true)}
                 className="rounded-lg border px-3 py-2 text-xl lg:hidden"
-                aria-label="Open navigation"
+                aria-label={shell("open")}
+                aria-expanded={menuOpen}
               >
                 ☰
               </button>
 
               <div>
-                <div className="mb-1 flex items-center gap-2"><BrandMarks compact/><p className="text-xs font-semibold tracking-wide text-slate-500">SORAN UNIVERSITY / SU-IFMS</p></div>
+                <div className="mb-1 flex items-center gap-2"><BrandMarks compact/><p className="text-xs font-semibold tracking-wide text-slate-500">{shell("university")} / SU-IFMS</p></div>
                 <p className="text-sm font-semibold text-[#10294b]">
-                  Financial Management Portal
+                  {shell("portal")}
                 </p>
               </div>
             </div>
@@ -1083,6 +1097,7 @@ export default function Home() {
               {["EN", "KU", "AR"].map((lang) => (
                 <button
                   key={lang}
+                  aria-pressed={language===lang}
                   onClick={() => setLanguage(lang)}
                   className={`rounded-md px-3 py-2 text-xs font-bold ${
                     language === lang
@@ -1095,7 +1110,7 @@ export default function Home() {
               ))}
 
               <div className="ml-2 flex items-center gap-3">
-                <UserProfile />
+                <UserProfile language={language} />
 
                 <div className="hidden h-9 w-9 items-center justify-center rounded-full bg-[#10294b] text-sm font-bold text-white sm:flex">
                   SU
@@ -1110,7 +1125,7 @@ export default function Home() {
             <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-[#a17d27]">
-                  UNIVERSITY FINANCE
+                  {shell("finance")}
                 </p>
 
                 <h2 className="text-2xl font-bold text-[#10294b] md:text-3xl">
@@ -1125,7 +1140,7 @@ export default function Home() {
               </div>
 
               <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-                DEVELOPMENT PREVIEW
+                {shell("development")}
               </span>
             </div>
 
@@ -1133,7 +1148,7 @@ export default function Home() {
               permissions?.includes("exchange_rates.manage")) && (
               <details className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <summary className="cursor-pointer font-semibold text-[#10294b]">
-                  Exchange-rate administration
+                  {shell("exchange")}
                 </summary>
                 <ExchangeRatesPanel
                   canManage={permissions?.includes("exchange_rates.manage") ?? false}
@@ -1141,16 +1156,17 @@ export default function Home() {
               </details>
             )}
 
-            {permissions !== null && visibleModules.length === 0 &&
+            {permissions === null ? (
+              <p role="status" className="text-sm text-slate-600">{shell("loading")}</p>
+            ) : visibleModules.length === 0 &&
             !permissions.includes("exchange_rates.view") &&
             !permissions.includes("exchange_rates.manage") ? (
               <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
                 <h3 className="font-bold text-[#10294b]">
-                  No module access
+                  {shell("noAccess")}
                 </h3>
                 <p className="mt-2 text-sm text-slate-500">
-                  Your account has no module permissions. Contact your system
-                  administrator.
+                  {shell("contact")}
                 </p>
               </div>
             ) : displayedActive === "General Ledger" ? (
@@ -1192,7 +1208,11 @@ export default function Home() {
                 canRecordDisbursements={permissions?.includes("student_grants.record_disbursements") ?? false}
               />
             ) : displayedActive === "Financial Reports" ? (
-              <TuitionReportsPanel language={language} canView={(permissions?.includes("reports.view") ?? false) && (permissions?.includes("reports.view_student_finance") ?? false) && (permissions?.includes("student_finance.view") ?? false) && (permissions?.includes("tuition.view") ?? false)} />
+              <>
+                <FinancialRegisterPanel language={language} permissions={permissions} />
+                {["reports.view","reports.view_student_finance","student_finance.view","tuition.view"].every(scope=>permissions.includes(scope)) &&
+                  <TuitionReportsPanel language={language} canView />}
+              </>
             ) : displayedActive === "Procurement" ? (
               <div className="space-y-6">
                 {permissions?.includes("procurement.view") && <ProcurementPanel
@@ -1243,95 +1263,16 @@ export default function Home() {
               <AuditCompliancePanel language={language} />
             ) : displayedActive === "Settings & Users" ? (
               <SettingsUsersPanel permissions={permissions ?? []} language={language} />
-            ) : (
-              <>
-                <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                  {[
-                    ["Total University Revenue", "—", "Awaiting financial data"],
-                    ["Total University Expenses", "—", "Awaiting financial data"],
-                    ["Planned Budget", "Open register", "Stored planned amounts only"],
-                    ["Pending Approvals", "—", "Awaiting workflow setup"],
-                  ].map(([label, value, note]) => (
-                    <div
-                      key={label}
-                      className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-                    >
-                      <p className="text-sm text-slate-500">{label}</p>
-                      <p className="my-3 text-3xl font-bold text-[#10294b]">
-                        {value}
-                      </p>
-                      <p className="text-xs text-slate-400">{note}</p>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="grid gap-5 xl:grid-cols-3">
-                  <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm xl:col-span-2">
-                    <div className="mb-5 flex items-center justify-between">
-                      <h3 className="font-bold text-[#10294b]">
-                        Financial Overview
-                      </h3>
-                      <span className="text-xs text-slate-400">
-                        No data connected
-                      </span>
-                    </div>
-
-                    <div className="flex min-h-64 flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
-                      <span className="mb-3 text-4xl text-slate-300">
-                        ▥
-                      </span>
-                      <p className="font-semibold text-slate-600">
-                        Financial reports will appear here
-                      </p>
-                      <p className="mt-2 max-w-sm text-sm text-slate-400">
-                        Connect the accounting database and record verified
-                        transactions to display financial information.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-                    <h3 className="mb-5 font-bold text-[#10294b]">
-                      System Information
-                    </h3>
-
-                    <div className="space-y-4 text-sm">
-                      <div className="flex justify-between gap-2 border-b pb-3">
-                        <span className="text-slate-500">System</span>
-                        <span className="font-semibold">SU-IFMS</span>
-                      </div>
-
-                      <div className="flex justify-between gap-2 border-b pb-3">
-                        <span className="text-slate-500">Institution</span>
-                        <span className="font-semibold">Soran University</span>
-                      </div>
-
-                      <div className="flex justify-between gap-2 border-b pb-3">
-                        <span className="text-slate-500">Languages</span>
-                        <span className="font-semibold">EN / KU / AR</span>
-                      </div>
-
-                      <div className="flex justify-between gap-2 border-b pb-3">
-                        <span className="text-slate-500">Database</span>
-                        <span className="text-amber-700">Connected</span>
-                      </div>
-
-                      <div className="flex justify-between gap-2">
-                        <span className="text-slate-500">Environment</span>
-                        <span className="font-semibold">Development</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </>
-            )}
+            ) : activeModuleIsVisible || visibleModules.length > 0 ? (
+              <ExecutiveDashboardPanel language={language} canViewAccounting={permissions.includes("accounting.view")} />
+            ) : null}
 
             <footer className="mt-8 border-t border-slate-200 pt-5 text-center text-xs text-slate-400">
-              Soran University · SU-IFMS · Development Preview
+              {shell("university")} · SU-IFMS · {shell("development")}
               <br />
-              From Human Building towards Nation Building
+              {shell("slogan")}
               <br />
-              <Link href="/about" className="font-semibold text-[#8a6b24] hover:text-[#10294b]">About SU-IFMS</Link> · Created by Sasan Ismat Barzani
+              <Link href="/about" className="font-semibold text-[#8a6b24] hover:text-[#10294b]">{shell("about")}</Link> · {shell("createdBy")} Sasan Ismat Barzani
             </footer>
           </div>
         </section>

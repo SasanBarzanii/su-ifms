@@ -1,0 +1,51 @@
+import { describe,expect,it } from "vitest";
+import { boundedReportDates, encodeRegisterCsv, mayExportRegister, mayReadRegister, readRegisterQuery, printRegisterHtml, reportFields, reportRegisters, tReport } from "./reporting-workspace";
+import { modulePermissions } from "./module-permissions";
+import { workspaceModuleLabels } from "./workspace-navigation";
+
+describe("authorized financial registers",()=>{
+ it("has complete shell labels for every permissions-backed module and all displayed columns",()=>{
+   expect(Object.keys(workspaceModuleLabels).sort()).toEqual(Object.keys(modulePermissions).sort());
+   for(const report of reportRegisters){
+     expect(new Set(report.columns).size).toBe(report.columns.length);
+     for(const column of report.columns)for(const language of ["EN","KU","AR"]){
+       expect(tReport(reportFields[column],language)).toBeTruthy();
+     }
+   }
+ });
+ it("requires both reporting and source-level capabilities, including extra audit source scopes",()=>{
+   const report=reportRegisters.find(x=>x.n===52)!;
+   expect(mayReadRegister(report,["reports.view","reports.view_audit","audit.view"])).toBe(false);
+   expect(mayReadRegister(report,["reports.view","reports.view_audit","audit.view","accounting.view"])).toBe(true);
+   expect(mayExportRegister(report,["reports.view","reports.view_audit","audit.view","accounting.view"])).toBe(false);
+ });
+ it("does not give confidential operational exports to regular accounting report exporters",()=>{
+   const report=reportRegisters.find(x=>x.n===13)!;
+   const read=["reports.view","reports.view_accounting","accounting.view"];
+   expect(mayExportRegister(report,[...read,"reports.export_accounting"])).toBe(false);
+   expect(mayExportRegister(report,[...read,"reports.export_operational"])).toBe(true);
+ });
+ it("requires real, bounded dates and rejects unknown reports or output formats",()=>{
+   expect(boundedReportDates("2024-02-30","2024-03-01")).toBeNull();
+   expect(boundedReportDates("2024-01-01","2025-01-10")).toBeNull();
+   expect(readRegisterQuery("https://example.invalid/?report=4&start_date=2025-01-01&end_date=2025-12-31")?.page).toBe(1);
+   expect(readRegisterQuery("https://example.invalid/?report=4&format=exe&start_date=2025-01-01&end_date=2025-12-31")).toBeNull();
+   expect(readRegisterQuery("https://example.invalid/?report=33&year=2025")?.filters).toEqual({financial_year:"2025"});
+ });
+ it("escapes report data for localized, branded printable HTML",()=>{
+   const report=reportRegisters.find(x=>x.n===4)!;
+   const page=printRegisterHtml(report,[{account_name:"<bad>"}],{start_date:"2025-01-01"},"AR");
+   expect(page).toContain('dir="rtl"');
+   expect(page).toContain("/brand/soran-university.jpg");
+   expect(page).toContain("&lt;bad&gt;");
+   expect(page).not.toContain("<bad>");
+ });
+ it("exports exact decimal text and neutralizes formula-style text",()=>{
+   const report=reportRegisters.find(x=>x.n===4)!;
+   const csv=encodeRegisterCsv(report,[{account_code:"012",account_name:"  =invalid()",account_name_ku:"هەژمار",debit:"900719925474099.01",net_movement:"-0.01"}],"EN");
+   expect(csv).toContain('"\'  =invalid()"');
+   expect(csv).toContain('"900719925474099.01"');
+   expect(csv).toContain('"-0.01"');
+   expect(encodeRegisterCsv(report,[{account_name:"Name",account_name_ku:"هەژمار"}],"KU")).toContain('"هەژمار"');
+ });
+});

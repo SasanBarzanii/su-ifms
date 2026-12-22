@@ -29,6 +29,13 @@ describe("proxy authentication behavior", () => {
     expect(await response.json()).toEqual({ error: "Authentication required." });
   });
 
+  it("keeps authenticated API responses out of shared caches", async () => {
+    getClaims.mockResolvedValue({ data: { claims: { sub: "synthetic-user" } }, error: null });
+    const response = await proxy(new NextRequest("http://localhost:3000/api/financial-reports/register"));
+    expect(response.headers.get("Cache-Control")).toContain("private, no-store");
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  });
+
   it("redirects unauthenticated pages to login", async () => {
     getClaims.mockResolvedValue({ data: { claims: null }, error: null });
     const response = await proxy(new NextRequest("http://localhost:3000/chart-of-accounts"));

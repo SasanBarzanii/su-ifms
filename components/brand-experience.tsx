@@ -13,7 +13,6 @@ export function KurdistanFlag({ className = "" }: { className?: string }) {
 
 export function BrandMarks({ light = false, compact = false }: { light?: boolean; compact?: boolean }) {
   const surface=light?"border-white/20 bg-white/[0.06]":"border-[#d6b45a]/50 bg-[#10294b]/[0.04]";
-  const foreground=light?"text-[#e7cb7d]":"text-[#10294b]";
   const size=compact?"h-10 w-10":"h-[4.25rem] w-[4.25rem]";
   return <div className="flex shrink-0 items-center gap-2" aria-label="Soran University and Saen identity marks">
     <div className={`flex ${size} items-center justify-center overflow-hidden rounded-2xl border ${surface} bg-white p-1 shadow-inner`}><Image src="/brand/soran-university.jpg" alt="Soran University official logo" width={96} height={110} priority unoptimized className="h-full w-full object-contain"/></div>
