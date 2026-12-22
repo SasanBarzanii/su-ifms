@@ -125,6 +125,11 @@ SELECT CASE r.name WHEN 'synthetic-purchase-maker' THEN 'cccccccc-1000-4000-8000
  ELSE 'cccccccc-1000-4000-8000-000000000002'::uuid END,r.id
 FROM public.roles r WHERE r.name IN ('synthetic-purchase-maker','synthetic-purchase-checker');
 
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p WHERE p.module='purchase_requisitions' AND
+ ((r.name='synthetic-purchase-maker' AND p.action IN ('create','view_own','review')) OR
+  (r.name='synthetic-purchase-checker' AND p.action='review'));
+
 INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,
  created_by,approved_by,approved_at,approval_reference)
 VALUES
@@ -133,6 +138,9 @@ VALUES
     "currencies":[{"value":"IQD"}],"payment_terms":[{"value":"synthetic_terms"}],
     "supplier_requirements":{"require_email":false,"require_phone":false,"require_address":false,"require_tax_id":false}}',
   'json',CURRENT_DATE,9999,'active','cccccccc-1000-4000-8000-000000000001','cccccccc-1000-4000-8000-000000000002',now(),'SYN-PROCUREMENT-OPTIONS'),
+ ('procurement.requisitions','Procurement','Synthetic requisition policy',
+  '{"quantity_scale":2,"require_unit":false,"require_evidence":true,"required_categories":["synthetic_category"]}',
+  'json',CURRENT_DATE,1,'active','cccccccc-1000-4000-8000-000000000001','cccccccc-1000-4000-8000-000000000002',now(),'SYN-REQUISITION-POLICY'),
  ('procurement.workflow','Procurement','Synthetic order policy',
   '{"currencies":{"IQD":{"tax_percent":10,"high_approval_from":null}},"quantity_scale":2,"rounding":"round_2",
     "allow_partial_receipts":true,"require_receipt_evidence":true,"independent_receiver":false}',
@@ -149,6 +157,7 @@ DECLARE
  checker uuid:='cccccccc-1000-4000-8000-000000000002';
  supplier uuid;
  order_id uuid;
+ requisition_id uuid;
  line_id uuid;
  receipt uuid;
  received jsonb;
@@ -161,6 +170,24 @@ BEGIN
  VALUES('SYN-WORKFLOW-PO',supplier,CURRENT_DATE,'IQD','synthetic_method','synthetic_category') RETURNING id INTO order_id;
  PERFORM public.purchase_order_operation(order_id,'save_lines',
    '{"payment_terms":"synthetic_terms","lines":[{"description":"Synthetic item","unit":"test unit","quantity":"4","unit_price":"10.50"}]}');
+ BEGIN
+  PERFORM public.purchase_order_operation(order_id,'submit','{"reference":"SYN-SUBMISSION"}');
+  RAISE EXCEPTION 'Purchase order submitted without its required requisition';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'requisition_required' THEN RAISE; END IF;
+ END;
+ requisition_id:=public.purchase_requisition_action('create',jsonb_build_object(
+   'request_id',gen_random_uuid(),'reference','SYN-REQ','justification','Synthetic request','evidence','SYN-REQ-EVIDENCE',
+   'needed_on',CURRENT_DATE,'category','synthetic_category','currency','IQD',
+   'lines','[{"description":"Synthetic item","unit":"test unit","quantity":"4"}]'::jsonb));
+ BEGIN
+  PERFORM public.purchase_requisition_action('approved',jsonb_build_object('id',requisition_id,'reference','SELF-REQUEST'));
+  RAISE EXCEPTION 'Requisition self-approval was possible';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ PERFORM set_config('request.jwt.claim.sub',checker::text,true);
+ PERFORM public.purchase_requisition_action('approved',jsonb_build_object('id',requisition_id,'reference','SYN-APPROVED-REQ'));
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ PERFORM public.purchase_requisition_action('link',jsonb_build_object('id',requisition_id,'order_id',order_id));
  PERFORM public.purchase_order_operation(order_id,'submit','{"reference":"SYN-SUBMISSION"}');
  BEGIN
   PERFORM public.purchase_order_operation(order_id,'approve','{"reference":"SYN-SELF-APPROVAL"}');

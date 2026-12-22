@@ -30,6 +30,9 @@ const words = {
       procurement_evidence: "Enter the required receipt evidence.", procurement_invalid: "Check the purchase order fields.",
       budget_policy_required: "An effective Budget Management policy is required.", budget_allocation_unavailable: "Select an approved budget allocation in this currency.",
       budget_dimensions: "The budget allocation does not cover the order date.", budget_funds: "Insufficient budget funds.",
+      requisition_policy_required: "An approved purchase requisition policy is required.",
+      requisition_required: "Link an approved purchase requisition before submitting.",
+      requisition_incompatible: "The order exceeds the quantities or differs from the requisition category or currency.",
       procurement_failure: "The purchase order could not be processed.",
     },
   },
@@ -49,6 +52,9 @@ const words = {
       procurement_evidence: "بەڵگەی پێویستی وەرگرتن بنووسە.", procurement_invalid: "خانەکانی فەرمانی کڕین بپشکنە.",
       budget_policy_required: "سیاسەتی کاریگەری بودجە پێویستە.", budget_allocation_unavailable: "تەرخانکراوی پەسەندکراو بەم دراوە هەڵبژێرە.",
       budget_dimensions: "تەرخانکراوی بودجە بەرواری فەرمان ناگرێتەوە.", budget_funds: "پارەی بودجە بەس نییە.",
+      requisition_policy_required: "سیاسەتی پەسەندکراوی داواکاریی کڕین پێویستە.",
+      requisition_required: "پێش پێشکەشکردن داواکارییەکی پەسەندکراو ببەستەوە.",
+      requisition_incompatible: "فەرمان زیاترە لە بڕەکان یان پۆل یان دراوەکەی جیاوازە.",
       procurement_failure: "کاری فەرمانی کڕین تەواو نەبوو.",
     },
   },
@@ -68,6 +74,9 @@ const words = {
       procurement_evidence: "أدخل دليل الاستلام المطلوب.", procurement_invalid: "تحقق من حقول أمر الشراء.",
       budget_policy_required: "يلزم وجود سياسة موازنة سارية.", budget_allocation_unavailable: "اختر مخصص موازنة معتمداً بهذه العملة.",
       budget_dimensions: "مخصص الموازنة لا يغطي تاريخ الأمر.", budget_funds: "المخصص المتاح غير كافٍ.",
+      requisition_policy_required: "تلزم سياسة معتمدة لطلبات الشراء.",
+      requisition_required: "اربط طلب شراء معتمداً قبل التقديم.",
+      requisition_incompatible: "الأمر يتجاوز الكميات أو يختلف في الفئة أو العملة عن الطلب.",
       procurement_failure: "تعذر إتمام عملية أمر الشراء.",
     },
   },
@@ -148,6 +157,7 @@ export default function PurchaseOrderWorkflowPanel({ orders, language, permissio
     {error && <p role="alert" className="text-sm text-red-700">{t.errors[error as keyof typeof t.errors] ?? t.errors.procurement_failure}</p>}
     {order && <div className="space-y-4" key={order.id}>
       <p><bdi>{order.number}</bdi> · {t.states[order.status]}{order.total && <> · {t.total} <bdi>{order.total} {order.currency}</bdi></>}</p>
+      {order.status === "draft" && <p className="select-all text-xs text-slate-500"><bdi>{order.id}</bdi></p>}
       {order.status === "draft" && order.maker && can("create") && <form className="space-y-3" onSubmit={(event) => transact(event,"save_lines")}>
         <div className="grid gap-3 sm:grid-cols-2">
           <label>{t.terms}<select required name="payment_terms" className={field} defaultValue={order.payment_terms ?? ""}><option value="" />

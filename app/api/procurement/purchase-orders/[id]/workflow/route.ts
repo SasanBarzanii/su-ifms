@@ -9,7 +9,7 @@ type Context = { params: Promise<{ id: string }> };
 function failure(code?: string, message?: string) {
   const status = code === "42501" ? 403 : code === "P0002" ? 404 : code === "23505" ? 409
     : code === "23514" || code?.startsWith("22") ? 422 : 500;
-  const error = message?.startsWith("procurement_") || message?.startsWith("budget_") ? message
+  const error = message?.startsWith("procurement_") || message?.startsWith("budget_") || message?.startsWith("requisition_") ? message
     : status === 422 ? "procurement_invalid" : "procurement_failure";
   return NextResponse.json({ error }, { status });
 }

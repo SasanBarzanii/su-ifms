@@ -21,13 +21,15 @@ describe("Fixed asset disposal API", () => {
     expect(createClientMock).not.toHaveBeenCalled();
   });
 
-  it("calls the row-locked database disposal function", async () => {
-    const rpc = vi.fn().mockResolvedValue({ error: null });
+  it("submits a disposal request for independent approval", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: id, error: null });
     createClientMock.mockResolvedValue({ rpc });
     const response = await POST(request({ disposal_date: "2026-12-01", proceeds: "10.00", reason: "Sold" }), { params: Promise.resolve({ id }) });
-    expect(response.status).toBe(200);
-    expect(rpc).toHaveBeenCalledWith("dispose_fixed_asset", {
-      p_asset_id: id, p_disposal_date: "2026-12-01", p_proceeds: "10.00", p_reason: "Sold",
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ success: true, request_id: id });
+    expect(rpc).toHaveBeenCalledWith("request_asset_lifecycle", {
+      p_asset: id, p_action: "dispose",
+      p_payload: { event_date: "2026-12-01", proceeds: "10.00", reason: "Sold", evidence: null, request_id: expect.any(String) },
     });
   });
 

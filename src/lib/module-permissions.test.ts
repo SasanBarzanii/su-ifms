@@ -16,8 +16,11 @@ describe("Accounting Periods module permission", () => {
 });
 
 describe("Procurement and Expenses module permissions", () => {
-  it("requires procurement.view for Procurement", () => {
-    expect(modulePermissions["Procurement"]).toEqual(["procurement.view"]);
+  it("permits order viewers and scoped requisition viewers to open Procurement", () => {
+    expect(modulePermissions["Procurement"]).toEqual(["procurement.view", "purchase_requisitions.view_own", "purchase_requisitions.review"]);
+    expect(canAccessModule("Procurement", ["purchase_requisitions.view_own"])).toBe(true);
+    expect(canAccessModule("Procurement", ["purchase_requisitions.review"])).toBe(true);
+    expect(canAccessModule("Procurement", ["purchase_requisitions.create"])).toBe(false);
     expect(canAccessModule("Procurement", ["procurement.view"])).toBe(true);
     expect(canAccessModule("Procurement", ["procurement.create"])).toBe(false);
   });

@@ -1,6 +1,7 @@
 
 "use client";
 
+import PurchaseRequisitionsPanel from "@/components/purchase-requisitions-panel";
 import BudgetWorkflowPanel from "@/components/budget-workflow-panel";
 import SourceJournalsPanel from "@/components/source-journals-panel";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -1190,11 +1191,15 @@ export default function Home() {
             ) : displayedActive === "Financial Reports" ? (
               <TuitionReportsPanel language={language} canView={(permissions?.includes("reports.view") ?? false) && (permissions?.includes("reports.view_student_finance") ?? false) && (permissions?.includes("student_finance.view") ?? false) && (permissions?.includes("tuition.view") ?? false)} />
             ) : displayedActive === "Procurement" ? (
-              <ProcurementPanel
-                language={language}
-                permissions={permissions ?? []}
-                canCreate={permissions?.includes("procurement.create") ?? false}
-              />
+              <div className="space-y-6">
+                {permissions?.includes("procurement.view") && <ProcurementPanel
+                  language={language}
+                  permissions={permissions}
+                  canCreate={permissions.includes("procurement.create")}
+                />}
+                {permissions?.some(permission=>permission==="purchase_requisitions.view_own"||permission==="purchase_requisitions.review") &&
+                  <PurchaseRequisitionsPanel language={language} permissions={permissions}/>}
+              </div>
             ) : displayedActive === "Expenses & Suppliers" ? (
               <ExpensesPanel
                 language={language}

@@ -35,6 +35,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if (error) {
       if (error.code === "P0002") return NextResponse.json({ error: "Fixed asset not found." }, { status: 404 });
       if (error.code === "22023" || error.code === "23514") return NextResponse.json({ error: error.message }, { status: 400 });
+      if (error.code === "23505") return NextResponse.json({ error: error.message }, { status: 409 });
       if (error.code === "42501") return NextResponse.json({ error: "You do not have permission to dispose of this asset." }, { status: 403 });
       console.error("Fixed asset disposal failed.");
       return NextResponse.json({ error: "Unable to dispose of the fixed asset." }, { status: 500 });

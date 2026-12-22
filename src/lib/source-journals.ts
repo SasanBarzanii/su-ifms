@@ -1,6 +1,7 @@
 export const sourceKinds = [
   "tuition_receipt", "tuition_refund", "tuition_reversal", "grant_disbursement",
   "expense_recognition", "expense_payment", "asset_acquisition", "asset_depreciation", "asset_disposal",
+  "tuition_assessment", "tuition_adjustment_increase", "tuition_adjustment_reduction", "tuition_adjustment_expiry",
 ] as const;
 
 export type SourceKind = (typeof sourceKinds)[number];
@@ -12,7 +13,9 @@ export function isSourceKind(value: unknown): value is SourceKind {
 export function canViewSourceKind(kind: SourceKind, permissions: string[]) {
   if (kind.startsWith("tuition_")) {
     return permissions.includes("tuition.view") && permissions.includes("student_finance.view")
-      && (kind === "tuition_receipt" || permissions.includes("tuition.approve_payment_corrections"));
+      && (kind === "tuition_receipt" || kind === "tuition_assessment" || permissions.includes(
+        kind === "tuition_refund" || kind === "tuition_reversal" ? "tuition.approve_payment_corrections" : "tuition.approve_adjustments",
+      ));
   }
   if (kind === "grant_disbursement") {
     return permissions.includes("student_grants.view") && permissions.includes("student_finance.view");

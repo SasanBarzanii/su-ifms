@@ -155,7 +155,7 @@ BEGIN
   IF SQLERRM <> 'source_mapping_required' THEN RAISE; END IF;
  END;
  v_mapping:=public.policy_settings_create_draft('tuition.accounting_mappings','Accounting','Synthetic mapping',NULL,
-  '{"ledger_currency":"IQD","posting_date_rule":"source_date","mappings":[{"event":"tuition_receipt","currency":"IQD","debit_account_id":"cccccccc-6000-4000-8000-000000000044","credit_account_id":"cccccccc-6000-4000-8000-000000000045"}]}',
+  '{"ledger_currency":"IQD","recognition_basis":"cash","posting_date_rule":"source_date","mappings":[{"event":"tuition_receipt","currency":"IQD","debit_account_id":"cccccccc-6000-4000-8000-000000000044","credit_account_id":"cccccccc-6000-4000-8000-000000000045"}]}',
   'json',DATE '2026-12-01',NULL);
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
  PERFORM public.policy_settings_approve(v_mapping,'SYNTHETIC-MAPPING-APPROVAL');
@@ -379,5 +379,41 @@ BEGIN
  END IF;
 END;
 $historical$;
+DO $accrual$
+DECLARE
+ maker uuid:='cccccccc-6000-4000-8000-000000000041';
+ checker uuid:='cccccccc-6000-4000-8000-000000000042';
+ v_mapping uuid; account uuid; installment uuid; payment uuid; journal uuid; reconciliation jsonb;
+BEGIN
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ SELECT s.account_id,p.installment_id INTO STRICT account,installment
+ FROM public.tuition_payments p JOIN public.tuition_installments s ON s.id=p.installment_id
+ WHERE p.reference_number='SYNTHETIC-CORRECTION-PAY-4';
+ v_mapping:=public.policy_settings_create_draft('tuition.accounting_mappings','Accounting','Synthetic accrual mapping',NULL,
+  '{"ledger_currency":"IQD","recognition_basis":"accrual","posting_date_rule":"source_date","mappings":[
+    {"event":"tuition_assessment","currency":"IQD","debit_account_id":"cccccccc-6000-4000-8000-000000000044","credit_account_id":"cccccccc-6000-4000-8000-000000000045"},
+    {"event":"tuition_receipt","currency":"IQD","debit_account_id":"cccccccc-6000-4000-8000-000000000045","credit_account_id":"cccccccc-6000-4000-8000-000000000044"}]}',
+  'json',CURRENT_DATE,NULL);
+ PERFORM set_config('request.jwt.claim.sub',checker::text,true);
+ PERFORM public.policy_settings_approve(v_mapping,'SYNTHETIC-ACCRUAL-APPROVAL');
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ payment:=public.record_tuition_payment(installment,1,CURRENT_DATE,'cash','SYNTHETIC-ACCRUAL-RECEIPT');
+ BEGIN
+  PERFORM public.generate_source_journal('tuition_receipt',payment);
+  RAISE EXCEPTION 'An accrual receipt bypassed the assessment posting requirement';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'source_original_required' THEN RAISE; END IF;
+ END;
+ journal:=public.generate_source_journal('tuition_assessment',account);
+ UPDATE public.journal_entries SET status='submitted' WHERE id=journal;
+ PERFORM set_config('request.jwt.claim.sub',checker::text,true);
+ UPDATE public.journal_entries SET status='posted' WHERE id=journal;
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ PERFORM public.generate_source_journal('tuition_receipt',payment);
+ reconciliation:=public.reconcile_source_journals('tuition_assessment',CURRENT_DATE,CURRENT_DATE);
+ IF reconciliation->0->>'status' IS DISTINCT FROM 'posted' OR (reconciliation->0->>'source_amount')::numeric<>4000 THEN
+  RAISE EXCEPTION 'The posted Tuition assessment did not reconcile';
+ END IF;
+END;
+$accrual$;
 RESET ROLE;
 ROLLBACK;
