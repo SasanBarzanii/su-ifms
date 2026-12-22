@@ -24,6 +24,36 @@ INSERT INTO public.institutional_policy_settings(
  'bbbbbbbb-6000-4000-8000-000000000001','bbbbbbbb-6000-4000-8000-000000000002',now(),'SYNTHETIC-TUITION-ADJUSTMENTS'
 );
 
+DO $assert_tuition_adjustment_policy_activation$
+DECLARE
+ v_bad_values jsonb[] := ARRAY[
+  '{"adjustment_types":[],"calculation_types":["percentage"],"require_policy_reference":true}'::jsonb,
+  '{"adjustment_types":["discount"],"calculation_types":[],"require_policy_reference":true}'::jsonb,
+  '{"adjustment_types":["discount"],"calculation_types":["percentage"],"require_policy_reference":null}'::jsonb,
+  '{"adjustment_types":["unsupported"],"calculation_types":["percentage"],"require_policy_reference":true}'::jsonb,
+  '{"adjustment_types":["discount","discount"],"calculation_types":["percentage"],"require_policy_reference":true}'::jsonb
+ ];
+ v_bad jsonb; v_index integer:=0; v_rejected boolean;
+BEGIN
+ FOREACH v_bad IN ARRAY v_bad_values LOOP
+  v_index:=v_index+1; v_rejected:=false;
+  BEGIN
+   INSERT INTO public.institutional_policy_settings(
+    setting_key,category,label,value_text,value_type,effective_from,version,status,
+    created_by,approved_by,approved_at,approval_reference
+   ) VALUES (
+    'tuition.adjustments','Student Finance','Invalid synthetic adjustment policy',
+    v_bad::text,'json',DATE '2028-01-01',9200+v_index,'active',
+    'bbbbbbbb-6000-4000-8000-000000000001','bbbbbbbb-6000-4000-8000-000000000002',
+    now(),'SYNTHETIC-INVALID-ADJUSTMENT-POLICY'
+   );
+  EXCEPTION WHEN check_violation THEN v_rejected:=true;
+  END;
+  IF NOT v_rejected THEN RAISE EXCEPTION 'Malformed Tuition adjustment policy % was activated.',v_index; END IF;
+ END LOOP;
+END;
+$assert_tuition_adjustment_policy_activation$;
+
 
 DO $assert_tuition_policy_activation_validation$
 DECLARE
@@ -103,6 +133,17 @@ BEGIN
  rejected:=false;BEGIN PERFORM public.add_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Legacy direct adjustment','POLICY-TEST','BYPASS');EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Legacy one-step adjustment RPC bypassed independent approval';END IF;
  req:=public.request_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Approved early payment discount','POLICY-TEST');
+ UPDATE public.institutional_policy_settings SET status='superseded'
+ WHERE id=current_setting('test.tuition_adjustment_policy_setting_id')::uuid;
+ INSERT INTO public.institutional_policy_settings(
+  setting_key,category,label,value_text,value_type,effective_from,effective_to,version,status,
+  created_by,approved_by,approved_at,approval_reference
+ ) VALUES (
+  'tuition.adjustments','Student Finance','Next synthetic Tuition adjustment options',
+  '{"adjustment_types":["discount","waiver","increase"],"calculation_types":["percentage","fixed"],"require_policy_reference":true}',
+  'json',DATE '2027-01-01',NULL,9003,'active',
+  'bbbbbbbb-6000-4000-8000-000000000001','bbbbbbbb-6000-4000-8000-000000000002',now(),'SYNTHETIC-TUITION-ADJUSTMENTS-2'
+ );
  IF NOT EXISTS(SELECT 1 FROM public.tuition_adjustment_requests WHERE id=req
    AND adjustment_policy_setting_id=current_setting('test.tuition_adjustment_policy_setting_id')::uuid
    AND currency_policy_setting_id=current_setting('test.tuition_policy_setting_id')::uuid
