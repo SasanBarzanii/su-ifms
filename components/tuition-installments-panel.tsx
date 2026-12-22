@@ -31,7 +31,7 @@ export default function TuitionInstallmentsPanel(p:Props){
  const [planForm,setPlanForm]=useState({name:"",academic_year:"",source_reference:"",effective_from:"",effective_to:"",revision_of_plan_id:""});
  const [lines,setLines]=useState<Line[]>([]);
  const [assess,setAssess]=useState({student_id:"",schedule_id:"",plan_id:""});
- const [adjust,setAdjust]=useState({type:"",calculation:"",rate:"10",effective_from:today(),effective_to:"",reason:"",policy_reference:""});
+ const [adjust,setAdjust]=useState({type:"",calculation:"",rate:"",effective_from:today(),effective_to:"",reason:"",policy_reference:""});
  const [payment,setPayment]=useState({amount:"",payment_date:today(),payment_method:"",reference_number:""});
  const load=useCallback(async()=>{try{setError("");const params=new URLSearchParams();params.set("policy_date",payRow?payment.payment_date:adjustRow?adjust.effective_from:scheduleForm.effective_from||today());if(q)params.set("q",q);if(year)params.set("year",year);if(mode)params.set("mode",mode);if(status)params.set("status",status);if(from)params.set("start_date",from);if(to)params.set("end_date",to);
  const r=await fetch("/api/tuition?"+params,{cache:"no-store"}),d=await r.json();if(!r.ok)throw new Error(d.error||"Unable to load tuition.");setRows(d.rows??[]);setStudents(d.students??[]);setSchedules(d.schedules??[]);setPlans(d.plans??[]);setReceipts(d.receipts??[]);setPolicyOptions(d.policyOptions??{});setAdjustmentRequests(d.adjustmentRequests??[]);}catch(e){setError(e instanceof Error?e.message:"Unable to load tuition.");}},[q,year,mode,status,from,to,scheduleForm.effective_from,payment.payment_date,payRow,adjustRow,adjust.effective_from]);
