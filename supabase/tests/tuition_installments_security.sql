@@ -166,7 +166,9 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.tuition_adjustments WHERE request_id=req AND amount=60000
    AND created_by='bbbbbbbb-6000-4000-8000-000000000001'
    AND approved_by='bbbbbbbb-6000-4000-8000-000000000002' AND approved_at IS NOT NULL
-   AND approval_reference='APPROVAL-TEST') THEN
+   AND approval_reference='APPROVAL-TEST'
+   AND adjustment_policy_setting_id=current_setting('test.tuition_adjustment_policy_setting_id')::uuid
+   AND currency_policy_setting_id=current_setting('test.tuition_policy_setting_id')::uuid) THEN
   RAISE EXCEPTION 'Adjustment approval evidence was not retained';
  END IF;
  req2:=public.request_tuition_adjustment(acc,inst,'discount','percentage',95,DATE '2026-09-01',NULL,'Excess cumulative discount','POLICY-TEST');
