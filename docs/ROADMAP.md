@@ -1,3 +1,5 @@
+> Owner update for Development Batch 1: Budget Management development and integration are authorized. Soran University is development/test only, contains no real operational data, and compatible development changes are authorized. Mandatory development backup and recovery rehearsal is waived. Production remains separate and requires explicit authorization. Payroll implementation is batch 2 and comprehensive UAT preparation is batch 3. This update supersedes conflicting earlier text below.
+
 # SU-IFMS — current delivery sequence and production-readiness plan
 
 **Owner-agreed direction, 22 December 2026.** The goal is all required modules and end-to-end readiness, not additional screens alone. Work in the following order unless dependency/safety fixes require a narrowly scoped exception. Revalidate actual state before work; completed verified work is not restarted. [Requirements](REQUIREMENTS.md) and [status](PROJECT_STATUS.md) are the living records.

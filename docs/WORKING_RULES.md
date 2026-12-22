@@ -1,3 +1,5 @@
+> Owner update for Development Batch 1: Budget Management development and integration are authorized. Soran University is development/test only, contains no real operational data, and compatible development changes are authorized. Mandatory development backup and recovery rehearsal is waived. Production remains separate and requires explicit authorization. Payroll implementation is batch 2 and comprehensive UAT preparation is batch 3. This update supersedes conflicting earlier text below.
+
 # SU-IFMS — owner-agreed working rules
 
 **Baseline:** 22 December 2026. These rules restate the project owner's agreement for continuity between technical supervisors, Codex and later sessions. They describe development authority, not University approval of any institutional policy.
