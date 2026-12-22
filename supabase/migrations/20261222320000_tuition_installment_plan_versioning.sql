@@ -37,7 +37,7 @@ SET search_path = ''
 AS $function$
 BEGIN
   IF OLD.status IN ('active','superseded') THEN
-    IF NEW.status NOT IN ('superseded','withdrawn')
+    IF NEW.status <> 'superseded'
        OR NEW.name IS DISTINCT FROM OLD.name
        OR NEW.academic_year IS DISTINCT FROM OLD.academic_year
        OR NEW.source_reference IS DISTINCT FROM OLD.source_reference
@@ -457,6 +457,9 @@ BEGIN
        WHERE newer.series_id = pl.series_id
          AND newer.version_no > pl.version_no
          AND newer.status IN ('active','superseded')
+         AND newer.approved_by IS NOT NULL
+         AND newer.approved_at IS NOT NULL
+         AND newer.approval_reference IS NOT NULL
          AND newer.effective_from <= e.enrollment_start_date
      )
      OR s.academic_year <> e.academic_year
