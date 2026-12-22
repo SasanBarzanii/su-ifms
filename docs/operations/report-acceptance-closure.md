@@ -15,7 +15,9 @@ The original 63 titles, translated names, number assignments and historical feas
 
 The acceptance scenario reproduces a posted-history blocker: an older approved invoice without a receipt allocation prevents another invoice against that purchase order. An authorized operator submits the original document reference and factual receipt allocations. A different authorized operator approves or rejects the evidence. Approval locks the purchase order, rechecks quantities and gross amounts, records the decision, and releases the block when all historical invoices on the order have evidence. The original invoice approval, payment and journal records are unchanged. Missing or conflicting original evidence is not editable into a historical fact.
 
-## Remaining dependencies for the named outputs
+## Staff setup for the five dated reports
+
+The [staff financial report setup](staff-financial-report-setup.md) now provides draft entry or import, independent approval, versioned snapshots, audit and complete authorized exports. The table below lists the **University inputs** intentionally left unset, not missing staff configuration functionality.
 
 | Original report | Required before it can be represented as available |
 |---|---|

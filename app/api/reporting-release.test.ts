@@ -48,6 +48,22 @@ describe("release reporting API boundaries",()=>{
    expect(await response.json()).toEqual({error:"report_policy_required"});
    expect(rpc.mock.calls[1][0]).toBe("get_operational_report_page");
  });
+ it("fails closed for missing approved snapshots and exports the pinned revision",async()=>{
+   auth.mockResolvedValue({permissions:[...reader,"reports.export_accounting"]});
+   const url="http://test.invalid/api/financial-reports/register?report=2&end_date=2025-02-28";
+   rpc.mockResolvedValueOnce({error:{code:"23514",message:"statement_approved_package_required"}});
+   const missing=await registers(new Request(url));
+   expect(missing.status).toBe(422);
+   expect(await missing.json()).toEqual({error:"report_statement_setup_required"});
+   const rows=[{section:"assets",statement_line:"Synthetic",currency:"XYZ",amount:"40.01",statement_version:2}];
+   rpc.mockResolvedValueOnce({data:{rows,count:1,version:2}});
+   const actual=await registers(new Request(url+"&format=csv&statement_version=2"));
+   expect(actual.status).toBe(200);
+   expect(await actual.text()).toContain("40.01");
+   expect(rpc.mock.calls[1]).toEqual(["get_approved_statement_page",{
+    n:2,p_filters:{start_date:"2025-02-28",end_date:"2025-02-28",statement_version:"2"},p_limit:2000,p_offset:0,p_format:"csv",
+   }]);
+ });
  it("blocks dashboard-only users from accounting totals and returns exact strings to authorized roles",async()=>{
    auth.mockResolvedValue({permissions:["dashboard.view"]});
    expect((await dashboard(dashboardRequest)).status).toBe(403);

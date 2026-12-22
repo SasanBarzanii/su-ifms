@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import FinancialStatementSettings from "@/components/financial-statement-settings";
 import InstitutionalPolicySettingsPanel from "@/components/institutional-policy-settings-panel";
 import { createClient } from "@/src/lib/supabase-client";
 
@@ -241,7 +242,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
           </div>
         </div>
       )}
-      {!loading && activeTab === "policies" && canViewPolicySettings && <InstitutionalPolicySettingsPanel permissions={permissions} language={language} />}
+      {!loading && activeTab === "policies" && canViewPolicySettings && <><FinancialStatementSettings permissions={permissions} language={language} /><InstitutionalPolicySettingsPanel permissions={permissions} language={language} /></>}
       {!loading && activeTab === "audit" && canViewAudit && (
         <div className="overflow-x-auto rounded-xl border bg-white">
           <table className="w-full min-w-[620px] text-left text-sm">
