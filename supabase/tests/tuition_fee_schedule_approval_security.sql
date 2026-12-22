@@ -60,6 +60,8 @@ DO $maker_checker$
 DECLARE
   v_student uuid;
   v_plan uuid;
+  v_plan_v2 uuid;
+  v_future_student uuid;
   v_schedule uuid;
   v_self_schedule uuid;
   v_revision uuid;
@@ -89,9 +91,24 @@ BEGIN
     '2026-2027','Faculty of Science','Computer Science','Master''s','morning',DATE '2026-09-15',true
   );
 
-  v_plan := public.create_tuition_installment_plan(
+  v_rejected := false;
+  BEGIN
+    PERFORM public.create_tuition_installment_plan_version(
+      'Fee approval test plan','2026-2027',NULL,
+      '[{"percentage":100,"due_date":"2026-09-15","label":"Annual fee"}]'::jsonb,
+      NULL,NULL,NULL
+    );
+  EXCEPTION WHEN invalid_parameter_value THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'A Tuition plan version was created without an explicit effective date';
+  END IF;
+
+  v_plan := public.create_tuition_installment_plan_version(
     'Fee approval test plan','2026-2027',NULL,
-    '[{"percentage":100,"due_date":"2026-09-15","label":"Annual fee"}]'::jsonb
+    '[{"percentage":100,"due_date":"2026-09-15","label":"Annual fee"}]'::jsonb,
+    DATE '2026-09-01',NULL,NULL
   );
   v_rejected := false;
   BEGIN
@@ -138,6 +155,35 @@ BEGIN
   END IF;
   PERFORM public.activate_tuition_installment_plan(v_plan,'PLAN-APPROVAL-2026-01');
 
+  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
+  v_plan_v2 := public.create_tuition_installment_plan_version(
+    'Fee approval test plan','2026-2027','REVISION-2027',
+    '[{"percentage":60,"due_date":"2027-01-15","label":"First revised installment"},{"percentage":40,"due_date":"2027-05-15","label":"Second revised installment"}]'::jsonb,
+    DATE '2027-01-01',NULL,v_plan
+  );
+  v_rejected := false;
+  BEGIN
+    PERFORM public.activate_tuition_installment_plan(v_plan_v2,'MANAGER-SELF-APPROVAL-2027');
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'A plan revision creator approved their own version';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000022',true);
+  PERFORM public.activate_tuition_installment_plan(v_plan_v2,'PLAN-APPROVAL-2027-01');
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.tuition_installment_plans older
+    JOIN public.tuition_installment_plans newer ON newer.supersedes_plan_id=older.id
+    WHERE older.id=v_plan AND older.status='superseded'
+      AND older.version_no=1 AND newer.id=v_plan_v2
+      AND newer.status='active' AND newer.version_no=2
+      AND newer.series_id=older.series_id
+  ) THEN
+    RAISE EXCEPTION 'Approved plan revision did not preserve and supersede the prior version correctly';
+  END IF;
+
   IF NOT EXISTS (
     SELECT 1 FROM public.tuition_installment_plans
     WHERE id=v_plan AND status='active'
@@ -165,6 +211,29 @@ BEGIN
 
   PERFORM public.assess_student_tuition(v_student,v_schedule,v_plan);
   PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
+  v_future_student := public.create_student_record(
+    'FEE-APPROVAL-2','Fee Approval Future Student',NULL,NULL,NULL,NULL,DATE '2027-01-15',
+    '2026-2027','Faculty of Science','Computer Science','Master''s','morning',DATE '2027-01-15',true
+  );
+  v_rejected := false;
+  BEGIN
+    PERFORM public.assess_student_tuition(v_future_student,v_schedule,v_plan);
+  EXCEPTION WHEN invalid_parameter_value THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'An older Tuition plan version was accepted after its successor became effective';
+  END IF;
+  PERFORM public.assess_student_tuition(v_future_student,v_schedule,v_plan_v2);
+  IF NOT EXISTS (
+    SELECT 1 FROM public.student_tuition_accounts
+    WHERE student_id=v_student AND plan_id=v_plan
+  ) OR NOT EXISTS (
+    SELECT 1 FROM public.student_tuition_accounts
+    WHERE student_id=v_future_student AND plan_id=v_plan_v2
+  ) THEN
+    RAISE EXCEPTION 'Tuition assessments did not retain the correct effective plan version';
+  END IF;
   SELECT id INTO v_installment FROM public.tuition_installments
   WHERE account_id=(SELECT id FROM public.student_tuition_accounts WHERE student_id=v_student)
     AND installment_type='scheduled' ORDER BY sequence_no LIMIT 1;
