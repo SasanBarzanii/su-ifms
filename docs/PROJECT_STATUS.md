@@ -20,7 +20,7 @@ At merged source `2c56519`, 34 hosted SQL records matched current files and two 
 ## Earlier resume point
 
 - [PR #69](https://github.com/SasanBarzanii/su-ifms/pull/69) — merged as `2c56519a82619fd27d00db6cd5c3f52b467f6685`. Application and disposable database CI passed on the reviewed head and merged main. See the review checkpoint above.
-- [PR #53](https://github.com/SasanBarzanii/su-ifms/pull/53) — budget enforcement readiness documentation, open; Budget Management active development remains paused.
+- [PR #53](https://github.com/SasanBarzanii/su-ifms/pull/53) — budget enforcement readiness documentation, open; reconcile with current source.
 - [PR #21](https://github.com/SasanBarzanii/su-ifms/pull/21) — HR employee editing/job-title policy, draft. Reconcile with subsequently merged HR work before resuming or closing.
 - Main CI `51094638596` passed after the PR #69 merge. PR #68 had previously merged the base Tuition correction interface and safeguards.
 - Inventory at baseline: 112 API routes, 72 migration SQL files, 58 application/script test files. Counts demonstrate scope, not test execution or completion.
@@ -43,7 +43,7 @@ At merged source `2c56519`, 34 hosted SQL records matched current files and two 
 | Attendance & Scheduling | Repository has schedule, shared assignment/group, holidays, corrections, operating modes, biometric, calculation, financial policy/period and Payroll handoff implementation artifacts. Detailed agreed requirements still require conformance and end-to-end/development DB verification. |
 | Payroll | Attendance export contract does not implement Payroll; separate operational module remains. |
 | Fixed Assets | Register/disposal controls and policy readiness exist; complete lifecycle, depreciation and accounting integration unverified. |
-| Budget Management | Existing foundations retained; **PAUSED — no active development until explicit owner authorization.** |
+| Budget Management | Existing foundations retained; active development and integration authorized. |
 | Audit | Audit register and coverage foundations; system-wide immutable audit/permissions verification remains. |
 | Settings & Users | Permission/role and institutional policy foundations; complete access governance and effective policy enforcement remain. |
 
