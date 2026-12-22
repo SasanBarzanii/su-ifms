@@ -6,6 +6,13 @@ INSERT INTO public.permissions(module,action,description) VALUES
  ('tuition','confirm_payment_correction_settlement','Independently confirm or fail settlement of an executed Tuition correction')
 ON CONFLICT(module,action) DO NOTHING;
 
+-- Before this migration every approved monetary correction affected the balance.
+-- Identify that cohort without changing its policy or recording a settlement.
+ALTER TABLE public.tuition_payment_correction_events
+ ADD COLUMN predates_settlement_workflow boolean NOT NULL DEFAULT true;
+ALTER TABLE public.tuition_payment_correction_events
+ ALTER COLUMN predates_settlement_workflow SET DEFAULT false;
+
 CREATE TABLE public.tuition_payment_correction_settlement_events(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  correction_event_id uuid NOT NULL REFERENCES public.tuition_payment_correction_events(id) ON DELETE RESTRICT,
@@ -59,7 +66,7 @@ DECLARE v_parent public.tuition_payment_correction_settlement_events%ROWTYPE;
 BEGIN
  IF TG_OP<>'INSERT' THEN RAISE EXCEPTION 'Tuition correction settlement events are append-only.' USING ERRCODE='23514'; END IF;
  SELECT * INTO v_event FROM public.tuition_payment_correction_events WHERE id=NEW.correction_event_id;
- IF v_event.id IS NULL OR v_event.event_type NOT IN('refund','payment_reversal') THEN
+ IF v_event.id IS NULL OR v_event.predates_settlement_workflow OR v_event.event_type NOT IN('refund','payment_reversal') THEN
   RAISE EXCEPTION 'Only approved refunds and payment reversals have execution/settlement events.' USING ERRCODE='23514';
  END IF;
  IF NEW.action='execution_recorded' THEN
@@ -123,7 +130,7 @@ BEGIN
   OR (p_evidence_reference IS NOT NULL AND length(p_evidence_reference)>1024)
   OR p_executed_at IS NULL THEN RAISE EXCEPTION 'Execution reference, date and valid correction event are required.' USING ERRCODE='22023'; END IF;
  SELECT * INTO v_event FROM public.tuition_payment_correction_events WHERE id=p_correction_event FOR UPDATE;
- IF v_event.id IS NULL OR v_event.event_type NOT IN('refund','payment_reversal') THEN
+ IF v_event.id IS NULL OR v_event.predates_settlement_workflow OR v_event.event_type NOT IN('refund','payment_reversal') THEN
   RAISE EXCEPTION 'Approved refund or payment-reversal event not found.' USING ERRCODE='P0002';
  END IF;
  INSERT INTO public.tuition_payment_correction_settlement_events(correction_event_id,action,execution_reference,evidence_reference,event_at,actor_id)
@@ -180,7 +187,7 @@ RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $func
  SELECT COALESCE(sum(e.amount),0)
  FROM public.tuition_payment_correction_events e
  WHERE e.payment_id=p_payment AND e.event_type=p_type
-  AND (private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='approval'
+  AND (e.predates_settlement_workflow OR private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='approval'
    OR EXISTS(SELECT 1 FROM public.tuition_payment_correction_settlement_events x
     WHERE x.correction_event_id=e.id AND x.action='settlement_confirmed'));
 $function$;
@@ -194,7 +201,7 @@ RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $func
   - COALESCE((SELECT sum(e.amount) FROM public.tuition_payment_correction_events e
     JOIN public.tuition_payments p ON p.id=e.payment_id
     WHERE p.installment_id=p_installment AND e.event_type IN('refund','payment_reversal')
-     AND (private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='approval'
+     AND (e.predates_settlement_workflow OR private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='approval'
       OR EXISTS(SELECT 1 FROM public.tuition_payment_correction_settlement_events x
        WHERE x.correction_event_id=e.id AND x.action='settlement_confirmed'))),0);
 $function$;
@@ -212,12 +219,12 @@ BEGIN
  SELECT private.tuition_payment_correction_effective_amount(p_payment,'payment_reversal') INTO reversed;
  SELECT EXISTS(SELECT 1 FROM public.tuition_payment_correction_events e
   WHERE e.payment_id=p_payment AND e.event_type='refund'
-   AND private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='settlement_confirmation'
+   AND NOT e.predates_settlement_workflow AND private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='settlement_confirmation'
    AND NOT EXISTS(SELECT 1 FROM public.tuition_payment_correction_settlement_events x WHERE x.correction_event_id=e.id AND x.action='settlement_confirmed'))
  INTO refund_pending;
  SELECT EXISTS(SELECT 1 FROM public.tuition_payment_correction_events e
   WHERE e.payment_id=p_payment AND e.event_type='payment_reversal'
-   AND private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='settlement_confirmation'
+   AND NOT e.predates_settlement_workflow AND private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='settlement_confirmation'
    AND NOT EXISTS(SELECT 1 FROM public.tuition_payment_correction_settlement_events x WHERE x.correction_event_id=e.id AND x.action='settlement_confirmed'))
  INTO reversal_pending;
  SELECT CASE WHEN EXISTS(SELECT 1 FROM public.tuition_payment_correction_events WHERE payment_id=p_payment AND event_type='receipt_void') THEN 'voided'
@@ -255,10 +262,10 @@ BEGIN
    private.tuition_payment_correction_effective_amount(p.id,'payment_reversal') reversed,
    EXISTS(SELECT 1 FROM public.tuition_payment_correction_events e WHERE e.payment_id=p.id AND e.event_type='receipt_void') voided,
    EXISTS(SELECT 1 FROM public.tuition_payment_correction_events e WHERE e.payment_id=p.id AND e.event_type='refund'
-    AND private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='settlement_confirmation'
+    AND NOT e.predates_settlement_workflow AND private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='settlement_confirmation'
     AND NOT EXISTS(SELECT 1 FROM public.tuition_payment_correction_settlement_events x WHERE x.correction_event_id=e.id AND x.action='settlement_confirmed')) refund_pending,
    EXISTS(SELECT 1 FROM public.tuition_payment_correction_events e WHERE e.payment_id=p.id AND e.event_type='payment_reversal'
-    AND private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='settlement_confirmation'
+    AND NOT e.predates_settlement_workflow AND private.tuition_payment_correction_effective_stage(e.policy_setting_id,e.event_type)='settlement_confirmation'
     AND NOT EXISTS(SELECT 1 FROM public.tuition_payment_correction_settlement_events x WHERE x.correction_event_id=e.id AND x.action='settlement_confirmed')) reversal_pending
   FROM public.tuition_payments p
  )
@@ -312,11 +319,12 @@ BEGIN
    r.reviewed_by,r.reviewed_at,r.approval_reference,r.rejection_reason,r.created_at,
    p.receipt_number,p.amount::text AS original_payment_amount,p.payment_date,s.student_number,s.full_name,i.label AS installment_label,
    ce.id AS correction_event_id,
+   private.tuition_payment_correction_policy_boolean(r.policy_setting_id,'require_settlement_evidence') AS requires_settlement_evidence,
    latest.execution_event_id,latest.execution_reference,latest.execution_at,latest.execution_actor_id,
-   COALESCE(latest.settlement_status,CASE WHEN ce.id IS NULL THEN NULL WHEN private.tuition_payment_correction_effective_stage(ce.policy_setting_id,ce.event_type)='approval' THEN 'effective_on_approval' ELSE 'awaiting_execution' END) AS settlement_status,
+   COALESCE(latest.settlement_status,CASE WHEN ce.id IS NULL OR ce.event_type='receipt_void' THEN NULL WHEN ce.predates_settlement_workflow THEN 'effective_on_approval' WHEN private.tuition_payment_correction_effective_stage(ce.policy_setting_id,ce.event_type)='approval' THEN 'effective_on_approval' ELSE 'awaiting_execution' END) AS settlement_status,
    (r.status='pending' AND r.requested_by=auth.uid()) AS can_cancel,
    (r.status='pending' AND public.has_permission('tuition','approve_payment_corrections') AND r.requested_by<>auth.uid()) AS can_approve,
-   (ce.id IS NOT NULL AND COALESCE(private.tuition_payment_correction_effective_stage(ce.policy_setting_id,ce.event_type),'') IN('approval','settlement_confirmation')
+   (ce.id IS NOT NULL AND NOT ce.predates_settlement_workflow AND COALESCE(private.tuition_payment_correction_effective_stage(ce.policy_setting_id,ce.event_type),'') IN('approval','settlement_confirmation')
     AND (latest.execution_event_id IS NULL OR latest.settlement_status='failed') AND NOT EXISTS(SELECT 1 FROM public.tuition_payment_correction_settlement_events z WHERE z.correction_event_id=ce.id AND z.action='settlement_confirmed')
     AND public.has_permission('tuition','record_payment_correction_execution')) AS can_execute,
    (latest.execution_event_id IS NOT NULL AND latest.settlement_status='awaiting_confirmation'
@@ -334,10 +342,13 @@ BEGIN
    FROM public.tuition_payment_correction_settlement_events x
    LEFT JOIN public.tuition_payment_correction_settlement_events d ON d.parent_event_id=x.id
    WHERE x.correction_event_id=ce.id AND x.action='execution_recorded'
-   ORDER BY x.event_at DESC,x.created_at DESC LIMIT 1
+   ORDER BY (d.id IS NULL OR d.action='settlement_confirmed') DESC,x.created_at DESC,x.id DESC LIMIT 1
   ) latest ON true
   WHERE (p_status IS NULL OR r.status=p_status)
-   AND (public.has_permission('tuition','approve_payment_corrections') OR r.requested_by=auth.uid())
+   AND (public.has_permission('tuition','approve_payment_corrections') OR r.requested_by=auth.uid()
+    OR (ce.event_type IN('refund','payment_reversal') AND NOT ce.predates_settlement_workflow AND
+      (public.has_permission('tuition','record_payment_correction_execution')
+       OR public.has_permission('tuition','confirm_payment_correction_settlement'))))
  ) x;
  RETURN jsonb_build_object('rows',rows,'count',jsonb_array_length(rows));
 END;

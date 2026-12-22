@@ -264,6 +264,10 @@ BEGIN
  END IF;
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
  v_requests:=public.get_tuition_payment_correction_requests(NULL);
+ IF EXISTS(SELECT FROM jsonb_array_elements(v_requests->'rows') x
+  WHERE x->>'id'=v_void::text AND x->>'settlement_status' IS NOT NULL) THEN
+  RAISE EXCEPTION 'Receipt void incorrectly entered settlement workflow';
+ END IF;
  IF jsonb_array_length(v_requests->'rows')<>6 THEN
   RAISE EXCEPTION 'An authorized approver cannot see all correction requests: %',v_requests;
  END IF;
