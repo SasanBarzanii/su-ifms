@@ -111,9 +111,10 @@ BEGIN
   '2026-2027','Faculty of Science','Computer Science','Bachelor','morning',
   4000,'IQD',DATE '2026-12-01',NULL,'Synthetic payment correction test'
  );
- v_plan:=public.create_tuition_installment_plan(
+ v_plan:=public.create_tuition_installment_plan_version(
   'Payment correction test plan','2026-2027',NULL,
-  '[{"percentage":100,"due_date":"2026-12-22","label":"Annual fee"}]'::jsonb
+  '[{"percentage":100,"due_date":"2026-12-22","label":"Annual fee"}]'::jsonb,
+  CURRENT_DATE,NULL,NULL
  );
 
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
