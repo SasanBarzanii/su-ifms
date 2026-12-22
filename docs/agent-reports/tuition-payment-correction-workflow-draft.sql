@@ -639,4 +639,27 @@ BEGIN
  SELECT jsonb_build_object('receipt_number',p.receipt_number,'payment_id',p.id,'payment_date',p.payment_date,
   'amount',p.amount::text,'currency',p.currency,'payment_method',p.payment_method,'reference_number',p.reference_number,
   'received_by',p.received_by,'student_number',s.student_number,'student_name',s.full_name,'academic_year',a.academic_year,
-  'faculty_name',e.faculty_name,'department_name',e.department_name,'study_m
+  'faculty_name',e.faculty_name,'department_name',e.department_name,'study_mode',e.study_mode,
+  'installment_label',i.label,'installment_amount',i.original_amount::text,'receipt_status',status,
+  'refunded_amount',refunded::text,'reversed_amount',reversed::text,'net_amount',(p.amount-refunded-reversed)::text)
+ INTO result
+ FROM public.tuition_payments p JOIN public.tuition_installments i ON i.id=p.installment_id
+ JOIN public.student_tuition_accounts a ON a.id=i.account_id JOIN public.students s ON s.id=a.student_id
+ JOIN public.student_enrollments e ON e.id=a.enrollment_id WHERE p.id=p_payment;
+ IF result IS NULL THEN RAISE EXCEPTION 'Receipt not found.' USING ERRCODE='P0002'; END IF;
+ RETURN result;
+END;
+$function$;
+ALTER FUNCTION public.get_tuition_receipt(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.get_tuition_receipt(uuid) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.get_tuition_receipt(uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.get_tuition_receipt_register(p_query text DEFAULT NULL,p_year text DEFAULT NULL,p_start date DEFAULT NULL,p_end date DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
+DECLARE rows jsonb;total bigint;by_currency jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.has_permission('tuition','view') OR NOT public.has_permission('student_finance','view') THEN RAISE EXCEPTION 'Receipt register permission denied' USING ERRCODE='42501'; END IF;
+ IF (p_query IS NOT NULL AND length(p_query)>80) OR (p_year IS NOT NULL AND p_year !~ '^[0-9]{4}-[0-9]{4}$')
+  OR (p_start IS NOT NULL AND p_end IS NOT NULL AND p_start>p_end) THEN RAISE EXCEPTION 'Invalid receipt filters.' USING ERRCODE='22023'; END IF;
+ WITH pt AS (
+  SELECT p.id,p.receipt_number,p.amount,p.currency,p.pa
