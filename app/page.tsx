@@ -3,6 +3,8 @@
 
 import PurchaseRequisitionsPanel from "@/components/purchase-requisitions-panel";
 import BudgetWorkflowPanel from "@/components/budget-workflow-panel";
+import PayrollPanel from "@/components/payroll-panel";
+import { payrollCopy, payrollLanguage } from "@/src/lib/payroll-ui-copy";
 import SourceJournalsPanel from "@/components/source-journals-panel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -954,6 +956,7 @@ export default function Home() {
   }, []);
 
   const current = translations[language];
+  const moduleName = (name: string) => name === "Payroll" ? payrollCopy(payrollLanguage(language), "payroll") : name;
 
   const visibleModules =
     permissions === null
@@ -1040,7 +1043,7 @@ export default function Home() {
                           <span className="w-5 text-center text-lg">
                             {item.icon}
                           </span>
-                          {item.name}
+                          {moduleName(item.name)}
                         </button>
                       ))}
                   </div>
@@ -1113,7 +1116,7 @@ export default function Home() {
                 <h2 className="text-2xl font-bold text-[#10294b] md:text-3xl">
                   {displayedActive === "Executive Dashboard"
                     ? current.title
-                    : displayedActive}
+                    : moduleName(displayedActive)}
                 </h2>
 
                 <p className="mt-2 text-sm text-slate-500">
@@ -1234,6 +1237,8 @@ export default function Home() {
               <HumanResourcesPanel permissions={permissions ?? []} language={language as "EN" | "KU" | "AR"} />
             ) : displayedActive === "Attendance & Scheduling" ? (
               <AttendanceSchedulingPanel permissions={permissions ?? []} language={language as "EN" | "KU" | "AR"} />
+            ) : displayedActive === "Payroll" ? (
+              <PayrollPanel language={language} permissions={permissions ?? []} />
             ) : displayedActive === "Audit & Compliance" ? (
               <AuditCompliancePanel language={language} />
             ) : displayedActive === "Settings & Users" ? (
