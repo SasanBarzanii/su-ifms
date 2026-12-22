@@ -75,6 +75,13 @@ BEGIN
 END;
 $invalid_policy$;
 
+INSERT INTO public.accounting_periods(
+ period_name,financial_year,period_type,start_date,end_date,status,created_by
+) VALUES(
+ 'Synthetic Tuition correction test period','SYNTHETIC-2026','monthly',CURRENT_DATE,CURRENT_DATE,'open',
+ 'cccccccc-6000-4000-8000-000000000041'
+);
+
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
 
