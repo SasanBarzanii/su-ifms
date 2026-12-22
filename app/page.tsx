@@ -1,6 +1,7 @@
 
 "use client";
 
+import BudgetWorkflowPanel from "@/components/budget-workflow-panel";
 import SourceJournalsPanel from "@/components/source-journals-panel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -1206,6 +1207,7 @@ export default function Home() {
               />
             ) : displayedActive === "Budgets & Assets" ? (
               <div className="space-y-8">
+                <BudgetWorkflowPanel language={language} permissions={permissions ?? []} />
                 <BudgetManagementPanel
                   canView={permissions?.includes("budget.view") ?? false}
                   canEdit={permissions?.includes("budget.edit") ?? false}

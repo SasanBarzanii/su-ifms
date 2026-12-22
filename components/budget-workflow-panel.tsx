@@ -1,0 +1,230 @@
+"use client";
+
+import { useRef, useState, type FormEvent } from "react";
+
+type Operation = "allocate" | "revise" | "transfer" | "close";
+type Allocation = { id: string; account_code: string; account_name: string; account_name_ku: string | null; account_name_ar: string | null;
+  unit_id: string | null; currency: string; allocated: string; reserved: string; committed: string; spent: string; available: string; closed: boolean };
+type BudgetRequest = { id: string; action: Operation; amount: string | null; reference: string; effective_date: string;
+  approval_action: string; decision: "approved" | "rejected" | null; decision_reference: string | null;
+  created_by: string; policy_version: number; account_code: string; currency: string };
+type BudgetEvent = { id: string; action: keyof typeof words.EN.events; event_date: string; source_type: "purchase_order" | "expense";
+  source_id: string; amount: string; currency: string; account_code: string; policy_version: number };
+type Register = { actor: string; allocations: Allocation[]; requests: BudgetRequest[]; events: BudgetEvent[];
+  currency_options: string[]; units: { id: string; name: string }[] };
+type Account = { account_id: string; account_code: string; account_name: string };
+
+const words = {
+  EN: {
+    title: "Budget Management", year: "Fiscal year", load: "Load budget", busy: "Working…", allocation: "Budget allocation", account: "Account",
+    destination: "Destination allocation ID", unit: "Organizational unit", currency: "Currency", amount: "Amount", date: "Effective date",
+    reference: "Reference", action: "Operation", submit: "Submit request", requests: "Budget requests", activity: "Budget activity",
+    allocated: "Allocated", reserved: "Reserved", committed: "Committed", spent: "Spent", available: "Available", closed: "Closed",
+    approved: "Approved", rejected: "Rejected", awaiting: "Awaiting approval", approve: "Approve", reject: "Reject", decision: "Decision reference",
+    previous: "Previous", next: "Next", empty: "No entries for this fiscal year.", policy: "Policy version",
+    ops: { allocate: "New allocation", revise: "Revise allocation", transfer: "Transfer or carry forward", close: "Close allocation" },
+    events: { reserve: "Reserve", commit: "Commit", release_reservation: "Release reservation", release_commitment: "Release commitment", spend: "Use commitment", spend_direct: "Use allocation" },
+    sources: { purchase_order: "Purchase order", expense: "Expense" },
+    errors: {
+      budget_forbidden: "You do not have permission for this operation.", budget_invalid: "Check the request fields.",
+      budget_policy_required: "An approved, effective Budget Management policy is required.",
+      budget_dimensions: "Use an eligible account, organizational unit, currency and fiscal year.",
+      budget_allocation_unavailable: "The allocation is unavailable for this operation.",
+      budget_transfer_unavailable: "The transfer is outside the approved currency, unit or carry-forward rules.",
+      budget_close_too_early: "The fiscal year has not ended.", budget_independent_decision: "A different user with the required approval level must decide.",
+      budget_request_conflict: "The request was already processed or the allocation changed. Reload the register.",
+      budget_funds: "The balance or open commitments prevent this operation.", budget_failure: "The budget operation could not be completed.",
+    },
+  },
+  KU: {
+    title: "بەڕێوەبردنی بودجە", year: "ساڵی دارایی", load: "بارکردنی بودجە", busy: "چاوەڕوان بە…", allocation: "تەرخانکراوی بودجە", account: "هەژمار",
+    destination: "ناسنامەی تەرخانکراوی مەبەست", unit: "یەکەی ڕێکخراوەیی", currency: "دراو", amount: "بڕ", date: "بەرواری کاریگەری",
+    reference: "بەڵگە", action: "کردار", submit: "پێشکەشکردنی داواکاری", requests: "داواکارییەکانی بودجە", activity: "چالاکییەکانی بودجە",
+    allocated: "تەرخانکراو", reserved: "پاشەکەوتکراو", committed: "پابەندکراو", spent: "خەرجکراو", available: "بەردەست", closed: "داخراو",
+    approved: "پەسەندکراو", rejected: "ڕەتکراوە", awaiting: "چاوەڕێی پەسەندکردن", approve: "پەسەندکردن", reject: "ڕەتکردنەوە", decision: "بەڵگەی بڕیار",
+    previous: "پێشوو", next: "دواتر", empty: "هیچ تۆمارێک بۆ ئەم ساڵە داراییە نییە.", policy: "وەشانی سیاسەت",
+    ops: { allocate: "تەرخانکردنی نوێ", revise: "هەموارکردنی تەرخانکراو", transfer: "گواستنەوە بۆ هەژمار یان ساڵی داهاتوو", close: "داخستنی تەرخانکراو" },
+    events: { reserve: "پاشەکەوتکردن", commit: "پابەندکردن", release_reservation: "ئازادکردنی پاشەکەوت", release_commitment: "ئازادکردنی پابەندی", spend: "بەکارهێنانی پابەندی", spend_direct: "بەکارهێنانی تەرخانکراو" },
+    sources: { purchase_order: "فەرمانی کڕین", expense: "خەرجی" },
+    errors: {
+      budget_forbidden: "مۆڵەتی ئەم کردارەت نییە.", budget_invalid: "خانەکانی داواکاری بپشکنە.",
+      budget_policy_required: "سیاسەتێکی پەسەندکراو و کاریگەری بودجە پێویستە.",
+      budget_dimensions: "هەژمار، یەکەی ڕێکخراوەیی، دراو و ساڵی دارایی گونجاو بەکاربهێنە.",
+      budget_allocation_unavailable: "تەرخانکراوەکە بۆ ئەم کردارە بەردەست نییە.",
+      budget_transfer_unavailable: "گواستنەوەکە لەگەڵ ڕێساکانی دراو، یەکە یان ساڵی داهاتوو ناگونجێت.",
+      budget_close_too_early: "ساڵی دارایی کۆتایی نەهاتووە.", budget_independent_decision: "بەکارهێنەرێکی جیاواز بە ئاستی مۆڵەتی پێویست دەبێت بڕیار بدات.",
+      budget_request_conflict: "داواکاری بڕیاری لەسەر دراوە یان تەرخانکراو گۆڕاوە. تۆمارەکە نوێ بکەوە.",
+      budget_funds: "باڵانس یان پابەندییە کراوەکان ڕێگری لەم کردارە دەکەن.", budget_failure: "کرداری بودجە تەواو نەبوو.",
+    },
+  },
+  AR: {
+    title: "إدارة الموازنة", year: "السنة المالية", load: "عرض الموازنة", busy: "جارٍ التنفيذ…", allocation: "مخصص الموازنة", account: "الحساب",
+    destination: "معرّف المخصص المستلم", unit: "الوحدة التنظيمية", currency: "العملة", amount: "المبلغ", date: "تاريخ السريان",
+    reference: "المرجع", action: "العملية", submit: "تقديم طلب", requests: "طلبات الموازنة", activity: "حركات الموازنة",
+    allocated: "المخصص", reserved: "المحجوز", committed: "الملتزم به", spent: "المنفق", available: "المتاح", closed: "مغلق",
+    approved: "معتمد", rejected: "مرفوض", awaiting: "بانتظار الاعتماد", approve: "اعتماد", reject: "رفض", decision: "مرجع القرار",
+    previous: "السابق", next: "التالي", empty: "لا توجد سجلات لهذه السنة المالية.", policy: "إصدار السياسة",
+    ops: { allocate: "مخصص جديد", revise: "تعديل المخصص", transfer: "مناقلة أو ترحيل للسنة التالية", close: "إقفال المخصص" },
+    events: { reserve: "حجز", commit: "التزام", release_reservation: "تحرير حجز", release_commitment: "تحرير التزام", spend: "استخدام التزام", spend_direct: "استخدام المخصص" },
+    sources: { purchase_order: "أمر شراء", expense: "مصروف" },
+    errors: {
+      budget_forbidden: "ليست لديك صلاحية لهذه العملية.", budget_invalid: "تحقق من حقول الطلب.",
+      budget_policy_required: "يلزم وجود سياسة موازنة معتمدة وسارية.",
+      budget_dimensions: "استخدم حساباً ووحدة تنظيمية وعملة وسنة مالية مؤهلة.",
+      budget_allocation_unavailable: "المخصص غير متاح لهذه العملية.",
+      budget_transfer_unavailable: "المناقلة تخالف قواعد العملة أو الوحدة أو الترحيل المعتمدة.",
+      budget_close_too_early: "لم تنته السنة المالية.", budget_independent_decision: "يجب أن يتخذ القرار مستخدم آخر بمستوى الاعتماد المطلوب.",
+      budget_request_conflict: "اتُخذ قرار بشأن الطلب أو تغير المخصص. أعد تحميل السجل.",
+      budget_funds: "يمنع الرصيد أو الالتزامات المفتوحة تنفيذ العملية.", budget_failure: "تعذر إتمام عملية الموازنة.",
+    },
+  },
+} as const;
+
+const field = "mt-1 block w-full rounded border border-slate-300 p-2 text-sm";
+const button = "rounded border border-slate-300 px-3 py-2 text-sm disabled:opacity-50";
+
+export default function BudgetWorkflowPanel({ language, permissions }: { language: string; permissions: string[] }) {
+  const t = words[language as keyof typeof words] ?? words.EN;
+  const [year, setYear] = useState(String(new Date().getFullYear()));
+  const [activeYear, setActiveYear] = useState("");
+  const [page, setPage] = useState(1);
+  const [register, setRegister] = useState<Register>();
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [operation, setOperation] = useState<Operation>("allocate");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const usedKey = useRef<{ body: string; id: string } | null>(null);
+  const canEdit = permissions.includes("budget.edit");
+  if (!permissions.includes("budget.view")) return null;
+
+  async function read(selectedYear: string, nextPage: number, loadAccounts = false) {
+    const [response, accountResponse] = await Promise.all([
+      fetch(`/api/budget/workflow?year=${encodeURIComponent(selectedYear)}&page=${nextPage}`, { cache: "no-store" }),
+      loadAccounts && canEdit ? fetch("/api/budget/accounts", { cache: "no-store" }) : Promise.resolve(null),
+    ]);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    if (accountResponse) {
+      const items = await accountResponse.json();
+      if (!accountResponse.ok) throw new Error("budget_failure");
+      setAccounts(items.accounts);
+    }
+    setRegister(data);
+    setActiveYear(selectedYear);
+    setPage(nextPage);
+  }
+
+  async function run(task: () => Promise<void>) {
+    setError("");
+    setBusy(true);
+    try { await task(); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "budget_failure"); }
+    finally { setBusy(false); }
+  }
+
+  async function write(payload: Record<string, unknown>) {
+    const response = await fetch("/api/budget/workflow", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+    });
+    if (!response.ok) throw new Error((await response.json()).error);
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const formFields = Object.fromEntries(new FormData(form).entries());
+    const body = { ...formFields, action: operation, fiscal_year: Number(activeYear), unit_id: formFields.unit_id || null };
+    const fingerprint = JSON.stringify(body);
+    if (usedKey.current?.body !== fingerprint) usedKey.current = { body: fingerprint, id: crypto.randomUUID() };
+    const requestId = usedKey.current.id;
+    void run(async () => {
+      await write({ ...body, request_id: requestId });
+      await read(activeYear, 1);
+      usedKey.current = null;
+      form.reset();
+    });
+  }
+
+  function decide(event: FormEvent<HTMLFormElement>, id: string) {
+    event.preventDefault();
+    const { submitter } = event.nativeEvent as SubmitEvent;
+    const decision = submitter instanceof HTMLButtonElement ? submitter.value : "";
+    const reference = new FormData(event.currentTarget).get("reference");
+    void run(async () => {
+      await write({ action: "decide", id, decision, reference });
+      await read(activeYear, page);
+    });
+  }
+
+  const allocations = register?.allocations.slice(0, 50) ?? [];
+  function unitName(id: string | null) { return register?.units.find((unit) => unit.id === id)?.name ?? id; }
+  function accountName(row: Allocation) {
+    return (language === "KU" ? row.account_name_ku : language === "AR" ? row.account_name_ar : row.account_name) ?? row.account_code;
+  }
+
+  return <section dir={language === "EN" ? "ltr" : "rtl"} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+    <h3 className="font-semibold text-[#10294b]">{t.title}</h3>
+    <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); void run(() => read(year, 1, true)); }}>
+      <label>{t.year}<input type="number" required min="1" max="9998" className={field} value={year} onChange={(event) => setYear(event.target.value)} /></label>
+      <button className={button} disabled={busy}>{busy ? t.busy : t.load}</button>
+    </form>
+    {error && <p role="alert" className="text-sm text-red-700">{t.errors[error as keyof typeof t.errors] ?? t.errors.budget_failure}</p>}
+    {register && <>
+      {canEdit && <form key={activeYear} className="grid gap-3 rounded border p-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={submit}>
+        <label>{t.action}<select className={field} value={operation} onChange={(event) => setOperation(event.target.value as Operation)}>
+          {(Object.keys(t.ops) as Operation[]).map((key) => <option key={key} value={key}>{t.ops[key]}</option>)}
+        </select></label>
+        {operation === "allocate" ? <>
+          <label>{t.account}<select required name="account_id" className={field}><option value="" />{accounts.map((account) =>
+            <option key={account.account_id} value={account.account_id}>{account.account_code} · {account.account_name}</option>)}</select></label>
+          <label>{t.currency}<select required name="currency" className={field}><option value="" />{register.currency_options.map((currency) =>
+            <option key={currency} value={currency}>{currency}</option>)}</select></label>
+          <label>{t.unit}<select name="unit_id" className={field}><option value="" />{register.units.map((unit) =>
+            <option key={unit.id} value={unit.id}>{unit.name}</option>)}</select></label>
+        </> : <label>{t.allocation}<select required name="allocation_id" className={field}><option value="" />
+          {allocations.filter((item) => !item.closed).map((item) =>
+            <option key={item.id} value={item.id}>{item.account_code} · {item.currency} · {unitName(item.unit_id)}</option>)}</select></label>}
+        {operation === "transfer" && <label>{t.destination}<input required name="destination_id" className={field} dir="ltr" /></label>}
+        {operation !== "close" && <label>{t.amount}<input required name="amount" inputMode="decimal" className={field} dir="ltr" /></label>}
+        <label>{t.date}<input required type="date" name="effective_date" className={field} /></label>
+        <label>{t.reference}<input required name="reference" maxLength={200} className={field} /></label>
+        <button disabled={busy} className={`${button} self-end`}>{t.submit}</button>
+      </form>}
+      {allocations.length ? <div className="overflow-x-auto"><table className="w-full text-sm">
+        <thead><tr>{[t.allocation,t.currency,t.allocated,t.reserved,t.committed,t.spent,t.available].map((caption) =>
+          <th scope="col" key={caption} className="p-2 text-start">{caption}</th>)}</tr></thead>
+        <tbody>{allocations.map((item) => <tr className="border-t" key={item.id}>
+          <td className="p-2">{accountName(item)} {unitName(item.unit_id)} {item.closed && <strong>{t.closed}</strong>}<div className="select-all text-xs"><bdi>{item.id}</bdi></div></td>
+          {[item.currency,item.allocated,item.reserved,item.committed,item.spent,item.available].map((value, index) =>
+            <td className="whitespace-nowrap p-2" key={index}><bdi>{value}</bdi></td>)}
+        </tr>)}</tbody>
+      </table></div> : <p>{t.empty}</p>}
+      {register.requests.length > 0 && <div className="space-y-2">
+        <h4 className="font-medium">{t.requests}</h4>
+        {register.requests.slice(0, 50).map((request) => <article key={request.id} className="rounded border p-3 text-sm">
+          <p>{t.ops[request.action]} · <bdi>{request.account_code}</bdi> · {request.decision ? t[request.decision] : t.awaiting}</p>
+          <p><bdi>{request.amount} {request.currency} · {request.effective_date} · {request.reference}</bdi> · {t.policy} {request.policy_version}</p>
+          {request.decision_reference && <p>{t.decision} <bdi>{request.decision_reference}</bdi></p>}
+          {!request.decision && request.created_by !== register.actor && permissions.includes(`budget.${request.approval_action}`) &&
+            <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(event) => decide(event, request.id)}>
+              <label>{t.decision}<input name="reference" required maxLength={200} className={field} /></label>
+              <button className={button} disabled={busy} value="approved">{t.approve}</button>
+              <button className={button} disabled={busy} value="rejected">{t.reject}</button>
+            </form>}
+        </article>)}
+      </div>}
+      {register.events.length > 0 && <div className="space-y-2">
+        <h4 className="font-medium">{t.activity}</h4>
+        {register.events.slice(0, 50).map((event) => <p key={event.id} className="rounded border p-2 text-sm">
+          {t.events[event.action]} · <bdi>{event.account_code} · {event.event_date} · {event.amount} {event.currency}</bdi> ·
+          {t.sources[event.source_type]} <bdi>{event.source_id}</bdi> · {t.policy} {event.policy_version}
+        </p>)}
+      </div>}
+      <div className="flex gap-2">
+        <button className={button} disabled={busy || page === 1} onClick={() => run(() => read(activeYear, page - 1))}>{t.previous}</button>
+        <button className={button} disabled={busy || page >= 2001 || Math.max(register.allocations.length, register.requests.length, register.events.length) <= 50}
+          onClick={() => run(() => read(activeYear, page + 1))}>{t.next}</button>
+      </div>
+    </>}
+  </section>;
+}
