@@ -223,6 +223,12 @@ try {
   });
   process.stdout.write(concurrency.output);
 
+  const payrollConcurrency = run(process.execPath, [path.join(repoRoot, "scripts", "payroll-concurrency-check.mjs"), dbContainer, project], {
+    label: "Concurrent Payroll settlement PostgreSQL regression",
+    safeFailureDetails: true,
+  });
+  process.stdout.write(payrollConcurrency.output);
+
   const failureVersion = "99999999999999";
   const probePath = path.join(tempMigrations, failureVersion + "_ci_failure_probe.sql");
   writeFileSync(probePath, "SELECT * FROM ci_intentionally_missing_relation;\n");
