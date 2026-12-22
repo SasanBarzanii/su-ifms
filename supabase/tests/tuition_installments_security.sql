@@ -4,6 +4,52 @@ INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,ra
 VALUES
 ('bbbbbbbb-6000-4000-8000-000000000001','authenticated','authenticated','tuition-admin@example.invalid','','{}','{}',now(),now()),
 ('bbbbbbbb-6000-4000-8000-000000000002','authenticated','authenticated','tuition-approver@example.invalid','','{}','{}',now(),now());
+
+INSERT INTO public.institutional_policy_settings(
+ setting_key,category,label,value_text,value_type,effective_from,effective_to,version,status,
+ created_by,approved_by,approved_at,approval_reference
+) VALUES (
+ 'tuition.options','Student Finance','Synthetic Tuition options',
+ '{"currencies":[{"value":"IQD","label_en":"Iraqi dinar"}],"payment_methods":[{"value":"cash","label_en":"Cash"},{"value":"bank_transfer","label_en":"Bank transfer"},{"value":"pos","label_en":"POS"},{"value":"other","label_en":"Other"}]}',
+ 'json',DATE '2026-01-01',NULL,9001,'active',
+ 'bbbbbbbb-6000-4000-8000-000000000001','bbbbbbbb-6000-4000-8000-000000000002',now(),'SYNTHETIC-TUITION-OPTIONS'
+);
+
+DO $assert_tuition_policy_activation_validation$
+DECLARE
+  v_bad_values jsonb[] := ARRAY[
+    '{"currencies":[],"payment_methods":[{"value":"cash"}]}'::jsonb,
+    '{"currencies":[{"value":"iqd"}],"payment_methods":[{"value":"cash"}]}'::jsonb,
+    '{"currencies":[{"value":"IQD"}],"payment_methods":[{"value":"Cash"}]}'::jsonb,
+    '{"currencies":[{"value":"IQD"},{"value":"IQD"}],"payment_methods":[{"value":"cash"}]}'::jsonb
+  ];
+  v_bad jsonb;
+  v_index integer := 0;
+  v_rejected boolean;
+BEGIN
+  FOREACH v_bad IN ARRAY v_bad_values LOOP
+    v_index := v_index + 1;
+    v_rejected := false;
+    BEGIN
+      INSERT INTO public.institutional_policy_settings(
+        setting_key,category,label,value_text,value_type,effective_from,version,status,
+        created_by,approved_by,approved_at,approval_reference
+      ) VALUES (
+        'tuition.options','Student Finance','Malformed Tuition options',
+        v_bad::text,'json',DATE '2027-01-01',9100+v_index,'active',
+        'bbbbbbbb-6000-4000-8000-000000000001',
+        'bbbbbbbb-6000-4000-8000-000000000002',
+        now(),'SYNTHETIC-INVALID-TUITION-OPTIONS'
+      );
+    EXCEPTION WHEN check_violation THEN
+      v_rejected := true;
+    END;
+    IF NOT v_rejected THEN
+      RAISE EXCEPTION 'Malformed Tuition policy % was activated.',v_index;
+    END IF;
+  END LOOP;
+END;
+$assert_tuition_policy_activation_validation$;
 INSERT INTO public.permissions(module,action,description) VALUES
 ('tuition','view','test'),('tuition','manage_schedules','test'),('tuition','approve_schedules','test'),('tuition','create_accounts','test'),('tuition','adjust','test'),('tuition','record_payments','test'),
 ('student_finance','view','test'),('student_finance','create','test'),('student_finance','manage_enrollments','test'),
@@ -16,6 +62,7 @@ SELECT u.user_id,r.id FROM public.roles r CROSS JOIN (VALUES
  ('bbbbbbbb-6000-4000-8000-000000000001'::uuid),
  ('bbbbbbbb-6000-4000-8000-000000000002'::uuid)
 ) AS u(user_id) WHERE r.name='tuition-admin-test';
+SELECT set_config('test.tuition_policy_setting_id',(SELECT id::text FROM public.institutional_policy_settings WHERE setting_key='tuition.options' AND version=9001),true);
 SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
 DO $workflow$
 DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;inst2 uuid;pay uuid;receipt jsonb;rep jsonb;register jsonb;rejected boolean;
@@ -44,9 +91,16 @@ BEGIN
  SELECT id INTO inst2 FROM public.tuition_installments WHERE account_id=acc AND sequence_no=2;
  rejected:=false;BEGIN PERFORM public.add_tuition_adjustment(acc,inst2,'increase','percentage',5,DATE '2027-02-01',NULL,'Out of period increase test','POLICY-TEST','APPROVAL-TEST');EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Tuition increase outside its effective month was accepted';END IF;
+ rejected:=false;BEGIN PERFORM public.record_tuition_payment(inst,1,DATE '2026-10-05','unconfigured_method',NULL);EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Payment method outside the approved Tuition policy was accepted';END IF;
  pay:=public.record_tuition_payment(inst,540000,DATE '2026-10-05','cash','CASH-001');
  receipt:=public.get_tuition_receipt(pay);
  IF receipt->>'receipt_number' IS NULL OR receipt->>'student_number'<>'TUITION-TEST-1' OR receipt->>'amount'<>'540000.00' THEN RAISE EXCEPTION 'Receipt incomplete: %',receipt; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.tuition_payments WHERE id=pay
+  AND payment_method_policy_setting_id=current_setting('test.tuition_policy_setting_id')::uuid
+  AND currency_policy_setting_id=(SELECT currency_policy_setting_id FROM public.student_tuition_accounts WHERE id=acc)) THEN
+  RAISE EXCEPTION 'Tuition payment did not retain exact policy-version provenance';
+ END IF;
  rep:=public.get_tuition_receipt_register('TUITION-TEST-1','2026-2027',DATE '2026-09-01',DATE '2027-06-30');
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(rep->'rows') x WHERE x->>'receipt_number'=receipt->>'receipt_number' AND x->>'amount'='540000.00') THEN RAISE EXCEPTION 'Receipt register report omitted the issued receipt';END IF;
  IF (rep->>'count')::int<>1 OR rep->'rows'->0->>'receipt_number'<>receipt->>'receipt_number' THEN RAISE EXCEPTION 'Receipt register did not return the issued receipt'; END IF;

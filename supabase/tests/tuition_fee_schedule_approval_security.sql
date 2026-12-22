@@ -5,6 +5,16 @@ VALUES
  ('bbbbbbbb-6000-4000-8000-000000000021','authenticated','authenticated','fee-manager@example.invalid','','{}','{}',now(),now()),
  ('bbbbbbbb-6000-4000-8000-000000000022','authenticated','authenticated','fee-approver@example.invalid','','{}','{}',now(),now());
 
+INSERT INTO public.institutional_policy_settings(
+ setting_key,category,label,value_text,value_type,effective_from,effective_to,version,status,
+ created_by,approved_by,approved_at,approval_reference
+) VALUES (
+ 'tuition.options','Student Finance','Synthetic Tuition options',
+ '{"currencies":[{"value":"IQD","label_en":"Iraqi dinar"}],"payment_methods":[{"value":"cash","label_en":"Cash"},{"value":"bank_transfer","label_en":"Bank transfer"},{"value":"pos","label_en":"POS"},{"value":"other","label_en":"Other"}]}',
+ 'json',DATE '2026-01-01',NULL,9001,'active',
+ 'bbbbbbbb-6000-4000-8000-000000000021','bbbbbbbb-6000-4000-8000-000000000022',now(),'SYNTHETIC-TUITION-OPTIONS'
+);
+
 INSERT INTO public.permissions(module,action,description) VALUES
  ('student_finance','view','test'),('student_finance','create','test'),('student_finance','manage_enrollments','test'),
  ('tuition','view','test'),('tuition','manage_schedules','test'),('tuition','approve_schedules','test'),
@@ -32,6 +42,7 @@ SELECT 'bbbbbbbb-6000-4000-8000-000000000021',id FROM public.roles WHERE name='f
 INSERT INTO public.user_roles(user_id,role_id)
 SELECT 'bbbbbbbb-6000-4000-8000-000000000022',id FROM public.roles WHERE name='fee-approver-approval-test';
 
+SELECT set_config('test.tuition_policy_setting_id',(SELECT id::text FROM public.institutional_policy_settings WHERE setting_key='tuition.options' AND version=9001),true);
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
 
@@ -44,6 +55,19 @@ DECLARE
   v_revision uuid;
   v_rejected boolean;
 BEGIN
+  v_rejected := false;
+  BEGIN
+    PERFORM public.create_tuition_fee_schedule(
+      '2025-2026','Faculty of Science','Computer Science','Master''s','morning',
+      900000,'IQD',DATE '2025-09-01',DATE '2026-06-30','NO-EFFECTIVE-POLICY'
+    );
+  EXCEPTION WHEN invalid_parameter_value THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'Fee schedule creation succeeded without an effective approved currency policy';
+  END IF;
+
   v_student := public.create_student_record(
     'FEE-APPROVAL-1','Fee Approval Student',NULL,NULL,NULL,NULL,DATE '2026-09-01',
     '2026-2027','Faculty of Science','Computer Science','Master''s','morning',DATE '2026-09-15',true
@@ -90,6 +114,12 @@ BEGIN
 
   PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000022',true);
   PERFORM public.activate_tuition_fee_schedule(v_schedule,'APPROVAL-2026-01');
+  IF NOT EXISTS (
+    SELECT 1 FROM public.tuition_fee_schedules
+    WHERE id=v_schedule AND currency_policy_setting_id=current_setting('test.tuition_policy_setting_id')::uuid
+  ) THEN
+    RAISE EXCEPTION 'Fee schedule did not retain the currency policy version used';
+  END IF;
   PERFORM public.activate_tuition_installment_plan(v_plan,'PLAN-APPROVAL-2026-01');
 
   IF NOT EXISTS (
