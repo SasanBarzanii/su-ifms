@@ -84,16 +84,25 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 DECLARE
-  v_plan_id uuid;
   v_status text;
 BEGIN
-  v_plan_id := CASE WHEN TG_OP = 'DELETE' THEN OLD.plan_id ELSE NEW.plan_id END;
-  SELECT status INTO v_status
-  FROM public.tuition_installment_plans
-  WHERE id = v_plan_id;
-  IF v_status IS DISTINCT FROM 'draft' THEN
-    RAISE EXCEPTION 'Installment lines can only be changed while their plan is a draft.'
-      USING ERRCODE = '23514';
+  IF TG_OP IN ('UPDATE','DELETE') THEN
+    SELECT status INTO v_status
+    FROM public.tuition_installment_plans
+    WHERE id = OLD.plan_id;
+    IF v_status IS DISTINCT FROM 'draft' THEN
+      RAISE EXCEPTION 'Installment lines can only be changed while their plan is a draft.'
+        USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  IF TG_OP IN ('INSERT','UPDATE') THEN
+    SELECT status INTO v_status
+    FROM public.tuition_installment_plans
+    WHERE id = NEW.plan_id;
+    IF v_status IS DISTINCT FROM 'draft' THEN
+      RAISE EXCEPTION 'Installment lines can only be changed while their plan is a draft.'
+        USING ERRCODE = '23514';
+    END IF;
   END IF;
   IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
