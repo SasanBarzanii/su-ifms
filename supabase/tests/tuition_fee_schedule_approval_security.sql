@@ -18,7 +18,7 @@ INSERT INTO public.institutional_policy_settings(
 INSERT INTO public.permissions(module,action,description) VALUES
  ('student_finance','view','test'),('student_finance','create','test'),('student_finance','manage_enrollments','test'),
  ('tuition','view','test'),('tuition','manage_schedules','test'),('tuition','approve_schedules','test'),
- ('tuition','approve_plans','test'),('tuition','create_accounts','test')
+ ('tuition','approve_plans','test'),('tuition','adjust','test'),('tuition','approve_adjustments','test'),('tuition','create_accounts','test')
 ON CONFLICT(module,action) DO NOTHING;
 
 INSERT INTO public.roles(name,description) VALUES
@@ -29,13 +29,13 @@ INSERT INTO public.role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
 WHERE r.name='fee-manager-approval-test'
  AND ((p.module='student_finance' AND p.action IN('view','create','manage_enrollments'))
-   OR (p.module='tuition' AND p.action IN('view','manage_schedules','create_accounts')));
+   OR (p.module='tuition' AND p.action IN('view','manage_schedules','adjust','create_accounts')));
 
 INSERT INTO public.role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
 WHERE r.name='fee-approver-approval-test'
  AND ((p.module='student_finance' AND p.action IN('view','create','manage_enrollments'))
-   OR (p.module='tuition' AND p.action IN('view','manage_schedules','approve_schedules','approve_plans','create_accounts')));
+   OR (p.module='tuition' AND p.action IN('view','manage_schedules','approve_schedules','approve_plans','adjust','approve_adjustments','create_accounts')));
 
 INSERT INTO public.user_roles(user_id,role_id)
 SELECT 'bbbbbbbb-6000-4000-8000-000000000021',id FROM public.roles WHERE name='fee-manager-approval-test';
@@ -53,6 +53,9 @@ DECLARE
   v_schedule uuid;
   v_self_schedule uuid;
   v_revision uuid;
+  v_installment uuid;
+  v_adjustment_request uuid;
+  v_adjustment uuid;
   v_rejected boolean;
 BEGIN
   v_rejected := false;
@@ -148,6 +151,33 @@ BEGIN
   END IF;
 
   PERFORM public.assess_student_tuition(v_student,v_schedule,v_plan);
+  SELECT id INTO v_installment FROM public.tuition_installments
+  WHERE account_id=(SELECT id FROM public.student_tuition_accounts WHERE student_id=v_student)
+    AND installment_type='scheduled' ORDER BY sequence_no LIMIT 1;
+  v_adjustment_request:=public.request_tuition_adjustment(
+    (SELECT id FROM public.student_tuition_accounts WHERE student_id=v_student),
+    v_installment,'discount','percentage',5,DATE '2026-09-01',NULL,
+    'Synthetic maker checker adjustment','POLICY-TEST'
+  );
+  v_rejected:=false;
+  BEGIN
+    PERFORM public.approve_tuition_adjustment_request(v_adjustment_request,'MANAGER-CANNOT-APPROVE');
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_rejected:=true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'Tuition adjustment requester role approved without approve_adjustments permission';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000022',true);
+  v_adjustment:=public.approve_tuition_adjustment_request(v_adjustment_request,'INDEPENDENT-ADJUSTMENT-APPROVAL');
+  IF NOT EXISTS(
+    SELECT 1 FROM public.tuition_adjustments
+    WHERE id=v_adjustment AND request_id=v_adjustment_request
+      AND created_by='bbbbbbbb-6000-4000-8000-000000000021'
+      AND approved_by='bbbbbbbb-6000-4000-8000-000000000022'
+  ) THEN
+    RAISE EXCEPTION 'Independent Tuition adjustment approval evidence was not retained';
+  END IF;
 
   -- A later approved price revision must not rewrite an existing assessment.
   PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
