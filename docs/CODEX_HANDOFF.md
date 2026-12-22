@@ -37,3 +37,7 @@ At end of each material task, update current status with date, source SHA, chang
 ## Payroll development handoff
 
 See [Payroll and remaining financial workflows](operations/payroll-implementation-handoff.md) for configuration order, integration controls, and the development-only rollout boundary. Older planning snapshots are historical; verify implementation and checks on the actual feature or merged commit.
+
+## Owner acceptance
+
+Use the [final owner acceptance checklist](operations/owner-acceptance-checklist.md) to exercise each module in development with synthetic inputs. Automated evidence does not approve university policy, physical hardware or production.

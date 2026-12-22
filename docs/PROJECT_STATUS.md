@@ -4,9 +4,15 @@
 
 **Snapshot:** 22 December 2026. Source baseline: [main e8d95e8](https://github.com/SasanBarzanii/su-ifms/commit/e8d95e8dc8c5880e15fef644fe3079a00af64f47). This is a dated reconciliation of the owner-supplied progress, current repository inventory and earlier read-only development database inspection in the same session. It is not a complete independent workflow audit.
 
+## Final development verification
+
+Batches 1 and 2 are on main via [PR #72](https://github.com/SasanBarzanii/su-ifms/pull/72). The final development review adds the posted-activity dashboard, scoped financial registers and authorized CSV/print export; fixes Chart of Accounts navigation and the localized workspace shell; and hardens auth profile provisioning and private API caching. Keep prior dated planning tables as historical context, not active instructions.
+
+Use the [owner acceptance checklist](operations/owner-acceptance-checklist.md) for the next acceptance pass. Test cases and request history distinguish posted ledger movements, provisional comparisons, and official statements. Historical institutional inputs, owner acceptance, hardware, and the production release remain separate.
+
 ## Development Batch 2 checkpoint
 
-The [Payroll development handoff](operations/payroll-implementation-handoff.md) covers the operator setup and the remaining financial workflows. The feature branch includes Batch 1 while it is not on main.
+The [Payroll development handoff](operations/payroll-implementation-handoff.md) covers the operator setup and the remaining financial workflows. Batch 1 and Batch 2 subsequently merged into main together in PR #72.
 
 - Restores the HR prerequisites and Attendance policies, approvals and versioned Payroll handoff without changing the manual/device operating mode decision. Approved Attendance rounding is applied before export; an approved no-impact period provides coverage without creating a deduction.
 - Adds scoped, effective-dated Payroll configuration and compensation, calculations, approvals, installment recovery, settlement, corrective runs and authorized reports/exports. Payroll links to Budget Management and originates traceable Accounting drafts without replacing independent posting.
@@ -67,7 +73,7 @@ At merged source `2c56519`, 34 hosted SQL records matched current files and two 
 - Main CI `51094638596` passed after the PR #69 merge. PR #68 had previously merged the base Tuition correction interface and safeguards.
 - Inventory at baseline: 112 API routes, 72 migration SQL files, 58 application/script test files. Counts demonstrate scope, not test execution or completion.
 
-## Module position
+## Historical module position before Batches 1 and 2
 
 | Module | Repository position / remaining verification |
 |---|---|
