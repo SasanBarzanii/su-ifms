@@ -11,7 +11,7 @@ export const modulePermissions: Record<string, string[]> = {
   "Human Resources": ["hr.view"],
   "Attendance & Scheduling": ["attendance.view"],
   "Payroll": ["payroll.view"],
-  "Procurement": ["procurement.view"],
+  "Procurement": ["procurement.view", "purchase_requisitions.view_own", "purchase_requisitions.review"],
   "Expenses & Suppliers": ["expenses.view"],
   "Budgets & Assets": ["budget.view", "assets.view"],
   "Financial Reports": ["reports.view"],

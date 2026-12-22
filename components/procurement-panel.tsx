@@ -1,5 +1,6 @@
 "use client";
 
+import PurchaseOrderWorkflowPanel from "@/components/purchase-order-workflow-panel";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   filterPurchaseOrderRegisterRows,
@@ -137,7 +138,7 @@ export function ProcurementRegister({
   );
 }
 
-export default function ProcurementPanel({ canCreate }: { canCreate: boolean }) {
+export default function ProcurementPanel({ canCreate, language = "EN", permissions = [] }: { canCreate: boolean; language?: string; permissions?: string[] }) {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -226,5 +227,7 @@ export default function ProcurementPanel({ canCreate }: { canCreate: boolean }) 
     if (!value) setPolicyLoading(false);
   }
 
-  return <ProcurementRegister suppliers={suppliers} purchaseOrders={purchaseOrders} loading={loading} error={error} success={success} submitting={submitting} canCreate={canCreate} policyOptions={policyOptions} policyLoading={policyLoading} policyDate={policyDate} onPolicyDateChange={changePolicyDate} onCreateSupplier={(event) => void submit(event, "/api/procurement/suppliers", "supplier")} onCreatePurchaseOrder={(event) => void submit(event, "/api/procurement/purchase-orders", "purchase-order")} />;
+  return <div className="space-y-6"><ProcurementRegister suppliers={suppliers} purchaseOrders={purchaseOrders} loading={loading} error={error} success={success} submitting={submitting} canCreate={canCreate} policyOptions={policyOptions} policyLoading={policyLoading} policyDate={policyDate} onPolicyDateChange={changePolicyDate} onCreateSupplier={(event) => void submit(event, "/api/procurement/suppliers", "supplier")} onCreatePurchaseOrder={(event) => void submit(event, "/api/procurement/purchase-orders", "purchase-order")} />
+    <PurchaseOrderWorkflowPanel orders={purchaseOrders} language={language} permissions={permissions} onChange={loadRegister} />
+  </div>;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import AssetLifecyclePanel from "@/components/asset-lifecycle-panel";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 type AssetPolicyOption = { value:string; label?:string; label_en?:string; label_ku?:string; label_ar?:string };
@@ -35,9 +36,9 @@ const emptyForm = () => ({
 });
 
 export default function FixedAssetsPanel({
-  canView, canCreate, canEdit, canDispose, canViewAudit, language="EN",
+  canView, canCreate, canEdit, canDispose, canViewAudit, canRequestLifecycle=false, canApproveLifecycle=false, language="EN",
 }: {
-  canView: boolean; canCreate: boolean; canEdit: boolean; canDispose: boolean; canViewAudit: boolean; language?:string;
+  canView: boolean; canCreate: boolean; canEdit: boolean; canDispose: boolean; canViewAudit: boolean; canRequestLifecycle?:boolean; canApproveLifecycle?:boolean; language?:string;
 }) {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [audit, setAudit] = useState<Record<string, {action:string;description:string;created_at:string}[]>>({});
@@ -56,8 +57,6 @@ export default function FixedAssetsPanel({
   const optionLabel=(option:AssetPolicyOption)=>option[("label_"+language.toLowerCase()) as "label_en"|"label_ku"|"label_ar"]??option.label??option.label_en??option.value;
   const [editing, setEditing] = useState<Asset | null>(null);
   const [editForm, setEditForm] = useState({ asset_name: "", category: "", description: "", serial_number: "", location: "", custodian_name: "" });
-  const [disposing, setDisposing] = useState<Asset | null>(null);
-  const [disposal, setDisposal] = useState({ disposal_date: today(), proceeds: "", reason: "" });
 
   const load = useCallback(async (date = asOfDate) => {
     if (!canView) return;
@@ -156,25 +155,6 @@ export default function FixedAssetsPanel({
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to load audit history."); }
   }
 
-  async function dispose(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!disposing) return;
-    setSaving(true); setError(""); setNotice("");
-    try {
-      const response = await fetch("/api/assets/" + disposing.id + "/dispose", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify(disposal),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Unable to record disposal.");
-      setNotice("Asset disposal recorded. No general-ledger journal was created.");
-      setDisposing(null);
-      await load();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to record disposal.");
-    } finally { setSaving(false); }
-  }
-
   if (!canView) {
     return <section className="rounded-xl border border-slate-200 bg-white p-6">
       <h3 className="font-bold text-[#10294b]">Fixed Asset Register</h3>
@@ -182,7 +162,7 @@ export default function FixedAssetsPanel({
     </section>;
   }
 
-  return <section className="space-y-5">
+  return <section dir={language==="KU"||language==="AR"?"rtl":"ltr"} className="space-y-5">
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h3 className="text-xl font-bold text-[#10294b]">Fixed Asset Register</h3>
@@ -242,16 +222,7 @@ export default function FixedAssetsPanel({
       <div className="flex gap-2"><button disabled={saving} className="rounded bg-[#10294b] px-4 py-2 text-sm text-white">Save details</button><button type="button" onClick={()=>setEditing(null)} className="rounded border px-4 py-2 text-sm">Cancel</button></div>
     </form>}
 
-    {disposing && <form onSubmit={dispose} className="space-y-3 rounded-xl border border-amber-200 bg-white p-5">
-      <h4 className="font-bold text-[#10294b]">Record disposal · {disposing.asset_tag}</h4>
-      <p className="text-xs text-slate-500">This records the asset as disposed. It does not create a disposal journal or calculate a gain/loss.</p>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <label className="text-sm">Disposal date<input required type="date" value={disposal.disposal_date} onChange={e=>setDisposal({...disposal,disposal_date:e.target.value})} className="mt-1 w-full rounded border p-2"/></label>
-        <label className="text-sm">Proceeds ({disposing.currency_code})<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,2})?" value={disposal.proceeds} onChange={e=>setDisposal({...disposal,proceeds:e.target.value})} className="mt-1 w-full rounded border p-2"/></label>
-        <label className="text-sm">Reason<input required maxLength={2000} value={disposal.reason} onChange={e=>setDisposal({...disposal,reason:e.target.value})} className="mt-1 w-full rounded border p-2"/></label>
-      </div>
-      <div className="flex gap-2"><button disabled={saving} className="rounded bg-amber-700 px-4 py-2 text-sm text-white">Confirm disposal</button><button type="button" onClick={()=>setDisposing(null)} className="rounded border px-4 py-2 text-sm">Cancel</button></div>
-    </form>}
+
 
     <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
       {loading?<p className="p-5 text-sm text-slate-500">Loading fixed asset register…</p>:assets.length===0?<p className="p-8 text-center text-sm text-slate-500">No fixed assets have been registered.</p>:<table className="w-full min-w-[1100px] text-left text-sm">
@@ -266,12 +237,12 @@ export default function FixedAssetsPanel({
           <td className="p-3"><span className="rounded-full bg-slate-100 px-2 py-1 text-xs">{asset.status}</span></td>
           <td className="p-3"><div className="flex flex-col items-start gap-2">
             {canEdit&&asset.status==="active"&&<button type="button" onClick={()=>void beginEdit(asset)} className="text-xs font-semibold text-[#10294b] underline">Edit details</button>}
-            {canDispose&&asset.status==="active"&&<button type="button" onClick={()=>{setDisposing(asset);setDisposal({disposal_date:today(),proceeds:"",reason:""});}} className="text-xs font-semibold text-amber-800 underline">Dispose</button>}
             {canViewAudit&&<button type="button" onClick={()=>void toggleAudit(asset.id)} className="text-xs font-semibold text-[#10294b] underline">{auditOpen===asset.id?"Hide":"View"} audit</button>}
           </div>{canViewAudit&&auditOpen===asset.id&&<ul className="mt-2 max-w-64 space-y-1 text-xs text-slate-500">{(audit[asset.id]??[]).map((item,index)=><li key={index}>{new Date(item.created_at).toLocaleString()} · {item.action} · {item.description}</li>)}</ul>}</td>
         </tr>)}</tbody>
       </table>}
     </div>
-    <p className="text-xs text-slate-500">Straight-line estimate convention: the entered start month counts as the first full month; estimates stop at the entered useful life and are capped at depreciable cost. Confirm the University’s depreciation policy before relying on these figures for statutory reporting or journal posting.</p>
+    <AssetLifecyclePanel assets={assets} language={language} canRequest={canRequestLifecycle} canDispose={canDispose}
+      canApprove={canApproveLifecycle} onChange={load} />
   </section>;
 }

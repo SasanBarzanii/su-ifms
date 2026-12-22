@@ -24,7 +24,7 @@ BEGIN
  SELECT pg_get_functiondef('public.attendance_prepare_payroll_handoff(uuid[],uuid)'::regprocedure) INTO def;
  IF position('export_financial_impacts' in def)=0 OR position('impact_status<>' in def)=0
   OR position('d.decision=''approved''' in def)=0 OR position('idempotency_key' in def)=0
-  OR position('pg_advisory_xact_lock' in def)=0 OR position('already been included' in def)=0
+  OR position('pg_advisory_xact_lock' in def)=0 OR position('already handed off outside the superseded period lineage' in def)=0
   OR position('policy_version_id' in def)=0
   OR position('attendance_financial_impact_periods' in def)=0
   OR position('attendance_financial_impact_period_decisions' in def)=0
@@ -32,21 +32,29 @@ BEGIN
   OR position('source_record_id' in def)=0 OR position('source_event_ids' in def)=0
   OR position('period_approval' in def)=0 OR position('COALESCE(cardinality(p.impact_ids),0)=0' in def)=0
   OR position('p.total_amount IS NULL' in def)=0 OR position('p.currency_code IS NULL' in def)=0
-  OR position('period_summary' in def)=0 OR position('i.currency_code IS DISTINCT FROM p.currency_code' in def)=0
-  OR position('i.employee_id IS DISTINCT FROM p.employee_id' in def)=0
-  OR position('i.attendance_date NOT BETWEEN p.period_start AND p.period_end' in def)=0
   OR position('md5(v_payload::text)' in def)=0
   OR position('attendance-financial-period:' in def)=0 OR position('supersedes_batch_ids' in def)=0
   OR position('handoff_action' in def)=0 OR position('previous_outcome' in def)=0
-  OR position('older.id=x.period_id' in def)=0 OR position('older.version<current.version' in def)=0
+  OR position('hp.period_id=older.id' in def)=0 OR position('older.version<p.version' in def)=0
   OR position('has no acknowledgement' in def)=0 OR position('no_impact' in def)=0
   OR position('previously exported period' in def)=0 OR position('v_total=0' in def)=0
   OR position('attendance_payroll_handoff_periods' in def)=0 OR position('periods' in def)=0
   OR position('attendance_payroll_handoff_payloads' in def)=0 THEN
   RAISE EXCEPTION 'Handoff must export only complete latest approved periods, retain evidence references and prevent duplicate application';
  END IF;
- IF position('base_amount',def)>0 OR position('payroll.' in lower(def))>0 THEN
+ IF position('base_amount' in def)>0 OR position('payroll.' in lower(def))>0 THEN
   RAISE EXCEPTION 'Attendance handoff must not export salary base values or access Payroll tables';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.attendance_payroll_handoff_items'::regclass
+  AND tgname='attendance_handoff_item_validate' AND tgenabled='O') THEN
+  RAISE EXCEPTION 'Handoff item validation must run on every append';
+ END IF;
+ SELECT pg_get_functiondef('private.validate_attendance_handoff_item()'::regprocedure) INTO def;
+ IF position('p.employee_id=NEW.employee_id' in def)=0
+  OR position('i.attendance_date BETWEEN p.period_start AND p.period_end' in def)=0
+  OR position('i.currency_code=p.currency_code' in def)=0
+  OR position('i.id=ANY(p.impact_ids)' in def)=0 THEN
+  RAISE EXCEPTION 'Handoff items must match the approved employee, dates, currency and set of impact IDs';
  END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.attendance_payroll_handoff_items'::regclass
   AND attname='proposed_amount' AND atttypid='numeric'::regtype AND atttypmod=24*65536+8+4) THEN

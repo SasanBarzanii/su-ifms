@@ -7,7 +7,7 @@ VALUES
  ('bbbbbbbb-3000-4000-8000-000000000002','authenticated','authenticated','budget-reader@example.invalid','','{}','{}',now(),now());
 
 INSERT INTO public.permissions (module, action, description)
-VALUES ('budget','edit','Synthetic budget management test'),('budget','view','Synthetic budget management test')
+VALUES ('budget','edit','Synthetic budget management test'),('budget','view','Synthetic budget management test'),('budget','approve','Synthetic budget management test')
 ON CONFLICT (module,action) DO NOTHING;
 INSERT INTO public.roles (name, description) VALUES ('budget-management-test-role','Synthetic local budget management test');
 INSERT INTO public.role_permissions (role_id, permission_id)
@@ -71,5 +71,78 @@ BEGIN
 END;
 $assert_budget_access_denied$;
 RESET ROLE;
+
+INSERT INTO public.roles(name,description) VALUES ('budget-management-approver-test','Synthetic budget approver');
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE r.name='budget-management-approver-test' AND p.module='budget' AND p.action IN ('view','approve','approve_high');
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT 'bbbbbbbb-3000-4000-8000-000000000002',id FROM public.roles WHERE name='budget-management-approver-test';
+
+INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,
+ created_by,approved_by,approved_at,approval_reference)
+VALUES ('budget.options','Budget','Synthetic budget policy',
+ '{"fiscal_start_month":1,"allocation_scope":"account","currencies":{"IQD":{"high_approval_from":1000}},
+   "procurement_control":"required","expense_control":"required","enforce_spending_limit":true,
+   "allow_transfers":true,"allow_cross_unit_transfers":false,"allow_carry_forward":true}',
+ 'json',CURRENT_DATE,1,'active','bbbbbbbb-3000-4000-8000-000000000001',
+ 'bbbbbbbb-3000-4000-8000-000000000002',now(),'SYN-BUDGET-POLICY');
+
+DO $controlled_budget$
+DECLARE
+ editor uuid := 'bbbbbbbb-3000-4000-8000-000000000001';
+ approver uuid := 'bbbbbbbb-3000-4000-8000-000000000002';
+ year int := extract(year from CURRENT_DATE);
+ account uuid;
+ proposal uuid;
+ request jsonb;
+ allocation uuid;
+ purchase uuid := gen_random_uuid();
+ reservation uuid;
+ commitment uuid;
+ ledger jsonb;
+BEGIN
+ SELECT id INTO account FROM public.chart_of_accounts WHERE account_code='LOCAL-BUDGET-MGMT-1';
+ request := jsonb_build_object('action','allocate','effective_date',CURRENT_DATE,'reference','SYNTHETIC-ALLOCATION',
+   'request_id',gen_random_uuid(),'fiscal_year',year,'account_id',account,'currency','IQD','amount','500.11');
+ SET LOCAL ROLE authenticated;
+ PERFORM set_config('request.jwt.claim.sub',editor::text,true);
+ proposal:=public.submit_budget_request(request);
+ IF proposal IS DISTINCT FROM public.submit_budget_request(request) THEN RAISE EXCEPTION 'Budget request duplicated'; END IF;
+ BEGIN
+  PERFORM public.decide_budget_request(proposal,'approved','SELF');
+  RAISE EXCEPTION 'Self-approval was allowed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ PERFORM set_config('request.jwt.claim.sub',approver::text,true);
+ PERFORM public.decide_budget_request(proposal,'approved','SYNTHETIC-APPROVAL');
+ ledger:=public.read_budget_workflow(year);
+ allocation:=(ledger->'allocations'->0->>'id')::uuid;
+ IF allocation IS NULL OR (ledger->'allocations'->0->>'allocated')::numeric <> 500.11 THEN
+  RAISE EXCEPTION 'Approved allocation was not available in the register';
+ END IF;
+ IF has_function_privilege('authenticated','private.record_budget_source_event(text,uuid,text,uuid,uuid,text,numeric,date)','EXECUTE') THEN
+  RAISE EXCEPTION 'Authenticated caller can inject budget source events';
+ END IF;
+ RESET ROLE;
+ reservation:=private.record_budget_source_event('purchase_order',purchase,'reserve',allocation,NULL,'IQD',200.01,CURRENT_DATE);
+ commitment:=private.record_budget_source_event('purchase_order',purchase,'commit',allocation,reservation,'IQD',200.01,CURRENT_DATE);
+ PERFORM private.record_budget_source_event('expense',gen_random_uuid(),'spend',allocation,commitment,'IQD',100.01,CURRENT_DATE);
+ BEGIN
+  PERFORM private.record_budget_source_event('expense',gen_random_uuid(),'spend',allocation,commitment,'IQD',100.01,CURRENT_DATE);
+  RAISE EXCEPTION 'Commitment was overspent';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ PERFORM private.record_budget_source_event('purchase_order',purchase,'release_commitment',allocation,commitment,'IQD',100,CURRENT_DATE);
+ SET LOCAL ROLE authenticated;
+ ledger:=public.read_budget_workflow(year);
+ IF (ledger->'allocations'->0->>'available')::numeric<>400.10
+   OR (ledger->'allocations'->0->>'committed')::numeric<>0
+   OR jsonb_array_length(ledger->'events')<>4 THEN
+  RAISE EXCEPTION 'Budget use and release did not reconcile';
+ END IF;
+ RESET ROLE;
+END;
+$controlled_budget$;
 
 ROLLBACK;

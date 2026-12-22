@@ -1,3 +1,5 @@
+> Owner update for Development Batch 1: Budget Management development and integration are authorized. Soran University is development/test only, contains no real operational data, and compatible development changes are authorized. Mandatory development backup and recovery rehearsal is waived. Production remains separate and requires explicit authorization. Payroll implementation is batch 2 and comprehensive UAT preparation is batch 3. This update supersedes conflicting earlier text below.
+
 # Tuition development migration reconciliation
 
 Reviewed source `2c56519a82619fd27d00db6cd5c3f52b467f6685` against the Soran University development catalog on 22 December 2026. The source has 74 migrations and the hosted ledger has 43 records. The application and disposable database jobs passed on the merged source. [Main CI](https://github.com/SasanBarzanii/su-ifms/actions/runs/51094638596)

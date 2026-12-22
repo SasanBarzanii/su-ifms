@@ -1,6 +1,46 @@
+> Owner update for Development Batch 1: Budget Management development and integration are authorized. Soran University is development/test only, contains no real operational data, and compatible development changes are authorized. Mandatory development backup and recovery rehearsal is waived. Production remains separate and requires explicit authorization. Payroll implementation is batch 2 and comprehensive UAT preparation is batch 3. This update supersedes conflicting earlier text below.
+
 # SU-IFMS — current verified state and handoff
 
 **Snapshot:** 22 December 2026. Source baseline: [main e8d95e8](https://github.com/SasanBarzanii/su-ifms/commit/e8d95e8dc8c5880e15fef644fe3079a00af64f47). This is a dated reconciliation of the owner-supplied progress, current repository inventory and earlier read-only development database inspection in the same session. It is not a complete independent workflow audit.
+
+## Development Batch 2 checkpoint
+
+The [Payroll development handoff](operations/payroll-implementation-handoff.md) covers the operator setup and the remaining financial workflows. The feature branch includes Batch 1 while it is not on main.
+
+- Restores the HR prerequisites and Attendance policies, approvals and versioned Payroll handoff without changing the manual/device operating mode decision. Approved Attendance rounding is applied before export; an approved no-impact period provides coverage without creating a deduction.
+- Adds scoped, effective-dated Payroll configuration and compensation, calculations, approvals, installment recovery, settlement, corrective runs and authorized reports/exports. Payroll links to Budget Management and originates traceable Accounting drafts without replacing independent posting.
+- Adds independently approved settled Expense corrections and linked recoveries/reissues, plus Procurement invoice-line allocations against accepted receipt lines. An order with legacy approved invoices missing allocation evidence requires reconciliation rather than inferred quantities.
+- An isolated PostgreSQL 17.5 run applied 89 migrations and passed all 51 SQL suites in both canonical and late-workforce order. GitHub CI separately checks the branch against a disposable Supabase PostgreSQL instance, including concurrent settlement. Synthetic mobile checks are not hosted transactions or physical biometric validation.
+
+Development rollout and merge status must be checked against the current pull request and provider migration ledger, not inferred from these isolated results. No institutional values or real records are seeded. Production remains outside scope; comprehensive verification and the owner's acceptance testing stay in Prompt 3.
+
+## Development Batch 1 checkpoint
+
+**Verified application head:** [e879c7d](https://github.com/SasanBarzanii/su-ifms/commit/e879c7df2a3740d419c8bc6270e418e7e3634991) on `dev/batch-1-authorization`. [CI run 51171548030](https://github.com/SasanBarzanii/su-ifms/actions/runs/51171548030) passed application and staged disposable database jobs. Vitest passed 491 tests. Chromium exercised the financial workflows at 390 px in English, Sorani Kurdish and Arabic using synthetic API responses. PostgreSQL tests covered actual source journal posting, independent approvals, invalid requests, budget use and release, purchase quantity limits, settlement and asset disposal arithmetic.
+
+| Area | Implemented and verified in scope |
+|---|---|
+| General Ledger | Effective account mappings, exact and auditable source drafts, independent journal posting, links and reconciliation. Includes Tuition cash and accrual events, University grant disbursements, Expenses and Fixed Assets. |
+| Budget Management | Currency-specific allocations, revisions, transfers, carry-forward, close and approval levels. Procurement and Expenses record reserved, committed, released and spent amounts against approved allocations. Legacy planned figures remain available. |
+| Procurement | Scoped requisitions, independent decisions, order linkage, exact order lines and tax totals, budget commitment, partial/full receiving and invoice checks against received value. |
+| Expenses | Effective approval thresholds, tax and fee calculation, reimbursement bounds, evidence, invoice and budget checks, independent settlement confirmation, cash/accrual source journals. Failed settlements release the pending amount for a new payment attempt. |
+| Fixed Assets | Independent capitalization, custody transfers, monthly depreciation and disposal. Source journals include historical-cost depreciation and a disposal gain or loss based on posted carrying values. |
+
+All eight Batch 1 migrations and the previously missing Procurement, Expenses, Fixed Assets and Student Grants prerequisites were applied to the designated hosted development project. Hosted checks confirmed forced RLS on the inspected workflow tables, denial of anonymous execution on the inspected RPCs, and denial of direct budget and settlement writes and the former disposal bypass. Hosted catalog checks were read-only. Transactional scenarios used isolated synthetic data. Hosted migration versions below reflect the provider ledger timestamps.
+
+| Migration | Hosted version |
+|---|---|
+| Source journal reconciliation | `20261222204650` |
+| Budget workflow and commitments | `20261222205229` |
+| Purchase order execution | `20261222210619` |
+| Expense policy and accounting | `20261222210633` |
+| Fixed asset posting and lifecycle | `20261222211102` |
+| Student Grants source journals | `20261222211117` |
+| Purchase requisitions workflow | `20261222211626` |
+| Tuition accrual source events | `20261222211631` |
+
+Institutional values and permission assignments require authorized configuration. Supplier invoice matching currently caps invoice totals against received order value. A separate source correction workflow for payments already confirmed as settled remains outstanding. Payroll and comprehensive verification/UAT retain their separately authorized batches.
 
 ## Development rollout update — 22 December 2026
 
@@ -22,7 +62,7 @@ At merged source `2c56519`, 34 hosted SQL records matched current files and two 
 ## Earlier resume point
 
 - [PR #69](https://github.com/SasanBarzanii/su-ifms/pull/69) — merged as `2c56519a82619fd27d00db6cd5c3f52b467f6685`. Application and disposable database CI passed on the reviewed head and merged main. See the review checkpoint above.
-- [PR #53](https://github.com/SasanBarzanii/su-ifms/pull/53) — budget enforcement readiness documentation, open; Budget Management active development remains paused.
+- [PR #53](https://github.com/SasanBarzanii/su-ifms/pull/53) — budget enforcement readiness documentation, open; reconcile with current source.
 - [PR #21](https://github.com/SasanBarzanii/su-ifms/pull/21) — HR employee editing/job-title policy, draft. Reconcile with subsequently merged HR work before resuming or closing.
 - Main CI `51094638596` passed after the PR #69 merge. PR #68 had previously merged the base Tuition correction interface and safeguards.
 - Inventory at baseline: 112 API routes, 72 migration SQL files, 58 application/script test files. Counts demonstrate scope, not test execution or completion.
@@ -45,7 +85,7 @@ At merged source `2c56519`, 34 hosted SQL records matched current files and two 
 | Attendance & Scheduling | Repository has schedule, shared assignment/group, holidays, corrections, operating modes, biometric, calculation, financial policy/period and Payroll handoff implementation artifacts. Detailed agreed requirements still require conformance and end-to-end/development DB verification. |
 | Payroll | Attendance export contract does not implement Payroll; separate operational module remains. |
 | Fixed Assets | Register/disposal controls and policy readiness exist; complete lifecycle, depreciation and accounting integration unverified. |
-| Budget Management | Existing foundations retained; **PAUSED — no active development until explicit owner authorization.** |
+| Budget Management | Existing foundations retained; active development and integration authorized. |
 | Audit | Audit register and coverage foundations; system-wide immutable audit/permissions verification remains. |
 | Settings & Users | Permission/role and institutional policy foundations; complete access governance and effective policy enforcement remain. |
 

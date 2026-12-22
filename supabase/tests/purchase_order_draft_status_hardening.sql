@@ -6,7 +6,9 @@ BEGIN;
 
 CREATE TEMP TABLE po_before AS
 SELECT id, po_number, supplier_id, order_date, currency_code, status, description,
-       created_by, created_at, updated_at, procurement_method, purchasing_category
+       created_by, created_at, updated_at, procurement_method, purchasing_category,
+       workflow_policy_id, options_policy_id, payment_terms, budget_allocation_id, budget_reservation_id, budget_commitment_id,
+       workflow_total, submitted_by, approved_by, approved_at
 FROM public.purchase_orders;
 GRANT SELECT ON po_before TO authenticated;
 
@@ -82,7 +84,9 @@ BEGIN
       WHERE table_schema = 'public' AND table_name = 'purchase_orders')
      IS DISTINCT FROM ARRAY[
        'id', 'po_number', 'supplier_id', 'order_date', 'status', 'description',
-       'created_by', 'created_at', 'updated_at', 'currency_code', 'procurement_method', 'purchasing_category'
+       'created_by', 'created_at', 'updated_at', 'currency_code', 'procurement_method', 'purchasing_category',
+       'workflow_policy_id', 'options_policy_id', 'payment_terms', 'budget_allocation_id', 'budget_reservation_id',
+       'budget_commitment_id', 'workflow_total', 'submitted_by', 'approved_by', 'approved_at'
      ]::text[] THEN
     RAISE EXCEPTION 'purchase_orders schema changed; update the full preservation assertion';
   END IF;
@@ -116,7 +120,9 @@ BEGIN
     RAISE EXCEPTION 'PUBLIC has an explicit table or column INSERT grant on purchase_orders';
   END IF;
 
-  FOREACH v_privilege IN ARRAY ARRAY['status', 'created_by', 'id', 'created_at', 'updated_at'] LOOP
+  FOREACH v_privilege IN ARRAY ARRAY['status', 'created_by', 'id', 'created_at', 'updated_at', 'workflow_policy_id', 'options_policy_id',
+    'payment_terms', 'budget_allocation_id', 'budget_reservation_id', 'budget_commitment_id', 'workflow_total',
+    'submitted_by', 'approved_by', 'approved_at'] LOOP
     IF has_column_privilege('authenticated', 'public.purchase_orders', v_privilege, 'INSERT') THEN
       RAISE EXCEPTION 'authenticated retains INSERT on protected column %', v_privilege;
     END IF;
@@ -146,10 +152,8 @@ BEGIN
   FOREACH v_privilege IN ARRAY ARRAY[
     'SELECT', 'INSERT', 'UPDATE', 'REFERENCES'
   ] LOOP
-    FOREACH v_column IN ARRAY ARRAY[
-      'id', 'po_number', 'supplier_id', 'order_date', 'status', 'description',
-      'created_by', 'created_at', 'updated_at', 'currency_code', 'procurement_method', 'purchasing_category'
-    ] LOOP
+    FOR v_column IN SELECT column_name FROM information_schema.columns
+      WHERE table_schema='public' AND table_name='purchase_orders' LOOP
       IF has_column_privilege(
         'service_role', 'public.purchase_orders', v_column, v_privilege
       ) THEN
@@ -316,11 +320,15 @@ BEGIN
   IF EXISTS (
     (SELECT * FROM po_before EXCEPT
      SELECT id, po_number, supplier_id, order_date, currency_code, status, description,
-            created_by, created_at, updated_at, procurement_method, purchasing_category
+            created_by, created_at, updated_at, procurement_method, purchasing_category,
+       workflow_policy_id, options_policy_id, payment_terms, budget_allocation_id, budget_reservation_id, budget_commitment_id,
+       workflow_total, submitted_by, approved_by, approved_at
      FROM public.purchase_orders WHERE id IN (SELECT id FROM po_before))
     UNION ALL
     (SELECT id, po_number, supplier_id, order_date, currency_code, status, description,
-            created_by, created_at, updated_at, procurement_method, purchasing_category
+            created_by, created_at, updated_at, procurement_method, purchasing_category,
+       workflow_policy_id, options_policy_id, payment_terms, budget_allocation_id, budget_reservation_id, budget_commitment_id,
+       workflow_total, submitted_by, approved_by, approved_at
      FROM public.purchase_orders WHERE id IN (SELECT id FROM po_before)
      EXCEPT SELECT * FROM po_before)
   ) THEN

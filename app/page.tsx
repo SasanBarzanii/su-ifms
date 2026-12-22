@@ -1,6 +1,11 @@
 
 "use client";
 
+import PurchaseRequisitionsPanel from "@/components/purchase-requisitions-panel";
+import BudgetWorkflowPanel from "@/components/budget-workflow-panel";
+import PayrollPanel from "@/components/payroll-panel";
+import { payrollCopy, payrollLanguage } from "@/src/lib/payroll-ui-copy";
+import SourceJournalsPanel from "@/components/source-journals-panel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import LogoutButton from "@/components/logout-button";
@@ -951,6 +956,7 @@ export default function Home() {
   }, []);
 
   const current = translations[language];
+  const moduleName = (name: string) => name === "Payroll" ? payrollCopy(payrollLanguage(language), "payroll") : name;
 
   const visibleModules =
     permissions === null
@@ -1037,7 +1043,7 @@ export default function Home() {
                           <span className="w-5 text-center text-lg">
                             {item.icon}
                           </span>
-                          {item.name}
+                          {moduleName(item.name)}
                         </button>
                       ))}
                   </div>
@@ -1110,7 +1116,7 @@ export default function Home() {
                 <h2 className="text-2xl font-bold text-[#10294b] md:text-3xl">
                   {displayedActive === "Executive Dashboard"
                     ? current.title
-                    : displayedActive}
+                    : moduleName(displayedActive)}
                 </h2>
 
                 <p className="mt-2 text-sm text-slate-500">
@@ -1148,7 +1154,10 @@ export default function Home() {
                 </p>
               </div>
             ) : displayedActive === "General Ledger" ? (
-              <GeneralLedgerPanel />
+              <div className="space-y-6">
+                <GeneralLedgerPanel />
+                <SourceJournalsPanel language={language} permissions={permissions ?? []} />
+              </div>
             ) : displayedActive === "Journal Entries" ? (
               <JournalEntriesPanel
                 canCreate={permissions?.includes("accounting.create") ?? false}
@@ -1185,9 +1194,15 @@ export default function Home() {
             ) : displayedActive === "Financial Reports" ? (
               <TuitionReportsPanel language={language} canView={(permissions?.includes("reports.view") ?? false) && (permissions?.includes("reports.view_student_finance") ?? false) && (permissions?.includes("student_finance.view") ?? false) && (permissions?.includes("tuition.view") ?? false)} />
             ) : displayedActive === "Procurement" ? (
-              <ProcurementPanel
-                canCreate={permissions?.includes("procurement.create") ?? false}
-              />
+              <div className="space-y-6">
+                {permissions?.includes("procurement.view") && <ProcurementPanel
+                  language={language}
+                  permissions={permissions}
+                  canCreate={permissions.includes("procurement.create")}
+                />}
+                {permissions?.some(permission=>permission==="purchase_requisitions.view_own"||permission==="purchase_requisitions.review") &&
+                  <PurchaseRequisitionsPanel language={language} permissions={permissions}/>}
+              </div>
             ) : displayedActive === "Expenses & Suppliers" ? (
               <ExpensesPanel
                 language={language}
@@ -1202,6 +1217,7 @@ export default function Home() {
               />
             ) : displayedActive === "Budgets & Assets" ? (
               <div className="space-y-8">
+                <BudgetWorkflowPanel language={language} permissions={permissions ?? []} />
                 <BudgetManagementPanel
                   canView={permissions?.includes("budget.view") ?? false}
                   canEdit={permissions?.includes("budget.edit") ?? false}
@@ -1212,6 +1228,8 @@ export default function Home() {
                   canCreate={permissions?.includes("assets.create") ?? false}
                   canEdit={permissions?.includes("assets.edit") ?? false}
                   canDispose={permissions?.includes("assets.dispose") ?? false}
+                  canRequestLifecycle={permissions?.includes("assets.manage_lifecycle") ?? false}
+                  canApproveLifecycle={permissions?.includes("assets.approve_lifecycle") ?? false}
                   canViewAudit={(permissions?.includes("assets.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
                 />
               </div>
@@ -1219,6 +1237,8 @@ export default function Home() {
               <HumanResourcesPanel permissions={permissions ?? []} language={language as "EN" | "KU" | "AR"} />
             ) : displayedActive === "Attendance & Scheduling" ? (
               <AttendanceSchedulingPanel permissions={permissions ?? []} language={language as "EN" | "KU" | "AR"} />
+            ) : displayedActive === "Payroll" ? (
+              <PayrollPanel language={language} permissions={permissions ?? []} />
             ) : displayedActive === "Audit & Compliance" ? (
               <AuditCompliancePanel language={language} />
             ) : displayedActive === "Settings & Users" ? (

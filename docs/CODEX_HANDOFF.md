@@ -1,3 +1,5 @@
+> Owner update for Development Batch 1: Budget Management development and integration are authorized. Soran University is development/test only, contains no real operational data, and compatible development changes are authorized. Mandatory development backup and recovery rehearsal is waived. Production remains separate and requires explicit authorization. Payroll implementation is batch 2 and comprehensive UAT preparation is batch 3. This update supersedes conflicting earlier text below.
+
 # SU-IFMS — start here (Codex and new AI sessions)
 
 **System:** Soran University Integrated Financial Management System (SU-IFMS).
@@ -26,8 +28,12 @@ The current owner-agreed working rules govern development direction over older, 
 
 ## Resume instructions
 
-[PR #69](https://github.com/SasanBarzanii/su-ifms/pull/69) is merged and passed application and disposable database CI. Continue from the [development reconciliation](operations/tuition-development-reconciliation.md). The hosted ledger has been mapped to source and inspected for Tuition adjustment effects. Verify provider recovery evidence and rehearse the two settlement migrations against the recovered development baseline before applying them to development. See the roadmap for follow-on work.
+The Development Batch 1 branch implements controlled source journals, Budget Management, Procurement, Expenses and Fixed Assets. Use the [current Batch 1 checkpoint](PROJECT_STATUS.md#development-batch-1-checkpoint) for exact evidence and hosted migration scope. Settings & Users → Institutional Configuration contains the configuration forms. Policy owners must supply actual approved values. Remaining verification follows the owner’s batch sequence for Payroll and UAT.
 
 A minimal prompt for any future session is: **Read AGENTS.md and docs/CODEX_HANDOFF.md, synchronize with the latest SU-IFMS state, and continue the next agreed task.**
 
 At end of each material task, update current status with date, source SHA, changed files/PR, actual checks and links, open issues, next action and any authorization boundary. Update requirements coverage and roadmap only where evidence changes them. Keep legacy reports as historical records. Avoid unnecessary questions and long mobile-unfriendly updates.
+
+## Payroll development handoff
+
+See [Payroll and remaining financial workflows](operations/payroll-implementation-handoff.md) for configuration order, integration controls, and the development-only rollout boundary. Older planning snapshots are historical; verify implementation and checks on the actual feature or merged commit.

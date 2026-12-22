@@ -12,6 +12,19 @@ INSERT INTO public.institutional_policy_settings(
  'json',DATE '2026-01-01',1,'active',
  'bbbbbbbb-2000-4000-8000-000000000001','bbbbbbbb-2000-4000-8000-000000000002',now(),'TEST-POLICY-APPROVAL'
 );
+INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,
+ created_by,approved_by,approved_at,approval_reference)
+VALUES
+ ('expenses.workflow','Expenses','Synthetic workflow',
+  '{"currencies":{"EUR":{"tax_percent":10,"fixed_fee":0,"high_approval_from":null,"reimbursement_max":150}},
+    "recognition":"accrual","rounding":"round_2","invoice_match":"received","allow_partial_payments":true,
+    "allow_prior_payment_date":true,"require_supporting_document":true,"require_reimbursement_evidence":true}',
+  'json',DATE '2026-01-01',1,'active','bbbbbbbb-2000-4000-8000-000000000001','bbbbbbbb-2000-4000-8000-000000000002',now(),'TEST-WORKFLOW'),
+ ('budget.options','Budget','Synthetic expense budget policy',
+  '{"fiscal_start_month":1,"allocation_scope":"account","currencies":{"EUR":{"high_approval_from":null}},
+    "procurement_control":"disabled","expense_control":"disabled","enforce_spending_limit":true,
+    "allow_transfers":false,"allow_cross_unit_transfers":false,"allow_carry_forward":false}',
+  'json',DATE '2026-01-01',1,'active','bbbbbbbb-2000-4000-8000-000000000001','bbbbbbbb-2000-4000-8000-000000000002',now(),'TEST-BUDGET');
 INSERT INTO public.permissions(module,action,description) VALUES
 ('expenses','view','test'),('expenses','create','test'),('expenses','submit','test'),('expenses','approve','test'),('expenses','reject','test'),('expenses','cancel','test'),('expenses','pay','test')
 ON CONFLICT(module,action) DO NOTHING;
@@ -19,7 +32,7 @@ INSERT INTO public.roles(name,description) VALUES('expense-maker-test','test'),(
 INSERT INTO public.role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
 WHERE r.name IN('expense-maker-test','expense-approver-test') AND p.module='expenses'
-AND (r.name='expense-maker-test' OR p.action IN('view','approve','reject','pay'));
+AND (r.name='expense-maker-test' OR p.action IN('view','approve','reject','pay','confirm_payment'));
 INSERT INTO public.user_roles(user_id,role_id)
 SELECT 'bbbbbbbb-2000-4000-8000-000000000001',id FROM public.roles WHERE name='expense-maker-test';
 INSERT INTO public.user_roles(user_id,role_id)
@@ -54,10 +67,25 @@ BEGIN
   PERFORM public.record_expense_payment(v_id,'1.00'::numeric,'EUR',DATE '2026-12-10','unconfigured_method','PAYMENT-DISALLOWED',NULL);
  EXCEPTION WHEN raise_exception THEN v_rejected:=true; END;
  IF NOT v_rejected THEN RAISE EXCEPTION 'unconfigured payment method was accepted'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM public.expense_records WHERE id=v_id AND amount=110 AND tax_and_fees=10 AND net_amount=100
+    AND workflow_policy_id IS NOT NULL AND options_policy_id IS NOT NULL) THEN
+  RAISE EXCEPTION 'Expense tax, fee or policy provenance did not persist';
+ END IF;
+ IF public.record_expense_payment(v_id,40,'EUR',DATE '2026-12-10','institutional_wallet','PAYMENT-TEST-001',NULL)<>v_payment THEN
+  RAISE EXCEPTION 'Expense payment retry did not return the original payment';
+ END IF;
+ BEGIN
+  PERFORM public.decide_expense_payment(v_id,v_payment,'confirmed','SELF-SETTLEMENT');
+  RAISE EXCEPTION 'Payment recorder confirmed own settlement';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-2000-4000-8000-000000000001',true);
+ PERFORM public.decide_expense_payment(v_id,v_payment,'confirmed','SYNTHETIC-SETTLEMENT');
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-2000-4000-8000-000000000002',true);
  SELECT count(*) INTO v_count FROM public.expense_payments WHERE expense_record_id=v_id;
  IF v_count<>1 THEN RAISE EXCEPTION 'expected one recorded payment'; END IF;
  v_rejected:=false;
- BEGIN PERFORM public.record_expense_payment(v_id,'60.01'::numeric,'EUR',DATE '2026-12-11','cash','PAYMENT-OVER-001',NULL);
+ BEGIN PERFORM public.record_expense_payment(v_id,'70.01'::numeric,'EUR',DATE '2026-12-11','cash','PAYMENT-OVER-001',NULL);
  EXCEPTION WHEN invalid_parameter_value THEN v_rejected:=true; END;
  IF NOT v_rejected THEN RAISE EXCEPTION 'overpayment was not rejected'; END IF;
  v_rejected:=false;

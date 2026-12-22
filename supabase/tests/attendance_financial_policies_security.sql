@@ -32,9 +32,14 @@ BEGIN
  SELECT pg_get_functiondef('private.validate_attendance_financial_policy()'::regprocedure) INTO def;
  IF position('full_day_absence' in def)=0 OR position('partial_absence' in def)=0
   OR position('lateness' in def)=0 OR position('early_departure' in def)=0
-  OR position('other_events' in def)=0 OR position('event_label' in def)=0
-  OR position('validate_attendance_formula_node' in def)=0 THEN
+  OR position('other_events' in def)=0 OR position('event_code' in def)=0
+  OR position('v_duplicates>1' in def)=0
+  OR position('validate_attendance_financial_rule' in def)=0 THEN
   RAISE EXCEPTION 'Financial policy validation must cover attendance event rules, custom events and safe formulas';
+ END IF;
+ SELECT pg_get_functiondef('private.validate_attendance_financial_rule(jsonb)'::regprocedure) INTO def;
+ IF position('validate_attendance_formula_node' in def)=0 THEN
+  RAISE EXCEPTION 'Financial rules must validate configured formulas';
  END IF;
  SELECT pg_get_functiondef('public.attendance_calculate_financial_impacts(uuid,numeric,text,character varying)'::regprocedure) INTO def;
  IF position('attendance_calculation_decisions' in def)=0 OR position('attendance_employee_financial_classifications' in def)=0

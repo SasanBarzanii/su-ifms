@@ -1,3 +1,5 @@
+> Owner update for Development Batch 1: Budget Management development and integration are authorized. Soran University is development/test only, contains no real operational data, and compatible development changes are authorized. Mandatory development backup and recovery rehearsal is waived. Production remains separate and requires explicit authorization. Payroll implementation is batch 2 and comprehensive UAT preparation is batch 3. This update supersedes conflicting earlier text below.
+
 # SU-IFMS — owner-agreed working rules
 
 **Baseline:** 22 December 2026. These rules restate the project owner's agreement for continuity between technical supervisors, Codex and later sessions. They describe development authority, not University approval of any institutional policy.
@@ -18,7 +20,7 @@
 | Disposable database | Clean migration/regression and destructive synthetic tests only against a uniquely identified isolated project; use repository harness. |
 | Original/main Codespace | Keep separate and untouched; do not edit, switch branches, reset, pull, change configuration or use it as a development environment. The historical handoff document does not authorize transfer. |
 | Production | No deployment, migration, production write, real data change or transition unless separately explicitly authorized by owner after readiness gates. |
-| Budget Management | Pause active development until explicitly authorized; existing code and evidence may be inspected read-only, but do not expand or activate the module. |
+| Budget Management | Active development, completion and integration are authorized. |
 
 The repository is public. Never commit credentials, environment file contents, privileged keys, actual student/employee records, financial transactions or sensitive provider identifiers. Use synthetic fixtures. Do not access secrets merely to prove connectivity. Separate development and production credentials, identity and targets.
 

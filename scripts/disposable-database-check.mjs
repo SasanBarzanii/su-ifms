@@ -204,7 +204,15 @@ try {
     "attendance_register_security.sql",
     "attendance_holiday_calendars_security.sql",
   ];
-  for (const name of testNames) {
+  // Run workforce-to-payroll and the Batch 2 financial regressions on the
+  // same migrated database as the existing authorization and ledger tests.
+  // Use exact suite families, not every unmanaged SQL file that may be
+  // added to the repository for inspection or operator use.
+  const workflowTests = readdirSync(tempTests)
+    .filter((name) => name === "human_resources_foundation.sql" ||
+      /^(?:hr_|attendance_|payroll_|workforce_|settled_expense_|expense_correction|procurement_invoice_).*\.sql$/.test(name))
+    .sort();
+  for (const name of new Set([...testNames, ...workflowTests])) {
     psql(dbContainer, readFileSync(path.join(tempTests, name), "utf8"));
     console.log("SQL_PASS " + name);
   }
@@ -214,6 +222,12 @@ try {
     safeFailureDetails: true,
   });
   process.stdout.write(concurrency.output);
+
+  const payrollConcurrency = run(process.execPath, [path.join(repoRoot, "scripts", "payroll-concurrency-check.mjs"), dbContainer, project], {
+    label: "Concurrent Payroll settlement PostgreSQL regression",
+    safeFailureDetails: true,
+  });
+  process.stdout.write(payrollConcurrency.output);
 
   const failureVersion = "99999999999999";
   const probePath = path.join(tempMigrations, failureVersion + "_ci_failure_probe.sql");
