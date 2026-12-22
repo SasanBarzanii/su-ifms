@@ -41,14 +41,17 @@ Important approval gap: `activate_tuition_fee_schedule` does not compare `create
 
 A plan is therefore an operational schedule, but not an independently approved, versioned institutional policy object. Existing assessed accounts retain their plan reference; there is no plan revision/approval workflow for future assessments.
 
-### 3. Adjustments
+### 3. Adjustments — independent approval workflow
 
-- Discount, waiver and increase records support percentage or fixed calculations, effective dates, a reason, policy reference and approval-reference text.
-- The database prevents discounts/waivers from exceeding the installment amount, prevents adjustments after payment, and records the adjustment as a new installment entry.
-- The function applies the adjustment immediately to a user with `tuition.adjust`.
-- The schema has no `approved_by` or `approved_at` fields for adjustments, and the function does not perform a separate approval step.
+Implemented in PR #63:
 
-The approval-reference field is evidence text, not proof of an independent in-system approval. The actual institutional approval process and required authority must be established before treating it as maker/checker enforcement.
+- `tuition.adjust` submits a pending request; it no longer applies a discount, waiver or increase immediately.
+- `tuition.approve_adjustments` is a separate permission. The requester cannot approve or reject their own request.
+- The approver must supply an approval reference. Rejection requires a reason; the requester can cancel a pending request.
+- Approval re-locks and revalidates the account and installment, checks that no payment has been recorded, verifies the effective-date range, recalculates the amount and enforces the cumulative discount/waiver ceiling before applying it.
+- The applied adjustment retains its request link, requester identity, approver identity, approval timestamp and approval reference. Database constraints enforce complete maker/checker evidence.
+- The former one-step `add_tuition_adjustment` RPC is revoked for application roles.
+- Existing adjustment rows remain unchanged; no historical approver is invented or backfilled.
 
 ### 4. Payment receipts
 
@@ -80,7 +83,7 @@ These options should be institution-configurable rather than treated as permanen
 1. Add a typed, effective-dated `tuition.options` policy for currencies and payment methods. Keep its values blank until authorized users configure and approve them. Enforce the same approved policy in UI, API and database for the relevant transaction date.
 2. Enforce maker/checker separation for fee schedule activation when the institutional approval model requires it; add regression tests proving the creator cannot approve their own schedule.
 3. Give installment plans independent approval metadata and a separate approval permission; preserve the original plan version and prevent silent edits after activation.
-4. Record adjustment approval as a distinct event with an authorized approver, rather than treating a text reference as the approval itself. Preserve any required external approval reference as supporting evidence.
+4. Independent adjustment request approval is now implemented in PR #63. Any additional external evidence or authority thresholds remain unset until the University establishes their semantics.
 5. Add immutable policy/version provenance to assessed accounts, installment plans, adjustments and payment receipts; do not backfill historical rows with guessed versions.
 6. Define refund/reversal/void workflows and accounting integration only after the University-approved events, authority, periods and accounting treatment are specified.
 7. Keep current tuition amounts, installment dates, adjustment values and all other institution-defined rules unset until authorized users enter the official values.
@@ -95,6 +98,10 @@ These options should be institution-configurable rather than treated as permanen
 - `app/api/tuition/route.ts`
 - `components/tuition-installments-panel.tsx`
 - `docs/agent-reports/student-finance-completion.md`
+- `supabase/migrations/20261222260000_tuition_adjustment_maker_checker.sql`
+- `supabase/tests/tuition_installments_security.sql`
+- `app/api/tuition/route.ts`
+- `components/tuition-installments-panel.tsx`
 
 ## Boundaries
 
