@@ -27,18 +27,19 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       return NextResponse.json({ error: "Enter a valid disposal date, proceeds amount, and reason." }, { status: 400 });
     }
     const supabase = await createClient();
-    const { error } = await supabase.rpc("dispose_fixed_asset", {
-      p_asset_id: id.toLowerCase(), p_disposal_date: body.disposal_date,
-      p_proceeds: body.proceeds, p_reason: body.reason.trim(),
+    const { data, error } = await supabase.rpc("request_asset_lifecycle", {
+      p_asset: id.toLowerCase(), p_action: "dispose",
+      p_payload: { event_date: body.disposal_date, proceeds: body.proceeds, reason: body.reason.trim(),
+        evidence: body.evidence ?? null, request_id: body.request_id ?? crypto.randomUUID() },
     });
     if (error) {
       if (error.code === "P0002") return NextResponse.json({ error: "Fixed asset not found." }, { status: 404 });
-      if (error.code === "22023") return NextResponse.json({ error: error.message }, { status: 400 });
+      if (error.code === "22023" || error.code === "23514") return NextResponse.json({ error: error.message }, { status: 400 });
       if (error.code === "42501") return NextResponse.json({ error: "You do not have permission to dispose of this asset." }, { status: 403 });
       console.error("Fixed asset disposal failed.");
       return NextResponse.json({ error: "Unable to dispose of the fixed asset." }, { status: 500 });
     }
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, request_id: data }, { status: 202 });
   } catch {
     return NextResponse.json({ error: "Unable to dispose of the fixed asset." }, { status: 500 });
   }

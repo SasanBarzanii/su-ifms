@@ -1220,6 +1220,8 @@ export default function Home() {
                   canCreate={permissions?.includes("assets.create") ?? false}
                   canEdit={permissions?.includes("assets.edit") ?? false}
                   canDispose={permissions?.includes("assets.dispose") ?? false}
+                  canRequestLifecycle={permissions?.includes("assets.manage_lifecycle") ?? false}
+                  canApproveLifecycle={permissions?.includes("assets.approve_lifecycle") ?? false}
                   canViewAudit={(permissions?.includes("assets.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
                 />
               </div>

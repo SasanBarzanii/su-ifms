@@ -4,7 +4,8 @@ BEGIN;
 INSERT INTO auth.users (id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 VALUES
  ('bbbbbbbb-4000-4000-8000-000000000001','authenticated','authenticated','asset-operator@example.invalid','','{}','{}',now(),now()),
- ('bbbbbbbb-4000-4000-8000-000000000002','authenticated','authenticated','asset-no-access@example.invalid','','{}','{}',now(),now());
+ ('bbbbbbbb-4000-4000-8000-000000000002','authenticated','authenticated','asset-no-access@example.invalid','','{}','{}',now(),now()),
+ ('bbbbbbbb-4000-4000-8000-000000000003','authenticated','authenticated','asset-reviewer@example.invalid','','{}','{}',now(),now());
 INSERT INTO public.institutional_policy_settings(
  setting_key,category,label,value_text,value_type,effective_from,version,status,
  created_by,approved_by,approved_at,approval_reference
@@ -14,6 +15,29 @@ INSERT INTO public.institutional_policy_settings(
  'json',DATE '2026-01-01',1,'active',
  'bbbbbbbb-4000-4000-8000-000000000001','bbbbbbbb-4000-4000-8000-000000000002',now(),'ASSET-POLICY-TEST'
 );
+
+INSERT INTO public.chart_of_accounts(id,account_code,account_name,account_type,normal_balance,is_postable,is_active)
+VALUES
+ ('bbbbbbbb-4000-4000-8000-000000000010','SYN-FA-ASSET','Synthetic fixed asset','asset','debit',true,true),
+ ('bbbbbbbb-4000-4000-8000-000000000011','SYN-FA-CASH','Synthetic cash','asset','debit',true,true),
+ ('bbbbbbbb-4000-4000-8000-000000000012','SYN-FA-DEP','Synthetic depreciation expense','expense','debit',true,true),
+ ('bbbbbbbb-4000-4000-8000-000000000013','SYN-FA-ACC','Synthetic accumulated depreciation','asset','credit',true,true),
+ ('bbbbbbbb-4000-4000-8000-000000000014','SYN-FA-LOSS','Synthetic gain loss','expense','debit',true,true);
+INSERT INTO public.accounting_periods(period_name,financial_year,period_type,start_date,end_date,status)
+VALUES('Synthetic asset period','SYNTHETIC-ASSETS','monthly','2026-01-01','2026-03-31','open');
+INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,
+ created_by,approved_by,approved_at,approval_reference)
+VALUES
+ ('assets.lifecycle','Assets','Synthetic asset lifecycle',
+  '{"method":"straight_line","depreciation_fx":"historical_cost","rounding":"cumulative_2","start_convention":"entered_month",
+    "disposal_month":"include","require_evidence":true,"capitalization_minimums":{"EUR":500}}',
+  'json',DATE '2026-01-01',1,'active','bbbbbbbb-4000-4000-8000-000000000001','bbbbbbbb-4000-4000-8000-000000000003',now(),'SYN-ASSET-LIFECYCLE'),
+ ('assets.accounting_mappings','Assets','Synthetic asset mappings',
+  '{"ledger_currency":"EUR","posting_date_rule":"source_date","mappings":[
+    {"event":"asset_acquisition","currency":"EUR","debit_account_id":"bbbbbbbb-4000-4000-8000-000000000010","credit_account_id":"bbbbbbbb-4000-4000-8000-000000000011"},
+    {"event":"asset_depreciation","currency":"EUR","debit_account_id":"bbbbbbbb-4000-4000-8000-000000000012","credit_account_id":"bbbbbbbb-4000-4000-8000-000000000013"},
+    {"event":"asset_disposal","currency":"EUR","debit_account_id":"bbbbbbbb-4000-4000-8000-000000000011","credit_account_id":"bbbbbbbb-4000-4000-8000-000000000010","gain_loss_account_id":"bbbbbbbb-4000-4000-8000-000000000014"}]}',
+  'json',DATE '2026-01-01',1,'active','bbbbbbbb-4000-4000-8000-000000000001','bbbbbbbb-4000-4000-8000-000000000003',now(),'SYN-ASSET-ACCOUNTING');
 
 DO $assert_invalid_asset_policy$
 DECLARE v_rejected boolean:=false;
@@ -31,7 +55,9 @@ VALUES
  ('assets','view','Synthetic fixed asset test'),
  ('assets','create','Synthetic fixed asset test'),
  ('assets','edit','Synthetic fixed asset test'),
- ('assets','dispose','Synthetic fixed asset test')
+ ('assets','dispose','Synthetic fixed asset test'),
+ ('accounting','view','Synthetic asset journal test'),('accounting','create','Synthetic asset journal test'),
+ ('accounting','approve','Synthetic asset journal test')
 ON CONFLICT(module,action) DO NOTHING;
 INSERT INTO public.roles(name,description) VALUES('fixed-assets-test-role','Synthetic local fixed asset test');
 INSERT INTO public.role_permissions(role_id,permission_id)
@@ -40,12 +66,25 @@ WHERE r.name='fixed-assets-test-role' AND p.module='assets' AND p.action IN('vie
 INSERT INTO public.user_roles(user_id,role_id)
 SELECT 'bbbbbbbb-4000-4000-8000-000000000001',id FROM public.roles WHERE name='fixed-assets-test-role';
 
+INSERT INTO public.roles(name,description) VALUES('fixed-assets-checker-test-role','Synthetic asset approver');
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE (r.name='fixed-assets-test-role' AND (p.module,p.action) IN
+ (('assets','manage_lifecycle'),('assets','approve_lifecycle'),('accounting','view'),('accounting','create')))
+ OR (r.name='fixed-assets-checker-test-role' AND (p.module,p.action) IN
+ (('assets','view'),('assets','approve_lifecycle'),('accounting','view'),('accounting','approve')));
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT 'bbbbbbbb-4000-4000-8000-000000000003',id FROM public.roles WHERE name='fixed-assets-checker-test-role';
+
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','bbbbbbbb-4000-4000-8000-000000000001',true);
 
 DO $assert_fixed_asset_workflow$
 DECLARE
  v_id uuid; v_monthly text; v_accumulated text; v_book text; v_status text; v_count integer;
+ maker uuid:='bbbbbbbb-4000-4000-8000-000000000001';
+ checker uuid:='bbbbbbbb-4000-4000-8000-000000000003';
+ request_id uuid; journal uuid; source_id uuid; ledger jsonb;
 BEGIN
  IF NOT public.has_permission('assets','create') OR NOT public.has_permission('assets','view') THEN
   RAISE EXCEPTION 'Fixed asset test permissions are missing';
@@ -105,7 +144,62 @@ BEGIN
  UPDATE public.fixed_assets SET location='Updated test location' WHERE id=v_id;
  IF NOT public.has_permission('assets','edit') THEN RAISE EXCEPTION 'Asset edit permission missing'; END IF;
 
- PERFORM public.dispose_fixed_asset(v_id,'2026-03-15',50.00,'Synthetic disposal test');
+ request_id:=public.request_asset_lifecycle(v_id,'capitalize',jsonb_build_object(
+  'event_date','2026-01-01','evidence','CAP-EVIDENCE','request_id',gen_random_uuid()));
+ BEGIN
+  PERFORM public.decide_asset_lifecycle(v_id,request_id,'approved','SELF');
+  RAISE EXCEPTION 'Requester approved own capitalization';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ PERFORM set_config('request.jwt.claim.sub',checker::text,true);
+ PERFORM public.decide_asset_lifecycle(v_id,request_id,'approved','CAP-APPROVAL');
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ journal:=public.generate_source_journal('asset_acquisition',v_id);
+ UPDATE public.journal_entries SET status='submitted' WHERE id=journal;
+ PERFORM set_config('request.jwt.claim.sub',checker::text,true);
+ UPDATE public.journal_entries SET status='posted' WHERE id=journal;
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+
+ request_id:=public.request_asset_lifecycle(v_id,'depreciate',jsonb_build_object(
+  'event_date','2026-02-28','evidence','FEB-EVIDENCE','request_id',gen_random_uuid()));
+ PERFORM set_config('request.jwt.claim.sub',checker::text,true);
+ PERFORM public.decide_asset_lifecycle(v_id,request_id,'approved','FEB-APPROVAL');
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ ledger:=public.reconcile_source_journals('asset_depreciation',DATE '2026-02-01',DATE '2026-02-28');
+ source_id:=(ledger->0->>'event_id')::uuid;
+ journal:=public.generate_source_journal('asset_depreciation',source_id);
+ UPDATE public.journal_entries SET status='submitted' WHERE id=journal;
+ PERFORM set_config('request.jwt.claim.sub',checker::text,true);
+ UPDATE public.journal_entries SET status='posted' WHERE id=journal;
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+
+ request_id:=public.request_asset_lifecycle(v_id,'dispose',jsonb_build_object(
+  'event_date','2026-03-15','proceeds','50.00','reason','Synthetic sale','evidence','SALE-EVIDENCE','request_id',gen_random_uuid()));
+ PERFORM set_config('request.jwt.claim.sub',checker::text,true);
+ PERFORM public.decide_asset_lifecycle(v_id,request_id,'approved','SALE-APPROVAL');
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ BEGIN
+  PERFORM public.generate_source_journal('asset_disposal',v_id);
+  RAISE EXCEPTION 'Disposal generated before the final depreciation journal was posted';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'source_asset_depreciation_required' THEN RAISE; END IF;
+ END;
+ ledger:=public.reconcile_source_journals('asset_depreciation',DATE '2026-03-01',DATE '2026-03-31');
+ source_id:=(ledger->0->>'event_id')::uuid;
+ journal:=public.generate_source_journal('asset_depreciation',source_id);
+ UPDATE public.journal_entries SET status='submitted' WHERE id=journal;
+ PERFORM set_config('request.jwt.claim.sub',checker::text,true);
+ UPDATE public.journal_entries SET status='posted' WHERE id=journal;
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ journal:=public.generate_source_journal('asset_disposal',v_id);
+ UPDATE public.journal_entries SET status='submitted' WHERE id=journal;
+ PERFORM set_config('request.jwt.claim.sub',checker::text,true);
+ UPDATE public.journal_entries SET status='posted' WHERE id=journal;
+ ledger:=public.reconcile_source_journals('asset_disposal',DATE '2026-03-01',DATE '2026-03-31');
+ IF ledger->0->>'status' IS DISTINCT FROM 'posted' OR (ledger->0->>'journal_amount')::numeric<>1000
+   OR NOT EXISTS(SELECT 1 FROM public.journal_entry_lines WHERE journal_entry_id=journal
+    AND account_id='bbbbbbbb-4000-4000-8000-000000000014'::uuid AND debit=770) THEN
+  RAISE EXCEPTION 'Disposal did not reconcile acquisition, accumulated depreciation, proceeds and loss';
+ END IF;
  SELECT status INTO v_status FROM public.fixed_assets WHERE id=v_id;
  IF v_status<>'disposed' THEN RAISE EXCEPTION 'Asset disposal did not change status'; END IF;
  IF has_column_privilege('authenticated','public.fixed_assets','status','UPDATE') THEN
