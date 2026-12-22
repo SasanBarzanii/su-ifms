@@ -437,4 +437,135 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
 DECLARE rows jsonb;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.has_permission('tuition','view') OR NOT public.has_permission('student_finance','view') THEN RAISE EXCEPTION 'Permission denied' USING ERRCODE='42501'; END IF;
- IF p_status IS NOT NULL AND p_status NOT IN('pending','approved','rejected','cancelle
+ IF p_status IS NOT NULL AND p_status NOT IN('pending','approved','rejected','cancelled') THEN RAISE EXCEPTION 'Invalid status.' USING ERRCODE='22023'; END IF;
+ SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC),'[]'::jsonb) INTO rows
+ FROM (
+  SELECT r.id,r.payment_id,r.request_type,r.requested_amount::text AS amount,r.currency,r.refund_method,r.reason_code,r.reason_details,
+   r.policy_reference,r.supporting_document_reference,r.settlement_evidence_reference,r.request_date,r.status,r.requested_by,
+   r.reviewed_by,r.reviewed_at,r.approval_reference,r.rejection_reason,r.created_at,
+   p.receipt_number,p.amount::text AS original_payment_amount,p.payment_date,s.student_number,s.full_name,i.label AS installment_label,
+   (r.status='pending' AND r.requested_by=auth.uid()) AS can_cancel,
+   (r.status='pending' AND public.has_permission('tuition','approve_payment_corrections') AND r.requested_by<>auth.uid()) AS can_approve
+  FROM public.tuition_payment_correction_requests r
+  JOIN public.tuition_payments p ON p.id=r.payment_id
+  JOIN public.tuition_installments i ON i.id=p.installment_id
+  JOIN public.student_tuition_accounts a ON a.id=i.account_id
+  JOIN public.students s ON s.id=a.student_id
+  WHERE (p_status IS NULL OR r.status=p_status)
+   AND (public.has_permission('tuition','approve_payment_corrections') OR r.requested_by=auth.uid())
+ ) x;
+ RETURN jsonb_build_object('rows',rows,'count',jsonb_array_length(rows));
+END;
+$function$;
+ALTER FUNCTION public.get_tuition_payment_correction_requests(text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.get_tuition_payment_correction_requests(text) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.get_tuition_payment_correction_requests(text) TO authenticated;
+
+CREATE OR REPLACE FUNCTION private.tuition_policy_options(p_on_date date)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT
+    COALESCE((
+      SELECT jsonb_build_object('policy_setting_id', s.id, 'version', s.version)
+        || s.value_text::jsonb
+      FROM public.institutional_policy_settings AS s
+      WHERE p_on_date IS NOT NULL
+        AND s.setting_key = 'tuition.options'
+        AND s.status IN ('active','superseded')
+        AND s.value_type = 'json'
+        AND s.effective_from <= p_on_date
+        AND (s.effective_to IS NULL OR s.effective_to >= p_on_date)
+        AND jsonb_typeof(s.value_text::jsonb) = 'object'
+      ORDER BY s.effective_from DESC, s.version DESC
+      LIMIT 1
+    ), '{}'::jsonb)
+    ||
+    COALESCE((
+      SELECT jsonb_build_object(
+        'adjustment_policy_setting_id', s.id,
+        'adjustment_policy_version', s.version,
+        'adjustment_types', s.value_text::jsonb -> 'adjustment_types',
+        'calculation_types', s.value_text::jsonb -> 'calculation_types',
+        'require_policy_reference', s.value_text::jsonb -> 'require_policy_reference'
+      )
+      FROM public.institutional_policy_settings AS s
+      WHERE p_on_date IS NOT NULL
+        AND s.setting_key = 'tuition.adjustments'
+        AND s.status IN ('active','superseded')
+        AND s.value_type = 'json'
+        AND s.effective_from <= p_on_date
+        AND (s.effective_to IS NULL OR s.effective_to >= p_on_date)
+        AND jsonb_typeof(s.value_text::jsonb) = 'object'
+      ORDER BY s.effective_from DESC, s.version DESC
+      LIMIT 1
+    ), '{}'::jsonb)
+    || COALESCE((
+      SELECT jsonb_build_object('payment_correction_policy_setting_id',s.id,'payment_correction_policy_version',s.version,'payment_correction_options',s.value_text::jsonb)
+      FROM public.institutional_policy_settings s
+      WHERE p_on_date IS NOT NULL AND s.setting_key='tuition.payment_corrections'
+        AND s.status IN ('active','superseded') AND s.value_type='json'
+        AND s.effective_from<=p_on_date AND (s.effective_to IS NULL OR s.effective_to>=p_on_date)
+        AND jsonb_typeof(s.value_text::jsonb)='object'
+      ORDER BY s.effective_from DESC,s.version DESC LIMIT 1
+    ), '{}'::jsonb);
+$function$;
+ALTER FUNCTION private.tuition_policy_options(date) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.tuition_policy_options(date) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.record_tuition_payment(
+  p_installment uuid,
+  p_amount numeric,
+  p_date date,
+  p_method text,
+  p_reference text
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  i public.tuition_installments%ROWTYPE;
+  v_paid numeric;
+  v_adjustments numeric;
+  v_due numeric;
+  v_id uuid;
+  v_receipt text;
+  v_method_policy_id uuid;
+  v_currency_policy_id uuid;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.has_permission('tuition', 'record_payments') THEN
+    RAISE EXCEPTION 'Permission denied' USING ERRCODE = '42501';
+  END IF;
+  IF p_amount IS NULL OR p_amount <= 0 OR p_date IS NULL
+     OR p_method IS NULL OR (p_reference IS NOT NULL AND length(p_reference) > 120) THEN
+    RAISE EXCEPTION 'Invalid payment' USING ERRCODE = '22023';
+  END IF;
+
+  v_method_policy_id := private.tuition_policy_setting_id(p_date);
+  IF v_method_policy_id IS NULL
+     OR NOT private.tuition_policy_option_allowed(v_method_policy_id, 'payment_methods', p_method) THEN
+    RAISE EXCEPTION 'No effective approved Tuition payment-method policy permits this method on the payment date.'
+      USING ERRCODE = '22023';
+  END IF;
+
+  SELECT * INTO i FROM public.tuition_installments WHERE id = p_installment FOR UPDATE;
+  IF i.id IS NULL THEN
+    RAISE EXCEPTION 'Installment not found' USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT a.currency_policy_setting_id INTO v_currency_policy_id
+  FROM public.student_tuition_accounts AS a
+  WHERE a.id = i.account_id;
+
+  SELECT private.tuition_payment_net_paid_for_installment(i.id) INTO v_paid;
+  SELECT COALESCE(sum(amount), 0) INTO v_adjustments
+  FROM public.tuition_adjustments
+  WHERE installment_id = i.id AND adjustment_type IN ('discount', 'waiver');
+  v_due := i.original_amount - v_paid - v_adjustments;
+  IF v_due <= 0 OR p_amount > v_due THEN
+    RAISE EXCEPTION 'Payment exceeds 
