@@ -310,3 +310,104 @@ describe("Tuition payment-correction API", () => {
   });
 
 });
+
+// Synthetic API fixtures only: institutional policy is configured and validated by the database.
+describe("Tuition remaining workflow API contracts", () => {
+  it("forwards schedule to its configured database workflow", async () => {
+    const response = await POST(request({"action":"schedule","academic_year":"TEST-YEAR","faculty_name":"Fixture faculty","department_name":"Fixture department","study_level":"Fixture level","study_mode":"Fixture mode","annual_fee":"123","currency":"TEST","effective_from":"2026-01-01","source_reference":"TEST"}));
+    expect(response.status).toBe(200);
+    expect(requirePermissionMock).toHaveBeenCalledWith("tuition", "manage_schedules");
+    expect(rpcMock).toHaveBeenCalledWith("create_tuition_fee_schedule", {"p_year":"TEST-YEAR","p_faculty":"Fixture faculty","p_department":"Fixture department","p_level":"Fixture level","p_mode":"Fixture mode","p_fee":"123","p_currency":"TEST","p_effective":"2026-01-01","p_effective_to":null,"p_source":"TEST"});
+  });
+  it("denies unauthorized schedule", async () => {
+    requirePermissionMock.mockResolvedValue(false);
+    const response = await POST(request({"action":"schedule","academic_year":"TEST-YEAR","faculty_name":"Fixture faculty","department_name":"Fixture department","study_level":"Fixture level","study_mode":"Fixture mode","annual_fee":"123","currency":"TEST","effective_from":"2026-01-01","source_reference":"TEST"}));
+    expect(response.status).toBe(403);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+  it("forwards activate_schedule to its configured database workflow", async () => {
+    const response = await POST(request({"action":"activate_schedule","id":"11111111-1111-4111-8111-111111111111","approval_reference":"TEST"}));
+    expect(response.status).toBe(200);
+    expect(requirePermissionMock).toHaveBeenCalledWith("tuition", "approve_schedules");
+    expect(rpcMock).toHaveBeenCalledWith("activate_tuition_fee_schedule", {"p_id":"11111111-1111-4111-8111-111111111111","p_approval_reference":"TEST"});
+  });
+  it("denies unauthorized activate_schedule", async () => {
+    requirePermissionMock.mockResolvedValue(false);
+    const response = await POST(request({"action":"activate_schedule","id":"11111111-1111-4111-8111-111111111111","approval_reference":"TEST"}));
+    expect(response.status).toBe(403);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+  it("forwards assess to its configured database workflow", async () => {
+    const response = await POST(request({"action":"assess","student_id":"33333333-3333-4333-8333-333333333333","schedule_id":"22222222-2222-4222-8222-222222222222","plan_id":"11111111-1111-4111-8111-111111111111"}));
+    expect(response.status).toBe(200);
+    expect(requirePermissionMock).toHaveBeenCalledWith("tuition", "create_accounts");
+    expect(rpcMock).toHaveBeenCalledWith("assess_student_tuition", {"p_student":"33333333-3333-4333-8333-333333333333","p_schedule":"22222222-2222-4222-8222-222222222222","p_plan":"11111111-1111-4111-8111-111111111111"});
+  });
+  it("denies unauthorized assess", async () => {
+    requirePermissionMock.mockResolvedValue(false);
+    const response = await POST(request({"action":"assess","student_id":"33333333-3333-4333-8333-333333333333","schedule_id":"22222222-2222-4222-8222-222222222222","plan_id":"11111111-1111-4111-8111-111111111111"}));
+    expect(response.status).toBe(403);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+  it("forwards payment to its configured database workflow", async () => {
+    const response = await POST(request({"action":"payment","installment_id":"44444444-4444-4444-8444-444444444444","amount":"12.34","payment_date":"2026-01-01","payment_method":"fixture-method"}));
+    expect(response.status).toBe(200);
+    expect(requirePermissionMock).toHaveBeenCalledWith("tuition", "record_payments");
+    expect(rpcMock).toHaveBeenCalledWith("record_tuition_payment", {"p_installment":"44444444-4444-4444-8444-444444444444","p_amount":"12.34","p_date":"2026-01-01","p_method":"fixture-method","p_reference":null});
+  });
+  it("denies unauthorized payment", async () => {
+    requirePermissionMock.mockResolvedValue(false);
+    const response = await POST(request({"action":"payment","installment_id":"44444444-4444-4444-8444-444444444444","amount":"12.34","payment_date":"2026-01-01","payment_method":"fixture-method"}));
+    expect(response.status).toBe(403);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+  it("forwards cancel_payment_correction to its configured database workflow", async () => {
+    const response = await POST(request({"action":"cancel_payment_correction","id":"22222222-2222-4222-8222-222222222222"}));
+    expect(response.status).toBe(200);
+    expect(requirePermissionMock).toHaveBeenCalledWith("tuition", "request_payment_corrections");
+    expect(rpcMock).toHaveBeenCalledWith("cancel_tuition_payment_correction", {"p_request":"22222222-2222-4222-8222-222222222222"});
+  });
+  it("denies unauthorized cancel_payment_correction", async () => {
+    requirePermissionMock.mockResolvedValue(false);
+    const response = await POST(request({"action":"cancel_payment_correction","id":"22222222-2222-4222-8222-222222222222"}));
+    expect(response.status).toBe(403);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+  it("forwards plan to its configured database workflow", async () => {
+    const response = await POST(request({"action":"plan","name":"Fixture plan","academic_year":"TEST-YEAR","source_reference":"TEST","lines":[],"effective_from":"2026-01-01"}));
+    expect(response.status).toBe(200);
+    expect(requirePermissionMock).toHaveBeenCalledWith("tuition", "manage_schedules");
+    expect(rpcMock).toHaveBeenCalledWith("create_tuition_installment_plan_version", {"p_name":"Fixture plan","p_year":"TEST-YEAR","p_source":"TEST","p_lines":[],"p_effective_from":"2026-01-01","p_effective_to":null,"p_revision_of_plan_id":null});
+  });
+  it("denies unauthorized plan", async () => {
+    requirePermissionMock.mockResolvedValue(false);
+    const response = await POST(request({"action":"plan","name":"Fixture plan","academic_year":"TEST-YEAR","source_reference":"TEST","lines":[],"effective_from":"2026-01-01"}));
+    expect(response.status).toBe(403);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+  it("rejects incomplete activate_schedule before RPC", async () => {
+    const response = await POST(request({ action: "activate_schedule" }));
+    expect(response.status).toBe(400);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+  it("rejects incomplete assess before RPC", async () => {
+    const response = await POST(request({ action: "assess" }));
+    expect(response.status).toBe(400);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+  it("rejects incomplete payment before RPC", async () => {
+    const response = await POST(request({ action: "payment" }));
+    expect(response.status).toBe(400);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+  it("rejects incomplete cancel_payment_correction before RPC", async () => {
+    const response = await POST(request({ action: "cancel_payment_correction" }));
+    expect(response.status).toBe(400);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+  it("rejects incomplete plan before RPC", async () => {
+    const response = await POST(request({ action: "plan" }));
+    expect(response.status).toBe(400);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+});

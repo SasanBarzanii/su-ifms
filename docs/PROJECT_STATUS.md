@@ -8,6 +8,10 @@
 
 The development ledger now contains both Tuition settlement migrations, recorded as `20261222155815` and `20261222155831`. Their recorded SQL fingerprints match source files `20261222350000` and `20261222360000`. Read-only inspection confirmed forced RLS on settlement events, no direct authenticated writes, and both execution and confirmation RPCs. These migrations were already present when this checkpoint was inspected. Full workflow verification and Batch 1 functional development remain outstanding.
 
+## Development rollout update — 22 December 2026
+
+Both Tuition settlement migrations applied successfully to the owner-designated disposable development database. Hosted ledger now 45 records; versions `20261222155815` and `20261222155831`. Settlement table exists with forced RLS and two enabled guards; anonymous SELECT and authenticated INSERT denied. Pre/post payment, installment and correction counts zero. Owner explicitly waived mandatory development backup; separate clean production database and production recovery gate remain required. Full synthetic workflow and application integration testing are next; historical ledger drift remains unresolved. See [rollout evidence](operations/tuition-development-reconciliation.md#development-rollout-update--22-december-2026). Earlier snapshots below are historical.
+
 ## Tuition settlement review • 22 December 2026
 
 PR #69 was synchronized with main `98d7f52454c0c65f14f16cc55d1e03917855c960`. Implementation reviewed through `5f8ac25dbbe2ecc3dd755b99c0210c95366898f9`. The earlier resume point below records the pre-review state.
