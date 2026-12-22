@@ -37,7 +37,8 @@ SET search_path = ''
 AS $function$
 BEGIN
   IF OLD.status IN ('active','superseded','withdrawn') THEN
-    IF NEW.name IS DISTINCT FROM OLD.name
+    IF NEW.id IS DISTINCT FROM OLD.id
+       OR NEW.name IS DISTINCT FROM OLD.name
        OR NEW.academic_year IS DISTINCT FROM OLD.academic_year
        OR NEW.source_reference IS DISTINCT FROM OLD.source_reference
        OR NEW.created_by IS DISTINCT FROM OLD.created_by
