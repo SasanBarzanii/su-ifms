@@ -9,17 +9,22 @@ export async function GET(request:Request){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(policyDate)||Number.isNaN(new Date(policyDate+"T00:00:00Z").getTime())||new Date(policyDate+"T00:00:00Z").toISOString().slice(0,10)!==policyDate)return fail("Invalid tuition policy date.",400);
   const studentsQuery=db.from("students").select("id,student_number,full_name,student_enrollments(id,academic_year,faculty_name,department_name,study_level,study_mode,is_current)").is("archived_at",null).order("student_number");
   if(studentSearch)studentsQuery.or("student_number.ilike.%"+studentSearch+"%,full_name.ilike.%"+studentSearch+"%");
-  const [r,s,f,p,receiptRegister,policy,pendingResult]=await Promise.all([
+  const [r,s,f,p,receiptRegister,policy]=await Promise.all([
    db.rpc("get_tuition_register",{p_query:q||null,p_year:u.searchParams.get("year"),p_mode:u.searchParams.get("mode"),p_status:u.searchParams.get("status"),p_start:u.searchParams.get("start_date"),p_end:u.searchParams.get("end_date")}),
    studentsQuery.limit(100),
    db.from("tuition_fee_schedules").select("id,academic_year,faculty_name,department_name,study_level,study_mode,annual_fee,currency,currency_policy_setting_id,version,status,effective_from,effective_to,approval_reference,approved_by,approved_at").limit(500),
    db.from("tuition_installment_plans").select("id,name,academic_year,status,approved_by,approved_at,approval_reference,tuition_installment_plan_lines(sequence_no,percentage,due_date,label)").limit(100),
    db.rpc("get_tuition_receipt_register",{p_query:q||null,p_year:u.searchParams.get("year"),p_start:u.searchParams.get("start_date"),p_end:u.searchParams.get("end_date")}),
-   db.rpc("tuition_policy_options",{p_on_date:policyDate}),
-   requirePermission("tuition","approve_adjustments").then(canApprove=>canApprove?db.from("tuition_adjustments").select("id,account_id,installment_id,adjustment_type,calculation_type,rate,amount,currency,effective_from,effective_to,reason,policy_reference,created_by,created_at,submitted_at,status,student_tuition_accounts!inner(student_id,students!inner(student_number,full_name))").eq("status","pending").order("submitted_at",{ascending:true}).limit(100):({data:[],error:null}))
+   db.rpc("tuition_policy_options",{p_on_date:policyDate})
   ]);
-  if(r.error||s.error||f.error||p.error||receiptRegister.error||policy.error||pendingResult.error)return fail("Unable to load tuition records or effective policy options.",500);
-  return NextResponse.json({success:true,rows:r.data?.rows??[],students:s.data??[],schedules:f.data??[],plans:p.data??[],receipts:receiptRegister.data?.rows??[],policyOptions:policy.data??{},pendingAdjustments:pendingResult.data??[]});
+  let pendingAdjustments: unknown[]=[];
+  if(await requirePermission("tuition","approve_adjustments")){
+   const pending=await db.from("tuition_adjustments").select("id,account_id,installment_id,adjustment_type,calculation_type,rate,amount,currency,effective_from,effective_to,reason,policy_reference,created_by,created_at,submitted_at,status,student_tuition_accounts!inner(student_id,students!inner(student_number,full_name))").eq("status","pending").order("submitted_at",{ascending:true}).limit(100);
+   if(pending.error)return fail("Unable to load pending Tuition adjustment decisions.",500);
+   pendingAdjustments=pending.data??[];
+  }
+  if(r.error||s.error||f.error||p.error||receiptRegister.error||policy.error)return fail("Unable to load tuition records or effective policy options.",500);
+  return NextResponse.json({success:true,rows:r.data?.rows??[],students:s.data??[],schedules:f.data??[],plans:p.data??[],receipts:receiptRegister.data?.rows??[],policyOptions:policy.data??{},pendingAdjustments});
  }catch{return fail("Unable to load tuition records.",500);}
 }
 export async function POST(request:Request){
