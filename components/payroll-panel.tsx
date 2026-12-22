@@ -42,7 +42,7 @@ function OptionsSelect({ name, label, options, selection, setSelection, t }: {
   name: string; label: string; options: Options; selection: string; setSelection: (value: string) => void; t: PayrollT;
 }) {
   return <label className="block min-w-0 text-sm">{label}
-    <select name={name} className={payrollField} value={selection} onChange={event => setSelection(event.target.value)}>
+    <select name={name} aria-label={label} className={payrollField} value={selection} onChange={event => setSelection(event.target.value)}>
       <option value="">{t("select")}</option>
       {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </select>
