@@ -256,8 +256,8 @@ BEGIN
      INSERT INTO private.procurement_invoice_allocations(expense_id,position,supplier_line,receipt_id,order_line_id,quantity,gross_amount)
      VALUES(expense.id,item.ordinality,supplier_line,(item.value->>'receipt_id')::uuid,(item.value->>'order_line_id')::uuid,quantity_value,gross);
    END LOOP;
-   IF EXISTS (SELECT 1 FROM private.procurement_invoice_allocations
-     WHERE expense_id=expense.id GROUP BY supplier_line HAVING count(DISTINCT order_line_id)>1)
+   IF EXISTS (SELECT 1 FROM private.procurement_invoice_allocations a
+     WHERE a.expense_id=expense.id GROUP BY a.supplier_line HAVING count(DISTINCT a.order_line_id)>1)
    THEN RAISE EXCEPTION 'expense_invoice_supplier_line_conflict' USING ERRCODE='23514'; END IF;
    INSERT INTO public.audit_logs(user_id,action,module,table_name,record_id,description,new_values)
    VALUES(actor,'invoice_match_lines_saved','expenses','expense_records',expense.id,'Saved supplier invoice line allocations.',
