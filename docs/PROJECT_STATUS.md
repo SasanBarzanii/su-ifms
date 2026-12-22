@@ -6,7 +6,30 @@
 
 ## Development Batch 1 checkpoint
 
-The development ledger now contains both Tuition settlement migrations, recorded as `20261222155815` and `20261222155831`. Their recorded SQL fingerprints match source files `20261222350000` and `20261222360000`. Read-only inspection confirmed forced RLS on settlement events, no direct authenticated writes, and both execution and confirmation RPCs. These migrations were already present when this checkpoint was inspected. Full workflow verification and Batch 1 functional development remain outstanding.
+**Verified application head:** [e879c7d](https://github.com/SasanBarzanii/su-ifms/commit/e879c7df2a3740d419c8bc6270e418e7e3634991) on `dev/batch-1-authorization`. [CI run 51171548030](https://github.com/SasanBarzanii/su-ifms/actions/runs/51171548030) passed application and staged disposable database jobs. Vitest passed 491 tests. Chromium exercised the financial workflows at 390 px in English, Sorani Kurdish and Arabic using synthetic API responses. PostgreSQL tests covered actual source journal posting, independent approvals, invalid requests, budget use and release, purchase quantity limits, settlement and asset disposal arithmetic.
+
+| Area | Implemented and verified in scope |
+|---|---|
+| General Ledger | Effective account mappings, exact and auditable source drafts, independent journal posting, links and reconciliation. Includes Tuition cash and accrual events, University grant disbursements, Expenses and Fixed Assets. |
+| Budget Management | Currency-specific allocations, revisions, transfers, carry-forward, close and approval levels. Procurement and Expenses record reserved, committed, released and spent amounts against approved allocations. Legacy planned figures remain available. |
+| Procurement | Scoped requisitions, independent decisions, order linkage, exact order lines and tax totals, budget commitment, partial/full receiving and invoice checks against received value. |
+| Expenses | Effective approval thresholds, tax and fee calculation, reimbursement bounds, evidence, invoice and budget checks, independent settlement confirmation, cash/accrual source journals. Failed settlements release the pending amount for a new payment attempt. |
+| Fixed Assets | Independent capitalization, custody transfers, monthly depreciation and disposal. Source journals include historical-cost depreciation and a disposal gain or loss based on posted carrying values. |
+
+All eight Batch 1 migrations and the previously missing Procurement, Expenses, Fixed Assets and Student Grants prerequisites were applied to the designated hosted development project. Hosted checks confirmed forced RLS on the inspected workflow tables, denial of anonymous execution on the inspected RPCs, and denial of direct budget and settlement writes and the former disposal bypass. Hosted catalog checks were read-only. Transactional scenarios used isolated synthetic data. Hosted migration versions below reflect the provider ledger timestamps.
+
+| Migration | Hosted version |
+|---|---|
+| Source journal reconciliation | `20261222204650` |
+| Budget workflow and commitments | `20261222205229` |
+| Purchase order execution | `20261222210619` |
+| Expense policy and accounting | `20261222210633` |
+| Fixed asset posting and lifecycle | `20261222211102` |
+| Student Grants source journals | `20261222211117` |
+| Purchase requisitions workflow | `20261222211626` |
+| Tuition accrual source events | `20261222211631` |
+
+Institutional values and permission assignments require authorized configuration. Supplier invoice matching currently caps invoice totals against received order value. A separate source correction workflow for payments already confirmed as settled remains outstanding. Payroll and comprehensive verification/UAT retain their separately authorized batches.
 
 ## Development rollout update — 22 December 2026
 

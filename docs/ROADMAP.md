@@ -4,7 +4,7 @@
 
 **Owner-agreed direction, 22 December 2026.** The goal is all required modules and end-to-end readiness, not additional screens alone. Work in the following order unless dependency/safety fixes require a narrowly scoped exception. Revalidate actual state before work; completed verified work is not restarted. [Requirements](REQUIREMENTS.md) and [status](PROJECT_STATUS.md) are the living records.
 
-## Next active work: Tuition development database reconciliation
+## Earlier Tuition development database reconciliation
 
 PR #69 is merged and verified. The hosted ledger and Tuition catalog comparison is recorded in the [development reconciliation](operations/tuition-development-reconciliation.md). The next step is to verify a development backup and rehearse recovery and the two settlement migrations on a separate authorized target. The rest of the hosted ledger still contains unresolved drift.
 
