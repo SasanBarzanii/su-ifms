@@ -168,7 +168,19 @@ BEGIN
   RAISE EXCEPTION 'Effective Tuition adjustment options were not returned to the UI';
  END IF;
  SELECT id INTO inst FROM public.tuition_installments WHERE account_id=acc AND sequence_no=1;
- rejected:=false;BEGIN PERFORM public.add_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Legacy direct adjustment','POLICY-TEST','BYPASS');EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
+ rejected:=false;
+ BEGIN
+  IF to_regprocedure('public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text)') IS NOT NULL THEN
+   EXECUTE 'SELECT public.add_tuition_adjustment($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)'
+    USING acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Legacy direct adjustment','POLICY-TEST','BYPASS';
+  ELSIF to_regprocedure('public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text)') IS NOT NULL THEN
+   EXECUTE 'SELECT public.add_tuition_adjustment($1,$2,$3,$4,$5,$6,$7,$8,$9)'
+    USING acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Legacy direct adjustment','POLICY-TEST';
+  ELSE
+   rejected:=true;
+  END IF;
+ EXCEPTION WHEN insufficient_privilege THEN rejected:=true;
+ END;
  IF NOT rejected THEN RAISE EXCEPTION 'Legacy one-step adjustment RPC bypassed independent approval';END IF;
  req:=public.request_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Approved early payment discount','POLICY-TEST');
 
