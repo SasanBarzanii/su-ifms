@@ -282,8 +282,8 @@ BEGIN
   AND (p_year IS NULL OR a.academic_year=p_year) AND (p_start IS NULL OR p.payment_date>=p_start) AND (p_end IS NULL OR p.payment_date<=p_end);
  WITH pt AS (
   SELECT p.id,p.amount,p.currency,
-   COALESCE((SELECT sum(e.amount) FROM public.tuition_payment_correction_events e WHERE e.payment_id=p.id AND e.event_type='refund'),0) refunded,
-   COALESCE((SELECT sum(e.amount) FROM public.tuition_payment_correction_events e WHERE e.payment_id=p.id AND e.event_type='payment_reversal'),0) reversed
+   private.tuition_payment_correction_effective_amount(p.id,'refund') refunded,
+   private.tuition_payment_correction_effective_amount(p.id,'payment_reversal') reversed
   FROM public.tuition_payments p JOIN public.tuition_installments i ON i.id=p.installment_id
   JOIN public.student_tuition_accounts a ON a.id=i.account_id JOIN public.students s ON s.id=a.student_id
   WHERE (p_query IS NULL OR s.student_number ILIKE '%'||p_query||'%' OR s.full_name ILIKE '%'||p_query||'%' OR p.receipt_number ILIKE '%'||p_query||'%')
