@@ -90,12 +90,12 @@ BEGIN
   IF auth.uid() IS NULL OR NOT public.has_permission('tuition','adjust') THEN
     RAISE EXCEPTION 'Tuition adjustment request permission required.' USING ERRCODE = '42501';
   END IF;
-  IF p_type NOT IN ('discount','waiver','increase')
-     OR p_calc NOT IN ('percentage','fixed')
+  IF p_type IS NULL OR p_type NOT IN ('discount','waiver','increase')
+     OR p_calc IS NULL OR p_calc NOT IN ('percentage','fixed')
      OR p_rate IS NULL OR p_rate <= 0
      OR p_from IS NULL
      OR (p_to IS NOT NULL AND p_to < p_from)
-     OR length(btrim(p_reason)) NOT BETWEEN 5 AND 1000
+     OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 5 AND 1000
      OR (p_policy IS NOT NULL AND length(p_policy) > 1000) THEN
     RAISE EXCEPTION 'Invalid tuition adjustment request.' USING ERRCODE = '22023';
   END IF;
