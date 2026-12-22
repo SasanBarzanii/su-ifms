@@ -82,6 +82,8 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  acc:=public.assess_student_tuition(sid,sch,pl);
  SELECT id INTO inst FROM public.tuition_installments WHERE account_id=acc AND sequence_no=1;
+ rejected:=false;BEGIN PERFORM public.add_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Legacy direct adjustment','POLICY-TEST','BYPASS');EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Legacy one-step adjustment RPC bypassed independent approval';END IF;
  req:=public.request_tuition_adjustment(acc,inst,'discount','percentage',10,DATE '2026-09-01',NULL,'Approved early payment discount','POLICY-TEST');
  IF EXISTS(SELECT 1 FROM public.tuition_adjustments WHERE request_id=req)
     OR EXISTS(SELECT 1 FROM public.tuition_installments WHERE account_id=acc AND installment_type='discount') THEN
