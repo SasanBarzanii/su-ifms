@@ -2,6 +2,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { tReport } from "@/src/lib/reporting-workspace";
 import { invoiceMatchError, invoiceMatchLabels } from "@/src/lib/procurement-invoice-text";
 
 type Allocation = {
@@ -36,12 +37,28 @@ type Match = {
  editable: boolean;
  can_authorize: boolean;
  legacy: boolean;
+ can_submit_legacy?: boolean;
+ legacy_review?: {id:string;decision:"approved"|"rejected"|null;source_reference:string;decision_reference:string|null;can_decide:boolean;lines:Allocation[]}|null;
  remaining: ReceiptLine[];
  allocations: Allocation[];
  calculation: Calculation | null;
  variance_reference: string | null;
  variance_reason: string | null;
 };
+
+const historical = {
+  title:["Historical invoice reconciliation","یەکلاکردنەوەی فاکتوری مێژوویی","مطابقة الفاتورة التاريخية"],
+  documents:["Enter only quantities and amounts supported by the original invoice and accepted receipt documents.","تەنها بڕەکانی پشتگیری کراو بە فاکتور و وەرگرتنی پەسەندکراو بنووسە.","أدخل فقط الكميات والمبالغ المثبتة في الفاتورة الأصلية ووثائق الاستلام المقبولة."],
+  source:["Original document reference","ئاماژەی بەڵگەی سەرەکی","مرجع الوثيقة الأصلية"],
+  submit:["Submit evidence for independent review","بەڵگە بنێرە بۆ پێداچوونەوەی سەربەخۆ","إرسال الإثبات للمراجعة المستقلة"],
+  approve:["Approve historical reconciliation","یەکلاکردنەوەی مێژوویی پەسەند بکە","اعتماد المطابقة التاريخية"],
+  reject:["Reject historical reconciliation","یەکلاکردنەوەی مێژوویی ڕەت بکە","رفض المطابقة التاريخية"],
+  pending:["Awaiting independent approval","چاوەڕوانی پەسەندکردنی سەربەخۆ","بانتظار الاعتماد المستقل"],
+  approved:["Historical receipt allocations approved","دابەشکردنی وەرگرتنی مێژوویی پەسەند کرا","تم اعتماد تخصيصات الاستلام التاريخية"],
+  rejected:["Historical reconciliation rejected","یەکلاکردنەوەی مێژوویی ڕەت کرایەوە","رُفضت المطابقة التاريخية"],
+  total:["Documented line amounts must equal the approved invoice total.","بڕی هێڵە بەڵگەدارەکان دەبێت یەکسان بن بە کۆی فاکتوری پەسەندکراو.","يجب أن تطابق مبالغ البنود الموثقة إجمالي الفاتورة المعتمدة."],
+  conflict:["A reconciliation already exists. Refresh to see its current decision.","یەکلاکردنەوەیەک هەیە. تازەی بکەرەوە بۆ بینینی بڕیار.","توجد مطابقة بالفعل. حدّث العرض لمعرفة القرار الحالي."],
+} as const;
 
 const blank = (): Editing => ({
  key: crypto.randomUUID(), supplier_line: "", receipt_id: "", order_line_id: "", quantity: "", gross_amount: "",
@@ -54,6 +71,7 @@ export default function ProcurementInvoiceMatchingPanel({ expenseId, language }:
  expenseId: string; language: string | undefined;
 }) {
  const t = invoiceMatchLabels(language);
+ const h=(key:keyof typeof historical)=>tReport(historical[key],language??"EN");
  const [open, setOpen] = useState(false);
  const [model, setModel] = useState<Match>();
  const [editing, setEditing] = useState<Editing[]>([]);
@@ -81,13 +99,13 @@ export default function ProcurementInvoiceMatchingPanel({ expenseId, language }:
  function edit(key: string, changes: Partial<Editing>) {
    setEditing((current) => current.map((item) => item.key === key ? { ...item, ...changes } : item));
  }
- function submit(event: FormEvent<HTMLFormElement>, action: "save_lines" | "authorize_variance") {
+ function submit(event: FormEvent<HTMLFormElement>, action: "save_lines" | "authorize_variance" | "submit_legacy" | "approve_legacy" | "reject_legacy") {
    event.preventDefault();
-   const data = action === "save_lines"
-     ? { lines: editing.map(({ supplier_line, receipt_id, order_line_id, quantity, gross_amount }) => ({
-       supplier_line, receipt_id, order_line_id, quantity, gross_amount,
-     })) }
-     : Object.fromEntries(new FormData(event.currentTarget));
+   const form=Object.fromEntries(new FormData(event.currentTarget));
+   const lines=editing.map(({ supplier_line,receipt_id,order_line_id,quantity,gross_amount })=>({
+     supplier_line,receipt_id,order_line_id,quantity,gross_amount,
+   }));
+   const data=action==="save_lines"?{lines}:action==="submit_legacy"?{...form,lines,request_key:crypto.randomUUID()}:form;
    void perform(async () => {
      const response = await fetch(endpoint, {
        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, data }),
@@ -112,14 +130,15 @@ export default function ProcurementInvoiceMatchingPanel({ expenseId, language }:
    </div>
    {open && <div className="mt-3 space-y-3">
      {busy && <p role="status">{t.loading}</p>}
-     {error && <p role="alert" className="text-red-700">{invoiceMatchError(error, language) ?? invoiceMatchError("expense_invoice_failure", language)}</p>}
+     {error && <p role="alert" className="text-red-700">{error==="expense_invoice_historical_total"?h("total"):error.startsWith("expense_invoice_historical_already")?h("conflict"):invoiceMatchError(error, language) ?? invoiceMatchError("expense_invoice_failure", language)}</p>}
      {notice && <p role="status" className="text-emerald-700">{notice}</p>}
      {model && <>
        <p className="text-slate-600"><bdi>{model.order}</bdi>{model.gross && <> · {t.gross}: <bdi>{model.gross} {model.currency}</bdi></>}</p>
        {model.legacy && <p className="rounded bg-amber-50 p-2">{t.legacy}</p>}
-       {model.editable && model.remaining.length === 0 && <p>{t.noReceipts}</p>}
-       {model.editable && model.remaining.length > 0 && <form className="space-y-2" onSubmit={(event) => submit(event, "save_lines")}>
-         <p>{t.lead}</p>
+       {(model.editable || model.can_submit_legacy) && model.remaining.length === 0 && <p>{t.noReceipts}</p>}
+       {(model.editable || model.can_submit_legacy) && model.remaining.length > 0 && <form className="space-y-2" onSubmit={(event) => submit(event, model.can_submit_legacy?"submit_legacy":"save_lines")}>
+         <p>{model.can_submit_legacy?h("documents"):t.lead}</p>
+         {model.can_submit_legacy&&<label className="block">{h("source")}<input required className={field} name="reference" maxLength={160} /></label>}
          {editing.map((line) => <fieldset key={line.key} className="grid items-end gap-2 rounded border p-2 sm:grid-cols-2 lg:grid-cols-5">
            <label>{t.supplierLine}<input required className={field} maxLength={100} value={line.supplier_line}
              onChange={(event) => edit(line.key, { supplier_line: event.target.value })} /></label>
@@ -143,9 +162,23 @@ export default function ProcurementInvoiceMatchingPanel({ expenseId, language }:
          </fieldset>)}
          <div className="flex flex-wrap gap-2">
            <button type="button" className={button} disabled={editing.length >= 100 || busy} onClick={() => setEditing([...editing, blank()])}>{t.add}</button>
-           <button className={button} disabled={busy}>{t.save}</button>
+           <button className={button} disabled={busy}>{model.can_submit_legacy?h("submit"):t.save}</button>
          </div>
        </form>}
+       {model.legacy_review&&<div className="space-y-2 rounded border border-slate-200 p-2">
+        <h5 className="font-semibold">{h("title")}</h5>
+        <p>{h(model.legacy_review.decision==="approved"?"approved":model.legacy_review.decision==="rejected"?"rejected":"pending")} · <bdi>{model.legacy_review.source_reference}</bdi></p>
+        <ul className="text-sm">{model.legacy_review.lines.map((line,i)=>{
+          const receipt=model.remaining.find(candidate=>candidate.receipt_id===line.receipt_id&&candidate.order_line_id===line.order_line_id);
+          return <li key={i}><bdi>{line.supplier_line} · {receipt?.receipt_reference??line.receipt_id} · {receipt?.description} · {line.quantity} {receipt?.unit} · {line.gross_amount} {model.currency}</bdi></li>;
+        })}</ul>
+        {model.legacy_review.can_decide&&(["approve_legacy","reject_legacy"] as const).map(action=>
+          <form key={action} className="flex flex-wrap items-end gap-2" onSubmit={e=>submit(e,action)}>
+            <input type="hidden" name="reconciliation_id" value={model.legacy_review?.id} />
+            <label>{h("source")}<input required className={field} name="reference" maxLength={160} /></label>
+            <button className={button} disabled={busy}>{h(action==="approve_legacy"?"approve":"reject")}</button>
+          </form>)}
+       </div>}
        {model.calculation && <div className="space-y-2">
          <p>{t.policy} <bdi>{model.calculation.policy_version}</bdi> · {t.expected}: <bdi>{model.calculation.expected_gross} {model.currency}</bdi> · {t.difference}: <bdi>{model.calculation.absolute_variance}</bdi></p>
          <div className="overflow-x-auto"><table className="min-w-full border-collapse text-sm">

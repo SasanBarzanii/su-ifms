@@ -173,6 +173,13 @@ export default function InstitutionalPolicySettingsPanel({permissions,language="
         required_categories: [], quantity_scale: null, require_unit: null, require_evidence: null,
       }, null, 2)}</pre>
     </div>}
+    {settingKey.trim()==="reports.other_income"&&valueType==="json"&&<div className="md:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <p className="text-sm font-semibold">{language==="KU"?"نەخشەی هەژمارەکانی داهاتی تر":language==="AR"?"ربط حسابات الإيرادات الأخرى":"Other-income account mapping"}</p>
+      <p className="text-xs">{language==="KU"?"تەنها ناسنامەی هەژمارە پەسەندکراوەکانی داهات زیاد بکە.":language==="AR"?"أضف فقط معرفات حسابات الإيراد المعتمدة.":"Enter only the approved, postable revenue account IDs, then request independent activation."}</p>
+      <button type="button" onClick={()=>setValue('{ "account_ids": [] }')} className="mt-2 rounded border px-2 py-1 text-xs">
+        {language==="KU"?"قاڵبی بەتاڵ زیاد بکە":language==="AR"?"إدراج قالب فارغ":"Insert blank template"}
+      </button>
+    </div>}
     {settingKey.trim()==="procurement.invoice_matching"&&valueType==="json"&&<div className="md:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
      <p className="text-sm text-slate-700">{invoiceMatchingPolicyHelp[language as keyof typeof invoiceMatchingPolicyHelp]??invoiceMatchingPolicyHelp.EN}</p>
      <pre dir="ltr" className="mt-2 overflow-x-auto rounded bg-white p-3 text-xs">{JSON.stringify({currencies:{"":{max_line_variance_amount:null,max_line_variance_percent:null,max_invoice_variance_amount:null,require_variance_evidence:null}}},null,2)}</pre>

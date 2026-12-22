@@ -11,10 +11,10 @@ INSERT INTO public.roles(name,description) VALUES('test_match_maker','test'),('t
 INSERT INTO public.role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p WHERE
  (r.name='test_match_maker' AND
-  ((p.module='procurement' AND p.action IN ('view','create','submit','approve_invoice_variance')) OR
+  ((p.module='procurement' AND p.action IN ('view','create','submit','approve_invoice_variance','reconcile_historical_invoice','approve_historical_invoice')) OR
    (p.module='expenses' AND p.action IN ('view','create','submit')))) OR
  (r.name='test_match_reviewer' AND
-  ((p.module='procurement' AND p.action IN ('view','approve','receive','approve_invoice_variance')) OR
+  ((p.module='procurement' AND p.action IN ('view','approve','receive','approve_invoice_variance','approve_historical_invoice')) OR
    (p.module='expenses' AND p.action IN ('view','approve','reject')))) OR
  (r.name='test_match_viewer' AND p.module='expenses' AND p.action='view');
 INSERT INTO public.user_roles(user_id,role_id)
@@ -63,6 +63,11 @@ DECLARE
  expense_d uuid;
  expense_e uuid;
  expense_f uuid;
+ history uuid;
+ next_invoice uuid;
+ reconcile_id uuid;
+ document jsonb;
+ approval_time timestamptz;
  line_a jsonb;
  line_b jsonb;
  input jsonb;
@@ -182,6 +187,53 @@ BEGIN
  EXCEPTION WHEN check_violation THEN IF SQLERRM<>'expense_invoice_receipt_quantity' THEN RAISE; END IF;
  END;
  RESET ROLE;
+ -- Synthetic historical approved header: model an imported pre-matching record only.
+ INSERT INTO public.expense_records(reference_number,expense_type,category,description,expense_date,amount,
+   currency_code,supplier_id,purchase_order_id,supplier_invoice_number,supporting_reference,status,created_by,submitted_by,approved_by,approved_at)
+ VALUES('TEST-LEGACY-EXP','supplier_invoice','fixture_category','Synthetic historical approved record',CURRENT_DATE,
+   10,'IQD',supplier,po,'TEST-HISTORICAL-INVOICE','TEST-HISTORICAL-EVIDENCE','approved',maker,maker,reviewer,now())
+ RETURNING id,approved_at INTO history,approval_time;
+ SET LOCAL ROLE authenticated;
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ next_invoice:=public.create_expense_record('TEST-AFTER-LEGACY','supplier_invoice','fixture_category','Synthetic invoice after history',CURRENT_DATE,
+   NULL,100,'IQD',supplier,po,'TEST-INVOICE-AFTER-LEGACY','TEST-EVIDENCE');
+ PERFORM public.mutate_procurement_invoice_match(next_invoice,'save_lines',jsonb_build_object('lines',jsonb_build_array(
+   jsonb_build_object('supplier_line','2','receipt_id',receipt_a,'order_line_id',extra_id,'quantity','1','gross_amount','100'))));
+ BEGIN
+   PERFORM public.transition_expense_record(next_invoice,'submit',NULL);
+   RAISE EXCEPTION 'Missing historical receipt evidence did not block a new invoice';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'expense_invoice_legacy_reconciliation' THEN RAISE; END IF; END;
+ document:=jsonb_build_object('reference','LEGACY-DOCUMENT','request_key',gen_random_uuid(),
+  'lines',jsonb_build_array(line_a||'{"quantity":"1","gross_amount":"10"}'));
+ BEGIN
+   PERFORM public.reconcile_historical_invoice(history,'submit_legacy',document||jsonb_build_object(
+     'lines',jsonb_build_array(line_a||'{"quantity":"1","gross_amount":"9"}')));
+   RAISE EXCEPTION 'Historical allocations with a wrong invoice total were accepted';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'expense_invoice_historical_total' THEN RAISE; END IF; END;
+ reconcile_id:=(public.reconcile_historical_invoice(history,'submit_legacy',document)->>'id')::uuid;
+ BEGIN
+   PERFORM public.reconcile_historical_invoice(history,'approve_legacy',jsonb_build_object('reconciliation_id',reconcile_id,'reference','SELF-HISTORY'));
+   RAISE EXCEPTION 'Historical evidence maker could approve their own reconciliation';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claim.sub',scoped_out::text,true);
+ BEGIN
+   PERFORM public.reconcile_historical_invoice(history,'approve_legacy',jsonb_build_object('reconciliation_id',reconcile_id,'reference','UNAPPOINTED-HISTORY'));
+   RAISE EXCEPTION 'An unrelated operator approved receipt history';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claim.sub',reviewer::text,true);
+ PERFORM public.reconcile_historical_invoice(history,'approve_legacy',jsonb_build_object('reconciliation_id',reconcile_id,'reference','INDEPENDENT-EVIDENCE'));
+ stage:=public.read_procurement_invoice_match(history);
+ IF stage->>'legacy'<>'false' OR stage->'legacy_review'->>'decision'<>'approved' OR (stage->'allocations'->0->>'quantity')::numeric<>1 THEN
+    RAISE EXCEPTION 'Historical receipt reconciliation was not retained'; END IF;
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ PERFORM public.transition_expense_record(next_invoice,'submit',NULL);
+ PERFORM set_config('request.jwt.claim.sub',reviewer::text,true);
+ PERFORM public.transition_expense_record(next_invoice,'approve',NULL);
+ RESET ROLE;
+ IF (SELECT approved_at FROM public.expense_records WHERE id=history) IS DISTINCT FROM approval_time
+    OR EXISTS (SELECT FROM public.expense_payments WHERE expense_record_id=history)
+    OR EXISTS (SELECT FROM private.financial_journal_links WHERE event_id=history)
+ THEN RAISE EXCEPTION 'Reconciliation changed original approval, cash, or accounting'; END IF;
  IF (SELECT count(*) FROM private.procurement_invoice_match_evidence WHERE expense_id=expense_b)<>3
  THEN RAISE EXCEPTION 'Expected one evidence record for each settled matching stage'; END IF;
 END
