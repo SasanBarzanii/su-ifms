@@ -197,11 +197,6 @@ BEGIN
       RAISE EXCEPTION 'A plan revision must retain its plan name and academic year.'
         USING ERRCODE = '22023';
     END IF;
-    IF v_previous.effective_from IS NOT NULL
-       AND p_effective_from < v_previous.effective_from THEN
-      RAISE EXCEPTION 'A plan revision cannot begin before its predecessor version.'
-        USING ERRCODE = '22023';
-    END IF;
     IF EXISTS (
       SELECT 1 FROM public.tuition_installment_plans p
       WHERE p.series_id = v_previous.series_id
@@ -331,7 +326,7 @@ BEGIN
        OR v_previous.approved_by IS NULL
        OR v_previous.approved_at IS NULL
        OR v_previous.created_by = v_previous.approved_by
-       OR (v_previous.effective_from IS NOT NULL AND v_plan.effective_from < v_previous.effective_from) THEN
+       OR v_previous.created_by = v_previous.approved_by THEN
       RAISE EXCEPTION 'The predecessor plan is no longer the latest approved version.'
         USING ERRCODE = '22023';
     END IF;
