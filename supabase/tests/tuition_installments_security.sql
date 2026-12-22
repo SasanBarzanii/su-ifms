@@ -1,5 +1,15 @@
 \set ON_ERROR_STOP on
 BEGIN;
+DO $assert_legacy_adjustment_endpoints_closed$
+BEGIN
+  IF has_function_privilege('authenticated','public.approve_tuition_adjustment(uuid,text)','EXECUTE')
+     OR has_function_privilege('authenticated','public.reject_tuition_adjustment(uuid,text,text)','EXECUTE')
+     OR has_function_privilege('authenticated','public.add_tuition_adjustment(uuid,uuid,text,text,numeric,date,date,text,text,text)','EXECUTE') THEN
+    RAISE EXCEPTION 'A legacy direct Tuition adjustment mutation endpoint remains executable.';
+  END IF;
+END;
+$assert_legacy_adjustment_endpoints_closed$;
+
 INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 VALUES
 ('bbbbbbbb-6000-4000-8000-000000000001','authenticated','authenticated','tuition-admin@example.invalid','','{}','{}',now(),now()),
