@@ -61,7 +61,7 @@ export async function POST(request:Request){
 
  case "record_payment_correction_execution":
   if(!(await requirePermission("tuition","record_payment_correction_execution"))||!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Payment-correction execution permission required.",403);
-  if(!uuid(s("correction_event_id"))||s("execution_reference").length<1||s("execution_reference").length>120||s("execution_evidence_reference").length>1024||!/^\\d{4}-\\d{2}-\\d{2}T/.test(s("executed_at")))return fail("A valid correction event, execution reference and date are required.");
+  if(!uuid(s("correction_event_id"))||s("execution_reference").length<1||s("execution_reference").length>120||s("execution_evidence_reference").length>1024||!s("executed_at").includes("T")||!Number.isFinite(Date.parse(s("executed_at")) ))return fail("A valid correction event, execution reference and date are required.");
   r=await db.rpc("record_tuition_payment_correction_execution",{p_correction_event:s("correction_event_id"),p_execution_reference:s("execution_reference"),p_evidence_reference:s("execution_evidence_reference")||null,p_executed_at:s("executed_at")});break;
  case "confirm_payment_correction_settlement":
   if(!(await requirePermission("tuition","confirm_payment_correction_settlement"))||!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Payment-correction settlement permission required.",403);
