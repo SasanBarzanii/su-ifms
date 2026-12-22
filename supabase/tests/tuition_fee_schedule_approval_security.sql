@@ -210,6 +210,20 @@ BEGIN
   END IF;
 
   PERFORM public.assess_student_tuition(v_student,v_schedule,v_plan);
+  IF (SELECT count(*) FROM public.tuition_installment_plan_lines WHERE plan_id=v_plan)<>1
+     OR (SELECT sum(percentage) FROM public.tuition_installment_plan_lines WHERE plan_id=v_plan)<>100
+     OR (SELECT count(*) FROM public.tuition_installment_plan_lines WHERE plan_id=v_plan_v2)<>2 THEN
+    RAISE EXCEPTION 'A plan revision changed or failed to preserve immutable installment lines';
+  END IF;
+  v_rejected := false;
+  BEGIN
+    PERFORM public.assess_student_tuition(v_student,v_schedule,v_plan_v2);
+  EXCEPTION WHEN invalid_parameter_value THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'A future Tuition plan version was accepted before its effective date';
+  END IF;
   PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
   v_future_student := public.create_student_record(
     'FEE-APPROVAL-2','Fee Approval Future Student',NULL,NULL,NULL,NULL,DATE '2027-01-15',
