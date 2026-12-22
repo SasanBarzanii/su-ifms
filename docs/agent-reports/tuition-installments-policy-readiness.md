@@ -1,21 +1,20 @@
 # Tuition & Installments — Policy Enforcement Readiness
 
 Status: repository-backed implementation review  
-Baseline: `main` at `cbe5cbc6632201d621b92056a225efacad9a6edf`  
+Baseline: `main` at `5a0ba574726d668b5562d6ee2e85caf34c2ab59a`  
 Scope: Tuition & Installments only. Budget Management is explicitly out of scope.
 
 ## Executive finding
 
-Tuition & Installments has a substantial operational foundation: effective-dated and versioned tuition fee schedules, separate fee-schedule approval permission, installment plans, student assessments, discounts/waivers/increases, append-only payment receipts and financial reports.
+Tuition & Installments now has independent approval for fee schedules, installment plans and adjustments; effective-dated configurable currency/payment-method options; student assessments; append-only payment receipts; and financial reports.
 
-However, important policy and approval controls remain incomplete:
-- Currency and payment methods are fixed in database constraints rather than institution-configurable options.
-- Installment plans can be activated by the same `tuition.manage_schedules` permission used to create them; there is no independent approver, approval reference, version or approval history on a plan.
-- Fee schedule activation requires a separate permission and approval reference, but the database function does not prevent the schedule creator from approving their own schedule.
-- Adjustments are applied immediately by a user with `tuition.adjust`; an entered approval-reference string is stored, but no independent approver identity or approval workflow is recorded.
-- Tuition records do not consistently retain an immutable reference to the exact policy/configuration version governing each operation.
-
-No fee amounts, payment methods, currencies, installment percentages, due-date rules, discounts or approval authorities are inferred in this review.
+The remaining material gaps are:
+- Installment plans have independent approval evidence but no explicit version/effective-date model for controlled revisions.
+- Adjustment requests preserve requester/approver evidence, but do not yet retain an exact immutable Tuition policy-setting version link.
+- Refund, payment reversal and receipt-void workflows are not implemented.
+- Tuition events do not automatically create accounting journals or post to the General Ledger.
+- A receipt is evidence of a university-side payment record, not proof of bank settlement or reconciliation.
+- Policy provenance is captured for fee-schedule currency and payment events, but a complete version model across plans and adjustments remains outstanding.
 
 ## Verified current behavior
 
@@ -26,20 +25,20 @@ No fee amounts, payment methods, currencies, installment percentages, due-date r
 - A separate `tuition.approve_schedules` permission is required to activate a fee schedule.
 - Activation requires an approval-reference string, records approver and timestamp, and supersedes the previous active schedule for the same key.
 - Assessment checks that the active schedule matches the student's current enrollment and that the enrollment start date falls inside the schedule's effective period.
-- The assessed tuition account copies the annual fee and currency; later fee schedule changes do not rewrite existing accounts.
+- The assessed tuition account copies the annual fee, currency and exact currency-policy setting ID; later fee schedule or currency-policy changes do not rewrite existing accounts.
 
-Important approval gap: `activate_tuition_fee_schedule` does not compare `created_by` with `auth.uid()`. A user who has both schedule-management and schedule-approval permissions can create and approve their own schedule. The current security test verifies that a manager without approval permission cannot activate a schedule, but does not test same-user maker/checker separation.
+The maker/checker boundary is enforced in `20261222240000_tuition_plan_approval_controls.sql`; the security test covers both missing approval permission and same-user approval denial.
 
 ### 2. Installment plans
 
 - Plan creation accepts a configurable set of 1–24 lines, each with a percentage, due date and label.
 - The database validates positive percentages and requires the plan percentages to total 100%.
-- Plan activation currently requires only `tuition.manage_schedules`, the same permission used for creation.
-- The plan table has no version, effective dates, approval reference, approver or approval timestamp.
-- The activation function does not require a different user from the creator.
-- Tuition assessment links the account to an active plan for the same academic year and creates installment amounts using exact numeric calculations, with rounding reconciliation on the final installment.
-
-A plan is therefore an operational schedule, but not an independently approved, versioned institutional policy object. Existing assessed accounts retain their plan reference; there is no plan revision/approval workflow for future assessments.
+- A separate `tuition.approve_plans` permission is required to activate a plan.
+- Activation requires an approval reference and records `approved_by` and `approved_at`.
+- The creator cannot approve their own plan; a database trigger independently prevents activation without separate approval evidence.
+- Existing active plans without approval metadata remain visible as legacy records but cannot be used for new assessments until independently reviewed.
+- Tuition assessment requires an approved active plan for the student's academic year and creates installment amounts using exact numeric calculations, with rounding reconciliation on the final installment.
+- The plan table still has no explicit version or effective-date range for controlled revisions.
 
 ### 3. Adjustments — independent approval workflow
 
@@ -59,34 +58,26 @@ Implemented in PR #63:
 - Payments cannot exceed the outstanding installment balance.
 - Receipt register and financial reports group collection by actual payment date and currency.
 - The UI correctly explains that a recorded receipt does not prove bank settlement.
-
-Current fixed constraints:
-- Currency is restricted to `IQD` and `USD` in tuition schedules, accounts, installments and payments.
-- Payment method is restricted to `cash`, `bank_transfer`, `pos` and `other` in the database and UI.
-- No `tuition.options` institutional configuration key currently exists.
-
-These options should be institution-configurable rather than treated as permanent software constants. No additional currency or payment method should be assumed.
+- Currency and payment-method options are now read from the effective-dated `tuition.options` institutional policy; the policy template is blank until authorized users configure and approve it.
+- Fee schedules and assessed accounts retain the currency-policy setting ID used for the effective date. New receipts retain both the currency-policy and payment-method policy setting IDs used for the transaction date.
+- Legacy schedules, accounts and receipts remain unchanged; no policy IDs are guessed or backfilled.
 
 ## Policy and lifecycle gaps
 
-1. **No Tuition policy integration:** there is no effective-dated `tuition.options` setting for payment methods, currencies or other institution-defined collection options.
-2. **Fee schedule maker/checker gap:** the creator can approve their own fee schedule if they also have the approval permission.
-3. **Installment plan approval gap:** plan activation has no separate approval permission, reference, approver or timestamp.
-4. **Adjustment approval gap:** a reference string is required, but no separate approver or approval record is created.
-5. **Policy provenance gap:** assessed accounts retain fee-schedule and plan IDs, but payments and adjustments do not consistently carry immutable policy-version snapshots. The account should preserve the exact approved schedule/plan versions used, and future configurable payment/currency rules should be version-linked to their payment events.
-6. **No refund, reversal or receipt-void workflow:** payment rows are immutable, but the reviewed schema does not provide a controlled refund/reversal/void event lifecycle.
-7. **No General Ledger integration:** assessment, adjustment, receipt and refund events do not create accounting journals or receivable/payable postings.
-8. **No bank settlement/reconciliation integration:** a receipt records university-side collection evidence only.
+1. **Installment-plan versioning gap:** plans have independent approval metadata, but no explicit version/effective-date range or controlled revision history.
+2. **Adjustment policy provenance gap:** requests and applied adjustments retain maker/checker evidence, but not an immutable ID for the exact policy-setting version used.
+3. **No refund, payment-reversal or receipt-void workflow:** payment rows are immutable, but no controlled correction or refund event lifecycle exists.
+4. **No General Ledger integration:** assessment, adjustment, receipt, refund or reversal events do not create accounting journals or receivable/revenue/cash postings.
+5. **No bank settlement/reconciliation integration:** a receipt records university-side collection evidence only.
 
 ## Safe next engineering slices
 
-1. Add a typed, effective-dated `tuition.options` policy for currencies and payment methods. Keep its values blank until authorized users configure and approve them. Enforce the same approved policy in UI, API and database for the relevant transaction date.
-2. Enforce maker/checker separation for fee schedule activation when the institutional approval model requires it; add regression tests proving the creator cannot approve their own schedule.
-3. Give installment plans independent approval metadata and a separate approval permission; preserve the original plan version and prevent silent edits after activation.
-4. Independent adjustment request approval is now implemented in PR #63. Any additional external evidence or authority thresholds remain unset until the University establishes their semantics.
-5. Add immutable policy/version provenance to assessed accounts, installment plans, adjustments and payment receipts; do not backfill historical rows with guessed versions.
-6. Define refund/reversal/void workflows and accounting integration only after the University-approved events, authority, periods and accounting treatment are specified.
-7. Keep current tuition amounts, installment dates, adjustment values and all other institution-defined rules unset until authorized users enter the official values.
+1. Add explicit installment-plan versioning and effective-date revisions; retain previous approved versions and do not silently edit plans already used by assessments.
+2. Link adjustment requests to the exact policy-setting version where a policy governs the adjustment; leave historical rows unlinked rather than guessing.
+3. Define refund, payment-reversal and receipt-void event types, authority, evidence, settlement and student-balance treatment before implementing financial effects.
+4. Define the University's tuition accounting mappings, revenue/receivable recognition, payment clearing, discounts/waivers, currency valuation and period treatment before creating automatic journals.
+5. Implement idempotent source-event-to-journal posting only after approved mappings and event semantics exist; never infer debit/credit accounts from descriptions or payment methods.
+6. Keep tuition amounts, installment dates, refund rules, accounting mappings, thresholds and all other institution-defined values unset until authorized users enter approved values.
 
 ## Evidence inspected
 
@@ -98,6 +89,8 @@ These options should be institution-configurable rather than treated as permanen
 - `app/api/tuition/route.ts`
 - `components/tuition-installments-panel.tsx`
 - `docs/agent-reports/student-finance-completion.md`
+- `supabase/migrations/20261222240000_tuition_plan_approval_controls.sql`
+- `supabase/migrations/20261222250000_tuition_configurable_currencies_and_payment_methods.sql`
 - `supabase/migrations/20261222260000_tuition_adjustment_maker_checker.sql`
 - `supabase/tests/tuition_installments_security.sql`
 - `app/api/tuition/route.ts`
