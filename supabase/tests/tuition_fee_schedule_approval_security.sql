@@ -151,6 +151,7 @@ BEGIN
   END IF;
 
   PERFORM public.assess_student_tuition(v_student,v_schedule,v_plan);
+  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
   SELECT id INTO v_installment FROM public.tuition_installments
   WHERE account_id=(SELECT id FROM public.student_tuition_accounts WHERE student_id=v_student)
     AND installment_type='scheduled' ORDER BY sequence_no LIMIT 1;
