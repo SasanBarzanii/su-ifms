@@ -390,7 +390,7 @@ GRANT EXECUTE ON FUNCTION public.cancel_tuition_adjustment_request(uuid)
 CREATE OR REPLACE FUNCTION public.get_tuition_adjustment_requests(p_status text DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = ''
 AS $function$
 DECLARE
