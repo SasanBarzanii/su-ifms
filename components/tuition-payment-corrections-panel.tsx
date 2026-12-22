@@ -39,11 +39,11 @@ export default function TuitionPaymentCorrectionsPanel({language,receipts,policy
    <label className="text-sm">{t.payment}<select required value={selected} onChange={e=>setSelected(e.target.value)} className="mt-1 w-full rounded-lg border p-2"><option value="">{t.select}</option>{receipts.map(x=><option key={x.receipt_id} value={x.receipt_id}>{x.receipt_number} · {x.student_number} · {x.amount} {x.currency} · {x.receipt_status??"valid"}</option>)}</select></label>
    <label className="text-sm">{t.type}<select required value={type} onChange={e=>{setType(e.target.value);setReasonCode("");setAmount("");setMethod("");}} className="mt-1 w-full rounded-lg border p-2"><option value="">{t.select}</option>{requestTypes.map(x=><option key={x} value={x}>{labelType(x)}</option>)}</select></label>
    {type==="refund"&&<label className="text-sm">{t.amount}<input required type="number" min="0.0001" step="0.0001" value={amount} onChange={e=>setAmount(e.target.value)} className="mt-1 w-full rounded-lg border p-2"/></label>}
-   {type==="refund"&&<label className="text-sm">{t.method}<select required value={method} onChange={e=>setMethod(e.target.value)} className="mt-1 w-full rounded-lg border p-2"><option value="">{t.select}</option>{(options.refund_methods??[]).map(x=><option key={x} value={x}>{x}</option>)}</select></label>}
+   {type==="refund"&&<label className="text-sm">{t.method}<select required value={method} onChange={e=>setMethod(e.target.value)} className="mt-1 w-full rounded-lg border p-2"><option value="">{t.select}</option>{(options?.refund_methods??[]).map(x=><option key={x} value={x}>{x}</option>)}</select></label>}
    <label className="text-sm">{t.reasonCode}<select required value={reasonCode} onChange={e=>setReasonCode(e.target.value)} className="mt-1 w-full rounded-lg border p-2"><option value="">{t.select}</option>{reasons.map(x=><option key={x} value={x}>{x}</option>)}</select></label>
    <label className="text-sm sm:col-span-2">{t.details}<textarea required minLength={5} maxLength={1000} value={details} onChange={e=>setDetails(e.target.value)} className="mt-1 w-full rounded-lg border p-2" rows={2}/></label>
-   {field(t.policy,policyReference,setPolicyReference,options.require_policy_reference===true)}
-   {field(t.document,documentReference,setDocumentReference,options.require_supporting_document===true)}
+   {field(t.policy,policyReference,setPolicyReference,options?.require_policy_reference===true)}
+   {field(t.document,documentReference,setDocumentReference,options?.require_supporting_document===true)}
    {type==="refund"&&field(t.settlement,settlementReference,setSettlementReference,options.require_settlement_evidence===true)}
    <button disabled={busy||!selected||!type||!reasonCode||details.trim().length<5} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2 xl:col-span-3">{t.submit}</button>
   </form>}</div>}
