@@ -20,7 +20,8 @@ export default function TuitionInstallmentsPanel(p:Props){
  const [q,setQ]=useState(""),[year,setYear]=useState(""),[mode,setMode]=useState(""),[status,setStatus]=useState(""),[from,setFrom]=useState(""),[to,setTo]=useState("");
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[adjustRow,setAdjustRow]=useState<Row|null>(null),[payRow,setPayRow]=useState<Row|null>(null);
  const [scheduleForm,setScheduleForm]=useState({academic_year:"2026-2027",faculty_name:"",department_name:"",study_level:"Bachelor's",study_mode:"morning",annual_fee:"",currency:"IQD",effective_from:today(),effective_to:"",source_reference:""});
- const [scheduleApprovalReference,setScheduleApprovalReference]=useState("");\n const [planApprovalReference,setPlanApprovalReference]=useState("");
+ const [scheduleApprovalReference,setScheduleApprovalReference]=useState("");
+ const [planApprovalReference,setPlanApprovalReference]=useState("");
  const [planForm,setPlanForm]=useState({name:"",academic_year:"2026-2027",source_reference:""});
  const [lines,setLines]=useState<Line[]>([]);
  const [assess,setAssess]=useState({student_id:"",schedule_id:"",plan_id:""});
