@@ -1,3 +1,4 @@
+import { settingsLandingPermissions } from "./settings-navigation";
 
 export const modulePermissions: Record<string, string[]> = {
   "Executive Dashboard": ["dashboard.view"],
@@ -16,7 +17,7 @@ export const modulePermissions: Record<string, string[]> = {
   "Budgets & Assets": ["budget.view", "assets.view"],
   "Financial Reports": ["reports.view"],
   "Audit & Compliance": ["audit.view"],
-  "Settings & Users": ["users.view", "users.manage", "roles.view", "roles.manage"],
+  "Settings & Users": settingsLandingPermissions,
 };
 
 export function canAccessModule(

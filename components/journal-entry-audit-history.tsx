@@ -1,5 +1,6 @@
 "use client";
 
+import { useAccountingUi } from "@/components/accounting-ui-language";
 import { useState } from "react";
 
 export type JournalAuditHistoryRecord = {
@@ -27,10 +28,11 @@ export function JournalAuditHistoryPanel({
   records,
   onToggle,
 }: JournalAuditHistoryPanelProps) {
+  const { t } = useAccountingUi();
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="flex items-center justify-between gap-4">
-        <h2 className="text-lg font-bold text-[#10294b]">Audit History</h2>
+        <h2 className="text-lg font-bold text-[#10294b]">{t("Audit History")}</h2>
         <button
           type="button"
           aria-expanded={expanded}
@@ -38,25 +40,25 @@ export function JournalAuditHistoryPanel({
           disabled={loading}
           className="font-semibold text-blue-800 underline disabled:opacity-50"
         >
-          {expanded ? "Hide history" : "View history"}
+          {expanded ? t("Hide history") : t("View history")}
         </button>
       </div>
 
       {expanded && (
         <div className="mt-4">
           {loading ? (
-            <p role="status">Loading journal audit history...</p>
+            <p role="status">{t("Loading journal audit history...")}</p>
           ) : error ? (
             <p role="alert" className="text-sm text-red-700">
-              {error}
+              {t(error)}
             </p>
           ) : available === false ? (
             <p className="text-sm text-amber-800">
-              You do not have permission to view audit history.
+              {t("You do not have permission to view audit history.")}
             </p>
           ) : records.length === 0 ? (
             <p className="text-sm text-slate-500">
-              No audit history is available for this journal.
+              {t("No audit history is available for this journal.")}
             </p>
           ) : (
             <ul className="space-y-3">
@@ -93,6 +95,7 @@ export function JournalEntryAuditHistory({
 }: {
   journalEntryId: string;
 }) {
+  const { t } = useAccountingUi();
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -145,7 +148,7 @@ export function JournalEntryAuditHistory({
     <JournalAuditHistoryPanel
       expanded={expanded}
       loading={loading}
-      error={error}
+      error={t(error)}
       available={available}
       records={records}
       onToggle={toggleHistory}

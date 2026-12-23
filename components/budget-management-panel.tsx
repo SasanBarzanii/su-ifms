@@ -1,5 +1,6 @@
 "use client";
 
+import { useAccountingUi } from "@/components/accounting-ui-language";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 type BudgetLine = {
@@ -35,6 +36,7 @@ export function BudgetManagementRegister({
   onRefresh: () => void;
   onEdit: (id: string, amount: string) => Promise<void>;
 }) {
+  const { t } = useAccountingUi();
   const [editingId, setEditingId] = useState("");
   const [amount, setAmount] = useState("");
   const [saving, setSaving] = useState(false);
@@ -42,9 +44,9 @@ export function BudgetManagementRegister({
   if (!canView) {
     return (
       <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 className="font-bold text-[#10294b]">Budget Management</h2>
+        <h2 className="font-bold text-[#10294b]">{t("Budget Management")}</h2>
         <p className="mt-2 text-sm text-slate-600" role="status">
-          Your account does not have budget.view permission.
+          {t("Your account does not have budget.view permission.")}
         </p>
       </section>
     );
@@ -54,29 +56,27 @@ export function BudgetManagementRegister({
     <section className="space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-[#10294b]">Annual Budget Allocations</h2>
+          <h2 className="text-xl font-bold text-[#10294b]">{t("Annual Budget Allocations")}</h2>
           <p className="mt-1 max-w-3xl text-sm text-slate-600">
-            Account-level planned amounts by financial year. Amounts are stored exactly as entered.
-            Currency is not yet recorded in the current budget schema, and this register does not
-            represent actual expenditure, commitments, available balances, or payments.
+            {t("Account-level planned amounts by financial year. Amounts are stored exactly as entered. Currency is not yet recorded in the current budget schema, and this register does not represent actual expenditure, commitments, available balances, or payments.")}
           </p>
         </div>
         <button type="button" onClick={onRefresh} disabled={loading}
           className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-[#10294b] disabled:opacity-50">
-          {loading ? "Refreshing…" : "Refresh"}
+          {loading ? t("Refreshing…") : t("Refresh")}
         </button>
       </header>
 
-      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
+      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{t(error)}</p>}
 
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-        {loading ? <p className="p-5 text-sm text-slate-500">Loading budget allocations…</p> : lines.length === 0 ? (
-          <p className="p-5 text-sm text-slate-500">No annual budget allocations have been recorded.</p>
+        {loading ? <p className="p-5 text-sm text-slate-500">{t("Loading budget allocations…")}</p> : lines.length === 0 ? (
+          <p className="p-5 text-sm text-slate-500">{t("No annual budget allocations have been recorded.")}</p>
         ) : (
           <table className="w-full min-w-[680px] text-left text-sm">
             <thead><tr className="border-b bg-slate-50 text-slate-500">
-              <th className="p-3">Financial year</th><th className="p-3">Account</th>
-              <th className="p-3 text-right">Planned amount</th>{canEdit && <th className="p-3">Action</th>}
+              <th className="p-3">{t("Financial year")}</th><th className="p-3">{t("Account")}</th>
+              <th className="p-3 text-right">{t("Planned amount")}</th>{canEdit && <th className="p-3">{t("Action")}</th>}
             </tr></thead>
             <tbody>{lines.map((line) => (
               <tr key={line.id} className="border-b last:border-0">
@@ -100,15 +100,15 @@ export function BudgetManagementRegister({
                         catch { /* The parent exposes the sanitized error state. */ }
                         finally { setSaving(false); }
                       }} className="rounded-md bg-[#10294b] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
-                        {saving ? "Saving…" : "Save"}
+                        {saving ? t("Saving…") : t("Save")}
                       </button>
                       <button type="button" disabled={saving} onClick={() => setEditingId("")}
-                        className="rounded-md border px-3 py-1.5 text-xs">Cancel</button>
+                        className="rounded-md border px-3 py-1.5 text-xs">{t("Cancel")}</button>
                     </div>
                   ) : (
                     <button type="button" onClick={() => { setEditingId(line.id); setAmount(line.planned_amount); }}
                       className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-[#10294b]">
-                      Edit amount
+                      {t("Edit amount")}
                     </button>
                   )}
                 </td>}
@@ -117,12 +117,13 @@ export function BudgetManagementRegister({
           </table>
         )}
       </div>
-      <p className="text-xs text-slate-500">The register displays up to 1,000 matching rows. Allocation creation and amount changes are recorded in the audit log.</p>
+      <p className="text-xs text-slate-500">{t("The register displays up to 1,000 matching rows. Allocation creation and amount changes are recorded in the audit log.")}</p>
     </section>
   );
 }
 
 export default function BudgetManagementPanel({ canView, canEdit }: { canView: boolean; canEdit: boolean }) {
+  const { t } = useAccountingUi();
   const [lines, setLines] = useState<BudgetLine[]>([]);
   const [accounts, setAccounts] = useState<BudgetAccount[]>([]);
   const [loading, setLoading] = useState(canView);
@@ -215,38 +216,38 @@ export default function BudgetManagementPanel({ canView, canEdit }: { canView: b
       {canEdit && (
         <form onSubmit={createAllocation} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div>
-            <h3 className="font-bold text-[#10294b]">Create annual allocation</h3>
-            <p className="mt-1 text-xs text-slate-500">One allocation per account and financial year. Only active, postable accounts can be selected.</p>
+            <h3 className="font-bold text-[#10294b]">{t("Create annual allocation")}</h3>
+            <p className="mt-1 text-xs text-slate-500">{t("One allocation per account and financial year. Only active, postable accounts can be selected.")}</p>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
-            <label className="text-sm font-medium text-slate-700">Financial year
+            <label className="text-sm font-medium text-slate-700">{t("Financial year")}
               <input required type="number" min="1" max="9999" step="1" value={financialYear}
                 onChange={(event) => setFinancialYear(event.target.value)}
                 className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" />
             </label>
-            <label className="text-sm font-medium text-slate-700 sm:col-span-1">Account
+            <label className="text-sm font-medium text-slate-700 sm:col-span-1">{t("Account")}
               <select required value={accountId} onChange={(event) => setAccountId(event.target.value)}
                 className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2">
-                <option value="">Select an eligible account</option>
+                <option value="">{t("Select an eligible account")}</option>
                 {accounts.map((account) => <option key={account.account_id} value={account.account_id}>
                   {account.account_code} · {account.account_name} ({account.account_type})
                 </option>)}
               </select>
             </label>
-            <label className="text-sm font-medium text-slate-700">Planned amount
+            <label className="text-sm font-medium text-slate-700">{t("Planned amount")}
               <input required inputMode="decimal" value={plannedAmount} onChange={(event) => setPlannedAmount(event.target.value)}
                 placeholder="0.00" className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 font-mono" />
             </label>
           </div>
           <button type="submit" disabled={saving || accounts.length === 0}
             className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
-            {saving ? "Saving…" : "Create allocation"}
+            {saving ? t("Saving…") : t("Create allocation")}
           </button>
         </form>
       )}
 
-      {success && <p role="status" aria-live="polite" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{success}</p>}
-      <BudgetManagementRegister lines={lines} loading={loading} error={error}
+      {success && <p role="status" aria-live="polite" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{t(success)}</p>}
+      <BudgetManagementRegister lines={lines} loading={loading} error={t(error)}
         canView={canView} canEdit={canEdit} onRefresh={() => void load()} onEdit={editAllocation} />
     </div>
   );

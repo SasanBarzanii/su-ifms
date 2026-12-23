@@ -34,10 +34,14 @@ describe("Procurement and Expenses module permissions", () => {
 
 
 describe("Settings & Users module permissions", () => {
-  it("is available to user or role administrators only", () => {
+  it("is available to users authorized for at least one settings section", () => {
     expect(canAccessModule("Settings & Users", ["users.view"])).toBe(true);
     expect(canAccessModule("Settings & Users", ["roles.view"])).toBe(true);
     expect(canAccessModule("Settings & Users", ["roles.manage"])).toBe(true);
+    expect(canAccessModule("Settings & Users", ["policy_settings.view"])).toBe(true);
+    expect(canAccessModule("Settings & Users", ["policy_settings.manage"])).toBe(true);
+    expect(canAccessModule("Settings & Users", ["policy_settings.approve"])).toBe(true);
+    expect(canAccessModule("Settings & Users", ["audit.view"])).toBe(true);
     expect(canAccessModule("Settings & Users", ["accounting.view"])).toBe(false);
     expect(canAccessModule("Settings & Users", ["settings.manage"])).toBe(false);
   });

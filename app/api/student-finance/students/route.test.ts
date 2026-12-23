@@ -2,10 +2,22 @@ import {beforeEach,describe,expect,it,vi} from "vitest";
 const {createClientMock,requirePermissionMock}=vi.hoisted(()=>({createClientMock:vi.fn(),requirePermissionMock:vi.fn()}));
 vi.mock("@/src/lib/supabase-server",()=>({createClient:createClientMock}));
 vi.mock("@/src/lib/authorization",()=>({requirePermission:requirePermissionMock}));
-import {POST} from "./route";
+import {GET,POST} from "./route";
 const valid={student_number:"SU-1",full_name:"Ari Ahmad",admission_date:"2026-09-01",academic_year:"2026-2027",faculty_name:"Science",department_name:"Computer Science",study_level:"Bachelor's",study_mode:"morning",enrollment_start_date:"2026-09-01",is_current:true};
 beforeEach(()=>{vi.clearAllMocks();requirePermissionMock.mockResolvedValue(true);});
 describe("student finance students API",()=>{
+ it("searches stored Sorani and Arabic names without changing the result fields",async()=>{
+  const query={
+   select:vi.fn().mockReturnThis(),order:vi.fn().mockReturnThis(),limit:vi.fn().mockReturnThis(),
+   is:vi.fn().mockReturnThis(),or:vi.fn().mockResolvedValue({data:[{...valid,full_name_ku:"ئاری",full_name_ar:"آري"}],error:null}),
+  };
+  createClientMock.mockResolvedValue({from:vi.fn().mockReturnValue(query)});
+  const url=new URL("http://localhost/api/student-finance/students");url.searchParams.set("q","ئاری");
+  const response=await GET(new Request(url));
+  expect(response.status).toBe(200);
+  expect(query.or).toHaveBeenCalledWith("student_number.ilike.%ئاری%,full_name.ilike.%ئاری%,full_name_ku.ilike.%ئاری%,full_name_ar.ilike.%ئاری%");
+  expect((await response.json()).students[0]).toMatchObject({full_name:valid.full_name,full_name_ku:"ئاری",full_name_ar:"آري"});
+ });
  it("requires both student creation and enrollment permissions",async()=>{
   requirePermissionMock.mockResolvedValueOnce(false);
   const r=await POST(new Request("http://localhost/api/student-finance/students",{method:"POST",body:JSON.stringify(valid)}));

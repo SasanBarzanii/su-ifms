@@ -663,3 +663,28 @@ describe("Accounting Period register display", () => {
     );
   });
 });
+
+describe("Accounting Periods translation", () => {
+  it("renders complete Sorani controls, states and messages without translating the saved name", () => {
+    const markup = renderRegister({
+      language: "KU", canCreate: true, canClose: true, canReopen: true,
+      periods: [{ id: "p", period_name: "Synthetic fiscal year", financial_year: 2026, start_date: "2026-10-01", end_date: "2026-10-31", status: "closed" }],
+      closeError: "The period cannot be closed in its current state or while pending journals remain.",
+    });
+    expect(markup).toContain('lang="ckb" dir="rtl"');
+    expect(markup).toContain("دروستکردنی ماوەی ژمێریاری");
+    expect(markup).toContain("قفڵکردنی ماوە");
+    expect(markup).toContain("ساڵی دارایی");
+    expect(markup).toContain("تۆماری ژمێریاری چاوەڕوان");
+    expect(markup).toContain("Synthetic fiscal year");
+    expect(markup).not.toContain("pending journals");
+  });
+
+  it("renders Arabic errors and loading states even for unknown upstream error text", () => {
+    const markup = renderRegister({ language: "AR", canCreate: true, loading: true, createError: "unrecognized upstream string" });
+    expect(markup).toContain('lang="ar" dir="rtl"');
+    expect(markup).toContain("تعذّر إنشاء الفترة المحاسبية.");
+    expect(markup).toContain("جارٍ تحميل الفترات المحاسبية");
+    expect(markup).not.toContain("upstream");
+  });
+});

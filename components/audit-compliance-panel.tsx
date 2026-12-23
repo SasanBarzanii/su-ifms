@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { auditActionLabel, auditDescriptionLabel, auditModuleLabel, auditTableLabel } from "@/src/lib/audit-display";
+import { workspaceCount, workspaceTimestamp } from "@/src/lib/workspace-format";
+import { workspaceLanguage } from "@/src/lib/workspace-navigation";
 
 type AuditRecord = {
   id: string;
@@ -75,7 +78,7 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
   const [total, setTotal] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
   const loading = records === null;
-  const [error, setError] = useState("");
+  const [error, setError] = useState(false);
   const pageSize = 25;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
@@ -95,19 +98,19 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
         const payload = await response.json();
         if (!response.ok || payload.success !== true) throw new Error("audit_request_failed");
         if (!active) return;
-        setError("");
+        setError(false);
         setRecords(payload.records ?? []);
         setTotal(payload.total ?? 0);
       } catch {
         if (!active) return;
         setRecords([]);
         setTotal(0);
-        setError(t.error);
+        setError(true);
       }
     };
     void load();
     return () => { active = false; };
-  }, [queryString, refreshKey, t.error]);
+  }, [queryString, refreshKey]);
 
   const updateDraft = (key: keyof Filters, value: string) => {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -129,10 +132,8 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
     setPage(1);
   };
 
-  const rtl = lang === "KU" || lang === "AR";
-
   return (
-    <section className="space-y-5" dir={rtl ? "rtl" : "ltr"}>
+    <section className="space-y-5" {...workspaceLanguage(lang)}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold text-[#10294b]">{t.title}</h2>
@@ -147,7 +148,7 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
       <form onSubmit={applyFilters} className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-4">
         <label className="space-y-1 text-sm"><span className="font-medium text-slate-700">{t.module}</span>
           <select value={draft.module} onChange={(e) => updateDraft("module", e.target.value)} className="w-full rounded-lg border border-slate-300 p-2">
-            <option value="">{t.allModules}</option>{MODULES.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}
+            <option value="">{t.allModules}</option>{MODULES.map((value) => <option key={value} value={value}>{auditModuleLabel(value, lang)}</option>)}
           </select>
         </label>
         <label className="space-y-1 text-sm"><span className="font-medium text-slate-700">{t.action}</span>
@@ -175,22 +176,22 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
       </form>
 
       <p className="text-xs text-slate-500">{t.immutable}</p>
-      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{t.error}</p>}
 
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className={`w-full min-w-[900px] text-sm ${rtl ? "text-right" : "text-left"}`}>
+        <table className="w-full min-w-[900px] text-start text-sm">
           <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-            <tr><th className="p-3">{t.time}</th><th className="p-3">{t.module}</th><th className="p-3">{t.action}</th><th className="p-3">{t.table}</th><th className="p-3">{t.record}</th><th className="p-3">{t.actor}</th><th className="p-3">{t.description}</th></tr>
+            <tr><th scope="col" className="p-3">{t.time}</th><th scope="col" className="p-3">{t.module}</th><th scope="col" className="p-3">{t.action}</th><th scope="col" className="p-3">{t.table}</th><th scope="col" className="p-3">{t.record}</th><th scope="col" className="p-3">{t.actor}</th><th scope="col" className="p-3">{t.description}</th></tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {(records ?? []).map((record) => <tr key={record.id}>
-              <td className="whitespace-nowrap p-3 text-slate-500">{new Date(record.created_at).toLocaleString()}</td>
-              <td className="p-3 font-medium">{record.module}</td>
-              <td className="p-3">{record.action}</td>
-              <td className="p-3">{record.table_name ?? "—"}</td>
-              <td className="p-3 font-mono text-xs">{record.record_id ? record.record_id.slice(0, 12) : "—"}</td>
-              <td className="p-3 font-mono text-xs">{record.user_id ? record.user_id.slice(0, 12) : t.noActor}</td>
-              <td className="max-w-[260px] p-3 text-slate-600">{record.description ?? "—"}</td>
+              <td className="whitespace-nowrap p-3 text-slate-500"><time dateTime={record.created_at}>{workspaceTimestamp(record.created_at, lang)}</time></td>
+              <td className="p-3 font-medium">{auditModuleLabel(record.module, lang)}</td>
+              <td className="p-3"><bdi title={record.action}>{auditActionLabel(record.action, lang)}</bdi></td>
+              <td className="p-3">{record.table_name ? <bdi title={record.table_name}>{auditTableLabel(record.table_name, lang)}</bdi> : "—"}</td>
+              <td className="p-3 font-mono text-xs">{record.record_id ? <bdi dir="ltr">{record.record_id.slice(0, 12)}</bdi> : "—"}</td>
+              <td className="p-3 font-mono text-xs">{record.user_id ? <bdi dir="ltr">{record.user_id.slice(0, 12)}</bdi> : t.noActor}</td>
+              <td className="max-w-[260px] p-3 text-slate-600"><bdi>{record.description ? auditDescriptionLabel(record.description, lang) : "—"}</bdi></td>
             </tr>)}
           </tbody>
         </table>
@@ -199,10 +200,10 @@ export default function AuditCompliancePanel({ language = "EN" }: { language?: s
       </div>
 
       <footer className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
-        <span>{total.toLocaleString()} {t.total}</span>
+        <span>{workspaceCount(total, lang)} {t.total}</span>
         <div className="flex items-center gap-3">
           <button type="button" disabled={loading || page <= 1} onClick={() => { setRecords(null); setRefreshKey((value) => value + 1); setPage((value) => Math.max(1, value - 1)); }} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">{t.previous}</button>
-          <span>{t.page} {page} {t.of} {totalPages}</span>
+          <span>{t.page} {workspaceCount(page, lang)} {t.of} {workspaceCount(totalPages, lang)}</span>
           <button type="button" disabled={loading || page >= totalPages} onClick={() => { setRecords(null); setRefreshKey((value) => value + 1); setPage((value) => value + 1); }} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">{t.next}</button>
         </div>
       </footer>

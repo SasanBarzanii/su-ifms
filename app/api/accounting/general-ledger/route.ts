@@ -28,7 +28,7 @@ export async function GET(request: Request) {
 
     if (!allowed) {
       return NextResponse.json(
-        { error: "You do not have permission to view the General Ledger." },
+        { error: "You do not have permission to view the General Ledger.", code: "ledger_forbidden" },
         { status: 403 }
       );
     }
@@ -40,7 +40,7 @@ export async function GET(request: Request) {
     );
     if (dateRange.error || !dateRange.data) {
       return NextResponse.json(
-        { error: dateRange.error ?? "Invalid General Ledger date range." },
+        { error: dateRange.error ?? "Invalid General Ledger date range.", code: dateRange.code ?? "ledger_invalid_range" },
         { status: 400 }
       );
     }
@@ -48,12 +48,12 @@ export async function GET(request: Request) {
     const page = parsePositiveInteger(searchParams.get("page"), 1, MAX_PAGE);
     const pageSize = parsePositiveInteger(searchParams.get("page_size"), DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
     if (page === null || pageSize === null) {
-      return NextResponse.json({ error: "Invalid General Ledger pagination." }, { status: 400 });
+      return NextResponse.json({ error: "Invalid General Ledger pagination.", code: "ledger_invalid_pagination" }, { status: 400 });
     }
 
     const accountId = searchParams.get("account_id");
     if (accountId !== null && !UUID_REGEX.test(accountId)) {
-      return NextResponse.json({ error: "Invalid General Ledger account." }, { status: 400 });
+      return NextResponse.json({ error: "Invalid General Ledger account.", code: "ledger_invalid_account" }, { status: 400 });
     }
 
     const supabase = await createClient();

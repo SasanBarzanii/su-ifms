@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { BRAND_ASSETS } from "@/src/lib/brand";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -14,6 +15,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "SU-IFMS | Soran University",
+  icons: [{ rel: "icon", url: BRAND_ASSETS.university.src, type: "image/png" }],
   description: "Soran University Integrated Financial Management System — transparent, efficient and accountable university financial management.",
 };
 

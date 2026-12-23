@@ -5,6 +5,7 @@ import { mayReadRegister,mayExportRegister,reportRegisters,reportFields,register
 
 import {isStatementNumber,statementExportLimit,statementUsesAsOf} from "@/src/lib/reports/statement-setup";
 import FinancialCatalogue from "@/components/financial-catalogue";
+import { studentFinanceDirection } from "@/src/lib/student-finance-ui";
 
 const labels = {
  excel:["Download Excel","داگرتنی ئێکسڵ","تنزيل Excel"],unit:["Organizational unit","یەکەی ڕێکخراوەیی","الوحدة التنظيمية"],chooseUnit:["Select an authorized unit","یەکەیەکی ڕێگەپێدراو هەڵبژێرە","اختر وحدة مخوّلة"],
@@ -13,7 +14,7 @@ const labels = {
  none:["No records match these filters.","هیچ تۆمارێک لەگەڵ ئەم پاڵێوەرانە ناگونجێت.","لا توجد سجلات تطابق هذه المرشحات."],
  denied:["Your role does not have access to these report registers.","ڕۆڵەکەت دەسەڵاتی ئەم تۆمارانەی نییە.","لا يملك دورك صلاحية الوصول إلى هذه السجلات."],
  invalid:["Enter a valid date range of up to 366 days, or a four-digit financial year.","مەودایەکی دروست تا ٣٦٦ ڕۆژ یان ساڵێکی دارایی چوار ژمارەیی بنووسە.","أدخل نطاقاً صالحاً حتى 366 يوماً أو سنة مالية من أربعة أرقام."],
- setup:["No approved version covers these exact dates. In Settings & Users, open Financial report setup to prepare or approve one.","هیچ وەشانێکی پەسەندکراو ئەم بەروارانە ناگرێتەوە. لە ڕێکخستنەکان و بەکارهێنەران، ڕێکخستنی ڕاپۆرتە داراییەکان بکەرەوە.","لا يوجد إصدار معتمد لهذه التواريخ بالضبط. افتح إعداد التقارير المالية ضمن الإعدادات والمستخدمين لإعداد إصدار أو اعتماده."],
+ setup:["No approved version covers these exact dates. In Settings & Users → Institutional Configuration, open Financial report setup to prepare or approve one.","هیچ وەشانێکی پەسەندکراو ئەم بەروارانە ناگرێتەوە. لە ڕێکخستنەکان و بەکارهێنەران ← ڕێکخستنی دامەزراوەیی، ڕێکخستنی ڕاپۆرتە داراییەکان بکەرەوە.","لا يوجد إصدار معتمد لهذه التواريخ بالضبط. افتح إعداد التقارير المالية ضمن الإعدادات والمستخدمين ← الإعدادات المؤسسية لإعداد إصدار أو اعتماده."],
  policy:["An approved other-income mapping is missing for this date range.","نەخشەی پەسەندکراوی داهاتی تر بۆ ئەم مەودایە نییە.","ينقص ربط الإيرادات الأخرى المعتمد لهذا النطاق."],
  failure:["The report could not be generated. Try again or contact your administrator.","ڕاپۆرت دروست نەبوو. دووبارە هەوڵ بدە یان پەیوەندی بە بەڕێوەبەرەوە بکە.","تعذّر إنشاء التقرير. أعد المحاولة أو اتصل بالمسؤول."],
  csv:["Download CSV","داگرتنی CSV","تنزيل CSV"], print:["Print / Save as PDF","چاپکردن / پاشەکەوتکردن وەک PDF","طباعة / حفظ PDF"],
@@ -84,7 +85,7 @@ export default function FinancialRegisterPanel({language,permissions}:{language:
  const printQuery=new URLSearchParams(exportQuery);printQuery.set("format","pdf");
  const xlsxQuery=new URLSearchParams(exportQuery);xlsxQuery.set("format","xlsx");
  const canExport=!!report&&mayExportRegister(report,permissions);
- return <section className="mb-6 min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-6" aria-label={t("title")}>
+ return <section className="mb-6 min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-6" aria-label={t("title")} dir={studentFinanceDirection(language)}>
   <h3 className="text-lg font-bold text-[#10294b]">{t("title")}</h3>
   <p className="mt-2 text-sm text-slate-600">{t("movements")}</p>
   <FinancialCatalogue language={language} permissions={permissions} onOpen={n=>{reset();setVersion("");setReportNumber(n);document.getElementById("financial-register-form")?.scrollIntoView({block:"nearest"});}} />
@@ -95,10 +96,10 @@ export default function FinancialRegisterPanel({language,permissions}:{language:
        {reports.map(x=><option key={x.n} value={x.n}>{tReport(x.name,language)}</option>)}
       </select>
     </label>
-    {statement&&<label className="text-sm">{tReport(reportFields.statement_version,language)} ({tReport(["optional","ئارەزوومەندانە","اختياري"],language)})<input className={input} inputMode="numeric" pattern="[1-9][0-9]{0,8}" maxLength={9} value={version} onChange={e=>{reset();setVersion(e.target.value);}}/></label>}
+    {statement&&<label className="text-sm">{tReport(reportFields.statement_version,language)} ({tReport(["optional","ئارەزوومەندانە","اختياري"],language)})<input className={input} dir="ltr" inputMode="numeric" pattern="[1-9][0-9]{0,8}" maxLength={9} value={version} onChange={e=>{reset();setVersion(e.target.value);}}/></label>}
     {report.domain==="payroll"&&<label className="text-sm">{t("unit")}<select required className={input} value={unit} onChange={e=>{reset();setUnit(e.target.value);}}><option value="">{t("chooseUnit")}</option>{units.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select></label>}
     {report.domain==="budget"
-     ? <label className="text-sm">{tReport(reportFields.financial_year,language)}<input className={input} inputMode="numeric" value={year} onChange={e=>{reset();setYear(e.target.value);}} maxLength={4} pattern="[0-9]{4}" required /></label>
+     ? <label className="text-sm">{tReport(reportFields.financial_year,language)}<input className={input} dir="ltr" inputMode="numeric" value={year} onChange={e=>{reset();setYear(e.target.value);}} maxLength={4} pattern="[0-9]{4}" required /></label>
      : <>
        {!onlyEnd&&<label className="min-w-0 text-sm">{tReport(reportFields.start_date,language)}<input className={input} type="date" value={start} max={end||undefined} onChange={e=>{reset();setStart(e.target.value);}} required /></label>}
        <label className="min-w-0 text-sm">{tReport(reportFields.end_date,language)}<input className={input} type="date" value={end} min={onlyEnd?undefined:start||undefined} onChange={e=>{reset();setEnd(e.target.value);}} required /></label>

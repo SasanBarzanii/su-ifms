@@ -63,6 +63,7 @@ describe("bounded General Ledger API", () => {
     requirePermissionMock.mockResolvedValue(false);
     const response = await GET(new Request("http://localhost/api/accounting/general-ledger"));
     expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: "ledger_forbidden" });
     expect(createClientMock).not.toHaveBeenCalled();
   });
 
@@ -106,6 +107,19 @@ describe("bounded General Ledger API", () => {
   ])("rejects invalid bounded-query input (%s) before database access", async (query) => {
     const response = await GET(new Request(`http://localhost/api/accounting/general-ledger?${query}`));
     expect(response.status).toBe(400);
+    expect(createClientMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["start_date=bad", "ledger_invalid_start"],
+    ["end_date=bad", "ledger_invalid_end"],
+    ["start_date=2026-12-31&end_date=2026-12-01", "ledger_invalid_order"],
+    ["page=0", "ledger_invalid_pagination"],
+    ["account_id=bad", "ledger_invalid_account"],
+  ])("returns a stable localization key (%s)", async (query, code) => {
+    const response = await GET(new Request("http://localhost/api/accounting/general-ledger?" + query));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code });
     expect(createClientMock).not.toHaveBeenCalled();
   });
 

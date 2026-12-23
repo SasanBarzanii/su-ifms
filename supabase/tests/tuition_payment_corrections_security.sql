@@ -115,11 +115,13 @@ DECLARE
  v_register jsonb;v_receipt jsonb;v_receipts jsonb;v_requests jsonb;v_self_denied boolean:=false;
  v_i integer;v_execution uuid;v_settlement uuid;
  v_mapping uuid; v_journal uuid; v_source_rows jsonb;
+ -- Anchor the synthetic plan to enrollment rather than the CI runner's date.
+ v_enrollment_date constant date := DATE '2026-12-22';
 BEGIN
  v_student:=public.create_student_record(
   'TUITION-PAYMENT-CORRECTION-TEST','Payment Correction Test Student',NULL,NULL,NULL,NULL,
   DATE '2026-12-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',
-  DATE '2026-12-22',true
+  v_enrollment_date,true
  );
  v_schedule:=public.create_tuition_fee_schedule(
   '2026-2027','Faculty of Science','Computer Science','Bachelor','morning',
@@ -128,7 +130,7 @@ BEGIN
  v_plan:=public.create_tuition_installment_plan_version(
   'Payment correction test plan','2026-2027',NULL,
   '[{"percentage":100,"due_date":"2026-12-22","label":"Annual fee"}]'::jsonb,
-  CURRENT_DATE,NULL,NULL
+  v_enrollment_date,NULL,NULL
  );
 
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);

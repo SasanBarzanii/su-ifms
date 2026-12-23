@@ -10,8 +10,8 @@ export type LedgerDateRange = {
 };
 
 type LedgerDateRangeValidation =
-  | { data: LedgerDateRange; error?: undefined }
-  | { data?: undefined; error: string };
+  | { data: LedgerDateRange; error?: undefined; code?: undefined }
+  | { data?: undefined; error: string; code: "ledger_invalid_start" | "ledger_invalid_end" | "ledger_invalid_order" };
 
 export type LedgerAccount = {
   id: string;
@@ -157,15 +157,15 @@ export function validateGeneralLedgerDateRange(
   endDate: string | null
 ): LedgerDateRangeValidation {
   if (startDate !== null && !isIsoDate(startDate)) {
-    return { error: "Invalid start date. Use a valid YYYY-MM-DD date." };
+    return { error: "Invalid start date. Use a valid YYYY-MM-DD date.", code: "ledger_invalid_start" };
   }
 
   if (endDate !== null && !isIsoDate(endDate)) {
-    return { error: "Invalid end date. Use a valid YYYY-MM-DD date." };
+    return { error: "Invalid end date. Use a valid YYYY-MM-DD date.", code: "ledger_invalid_end" };
   }
 
   if (startDate !== null && endDate !== null && startDate > endDate) {
-    return { error: "Start date must be on or before end date." };
+    return { error: "Start date must be on or before end date.", code: "ledger_invalid_order" };
   }
 
   return { data: { startDate, endDate } };

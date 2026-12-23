@@ -1,5 +1,6 @@
 "use client";
 
+import { useAccountingUi } from "@/components/accounting-ui-language";
 import { useEffect, useState, type FormEvent } from "react";
 import { filterExchangeRateRegisterRows } from "@/src/lib/procurement-register";
 
@@ -23,6 +24,7 @@ export function ExchangeRatesRegister({
   canManage,
   onCreate,
 }: ExchangeRatesRegisterProps) {
+  const { t } = useAccountingUi();
   const [search, setSearch] = useState("");
   const [currencyFilter, setCurrencyFilter] = useState("all");
   const [effectiveFrom, setEffectiveFrom] = useState("");
@@ -36,18 +38,18 @@ export function ExchangeRatesRegister({
 
   return (
     <section className="mt-4 space-y-4">
-      <h3 className="font-semibold text-[#10294b]">Recorded exchange rates</h3>
+      <h3 className="font-semibold text-[#10294b]">{t("Recorded exchange rates")}</h3>
       <p className="text-sm text-slate-600">
-        Source records only. This register does not select a rate for transactions.
+        {t("Source records only. This register does not select a rate for transactions.")}
       </p>
       {error && (
         <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-          {error}
+          {t(error)}
         </p>
       )}
       {canManage && (
         <form onSubmit={onCreate} className="grid gap-3 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-2 xl:grid-cols-5">
-          <label className="text-sm">Currency
+          <label className="text-sm">{t("Currency")}
             <select name="currency_code" required defaultValue="USD" className="mt-1 w-full rounded-md border p-2">
               {rateCurrencies.map((currency) => (
                 <option key={currency.currency_code} value={currency.currency_code}>
@@ -56,54 +58,54 @@ export function ExchangeRatesRegister({
               ))}
             </select>
           </label>
-          <label className="text-sm">Rate to IQD
+          <label className="text-sm">{t("Rate to IQD")}
             <input name="rate_to_iqd" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,12})?" className="mt-1 w-full rounded-md border p-2" />
           </label>
-          <label className="text-sm">Rate type
+          <label className="text-sm">{t("Rate type")}
             <input name="rate_type" required className="mt-1 w-full rounded-md border p-2" />
           </label>
-          <label className="text-sm">Source
+          <label className="text-sm">{t("Source")}
             <input name="source" required className="mt-1 w-full rounded-md border p-2" />
           </label>
-          <label className="text-sm">Effective date
+          <label className="text-sm">{t("Effective date")}
             <input name="effective_date" type="date" required className="mt-1 w-full rounded-md border p-2" />
           </label>
           <button disabled={rateCurrencies.length === 0} className="rounded-md bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 xl:col-span-5">
-            Record exchange-rate source
+            {t("Record exchange-rate source")}
           </button>
         </form>
       )}
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        <label className="text-xs text-slate-600">Search loaded source records
-          <input aria-label="Search exchange-rate records" value={search} onChange={(event) => setSearch(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" />
+        <label className="text-xs text-slate-600">{t("Search loaded source records")}
+          <input aria-label={t("Search exchange-rate records")} value={search} onChange={(event) => setSearch(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" />
         </label>
-        <label className="text-xs text-slate-600">Currency
-          <select aria-label="Filter exchange-rate records by currency" value={currencyFilter} onChange={(event) => setCurrencyFilter(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm">
-            <option value="all">All recorded currencies</option>{currencies.map((currency) => <option key={currency.currency_code} value={currency.currency_code}>{currency.currency_code}</option>)}
+        <label className="text-xs text-slate-600">{t("Currency")}
+          <select aria-label={t("Filter exchange-rate records by currency")} value={currencyFilter} onChange={(event) => setCurrencyFilter(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm">
+            <option value="all">{t("All recorded currencies")}</option>{currencies.map((currency) => <option key={currency.currency_code} value={currency.currency_code}>{currency.currency_code}</option>)}
           </select>
         </label>
-        <label className="text-xs text-slate-600">Effective date from<input aria-label="Effective date from" type="date" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
-        <label className="text-xs text-slate-600">Effective date to<input aria-label="Effective date to" type="date" value={effectiveTo} onChange={(event) => setEffectiveTo(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
+        <label className="text-xs text-slate-600">{t("Effective date from")}<input aria-label={t("Effective date from")} type="date" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
+        <label className="text-xs text-slate-600">{t("Effective date to")}<input aria-label={t("Effective date to")} type="date" value={effectiveTo} onChange={(event) => setEffectiveTo(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
       </div>
-      <p className="text-xs text-slate-500">Filtered source records among the latest records returned (up to 500): {visibleRates.length}. Rates remain source records and are not automatically selected.</p>
+      <p className="text-xs text-slate-500">{t("Filtered source records among the latest records returned (up to 500):")} {visibleRates.length}{t(". Rates remain source records and are not automatically selected.")}</p>
       {loading ? (
-        <p className="text-sm text-slate-500">Loading exchange-rate records…</p>
+        <p className="text-sm text-slate-500">{t("Loading exchange-rate records…")}</p>
       ) : rates.length === 0 ? (
-        <p className="text-sm text-slate-500">No exchange-rate records found.</p>
+        <p className="text-sm text-slate-500">{t("No exchange-rate records found.")}</p>
       ) : visibleRates.length === 0 ? (
-        <p className="text-sm text-slate-500">No exchange-rate records match these filters.</p>
+        <p className="text-sm text-slate-500">{t("No exchange-rate records match these filters.")}</p>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b text-slate-500">
-                <th className="p-3">Currency</th>
-                <th className="p-3">Rate to IQD</th>
-                <th className="p-3">Rate type</th>
-                <th className="p-3">Source</th>
-                <th className="p-3">Effective date</th>
-                <th className="p-3">Recorded by</th>
-                <th className="p-3">Recorded at</th>
+                <th className="p-3">{t("Currency")}</th>
+                <th className="p-3">{t("Rate to IQD")}</th>
+                <th className="p-3">{t("Rate type")}</th>
+                <th className="p-3">{t("Source")}</th>
+                <th className="p-3">{t("Effective date")}</th>
+                <th className="p-3">{t("Recorded by")}</th>
+                <th className="p-3">{t("Recorded at")}</th>
               </tr>
             </thead>
             <tbody>
@@ -131,6 +133,7 @@ export default function ExchangeRatesPanel({
 }: {
   canManage: boolean;
 }) {
+  const { t } = useAccountingUi();
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [rates, setRates] = useState<ExchangeRate[]>([]);
   const [loading, setLoading] = useState(true);
@@ -182,7 +185,7 @@ export default function ExchangeRatesPanel({
       currencies={currencies}
       rates={rates}
       loading={loading}
-      error={error}
+      error={t(error)}
       canManage={canManage}
       onCreate={(event) => void createRate(event)}
     />

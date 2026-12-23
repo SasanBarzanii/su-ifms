@@ -1,19 +1,22 @@
 
 "use client";
 
+import { accountingAccountName, accountingStatus, useAccountingUi } from "@/components/accounting-ui-language";
 import PurchaseRequisitionsPanel from "@/components/purchase-requisitions-panel";
 import BudgetWorkflowPanel from "@/components/budget-workflow-panel";
 import PayrollPanel from "@/components/payroll-panel";
 
 import SourceJournalsPanel from "@/components/source-journals-panel";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import LogoutButton from "@/components/logout-button";
-import { BrandMarks, BrandWelcome } from "@/components/brand-experience";
+import { BrandMarks, BrandWelcome, BrandLanguagePicker, useBrandLanguage } from "@/components/brand-experience";
+import { brandCopy } from "@/src/lib/brand";
 import UserProfile from "@/components/user-profile";
 import AccountingPeriodsPanel from "@/components/accounting-periods-panel";
 import ProcurementPanel from "@/components/procurement-panel";
 import ExpensesPanel from "@/components/expenses-panel";
+import WorkspaceModuleBoundary from "@/components/workspace-module-recovery";
 import ExchangeRatesPanel from "@/components/exchange-rates-panel";
 import BudgetManagementPanel from "@/components/budget-management-panel";
 import FixedAssetsPanel from "@/components/fixed-assets-panel";
@@ -34,16 +37,7 @@ import {
   formatMonetaryAmount,
   formatMonetaryTotal,
 } from "@/src/lib/journal-entry-validation";
-import {
-  getLedgerParentContext,
-  getLedgerTieOut,
-} from "@/src/lib/general-ledger";
-import type {
-  GeneralLedgerAccount,
-  GeneralLedgerResponse,
-  LedgerActivityPage,
-  LedgerDateRange,
-} from "@/src/lib/general-ledger";
+import GeneralLedgerPanel from "@/components/general-ledger-panel";
 
 const modules = [
   { name: "Executive Dashboard", icon: "◫", group: "OVERVIEW" },
@@ -107,11 +101,11 @@ type JournalEntry = {
   journal_entry_lines: JournalLine[];
 };
 
-function formatDate(value: string) {
+function formatDate(value: string, lang: string) {
   if (!value) return "—";
 
   return new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString(
-    "en-GB"
+    lang === "en" ? "en-GB" : lang
   );
 }
 
@@ -129,6 +123,7 @@ function statusStyle(status: string) {
 }
 
 function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
+  const { t, lang, language } = useAccountingUi();
   const [entries, setEntries] = useState<JournalEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -189,32 +184,32 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-sm text-slate-500">Total Journal Entries</p>
+          <p className="text-sm text-slate-500">{t("Total Journal Entries")}</p>
           <p className="mt-3 text-3xl font-bold text-[#10294b]">
             {loading ? "—" : entries.length}
           </p>
           <p className="mt-2 text-xs text-slate-400">
-            Retrieved from the accounting database
+            {t("Retrieved from the accounting database")}
           </p>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-sm text-slate-500">Total Debits</p>
+          <p className="text-sm text-slate-500">{t("Total Debits")}</p>
           <p className="mt-3 text-2xl font-bold text-[#10294b]">
-            {loading ? "—" : totalDebit ?? "Unable to calculate"}
+            {loading ? "—" : totalDebit ?? t("Unable to calculate")}
           </p>
           <p className="mt-2 text-xs text-slate-400">
-            Across retrieved entries
+            {t("Across retrieved entries")}
           </p>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-sm text-slate-500">Total Credits</p>
+          <p className="text-sm text-slate-500">{t("Total Credits")}</p>
           <p className="mt-3 text-2xl font-bold text-[#10294b]">
-            {loading ? "—" : totalCredit ?? "Unable to calculate"}
+            {loading ? "—" : totalCredit ?? t("Unable to calculate")}
           </p>
           <p className="mt-2 text-xs text-slate-400">
-            Across retrieved entries
+            {t("Across retrieved entries")}
           </p>
         </div>
       </div>
@@ -223,10 +218,10 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-5">
           <div>
             <h3 className="font-bold text-[#10294b]">
-              Journal Entry Register
+              {t("Journal Entry Register")}
             </h3>
             <p className="mt-1 text-xs text-slate-500">
-              Latest 100 entries from the accounting database
+              {t("Latest 100 entries from the accounting database")}
             </p>
           </div>
 
@@ -236,7 +231,7 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
                 href="/journal-entries/new"
                 className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#193b66]"
               >
-                + Create Journal Entry
+                {t("+ Create Journal Entry")}
               </Link>
             )}
 
@@ -256,18 +251,18 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
         {loading ? (
           <div className="p-12 text-center">
             <p className="font-semibold text-[#10294b]">
-              Loading journal entries...
+              {t("Loading journal entries...")}
             </p>
             <p className="mt-2 text-sm text-slate-400">
-              Connecting to the accounting database
+              {t("Connecting to the accounting database")}
             </p>
           </div>
         ) : error ? (
           <div className="p-8 text-center">
             <p className="font-semibold text-red-700">
-              Unable to load journal entries
+              {t("Unable to load journal entries")}
             </p>
-            <p className="mt-2 text-sm text-slate-500">{error}</p>
+            <p className="mt-2 text-sm text-slate-500">{t(error)}</p>
             <button
               onClick={() => {
                 setLoading(true);
@@ -275,21 +270,20 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
               }}
               className="mt-4 rounded-lg bg-[#10294b] px-5 py-2 text-sm font-semibold text-white"
             >
-              Try Again
+              {t("Try Again")}
             </button>
           </div>
         ) : entries.length === 0 ? (
           <div className="p-12 text-center">
             <div className="mb-4 text-5xl text-slate-300">≡</div>
             <h4 className="font-bold text-[#10294b]">
-              No Journal Entries Yet
+              {t("No Journal Entries Yet")}
             </h4>
             <p className="mx-auto mt-2 max-w-md text-sm text-slate-500">
-              Your accounting database is connected. Journal entries will
-              appear here once they are created.
+              {t("Your accounting database is connected. Journal entries will appear here once they are created.")}
             </p>
             <p className="mt-4 text-xs text-slate-400">
-              No financial transactions have been recorded in this register.
+              {t("No financial transactions have been recorded in this register.")}
             </p>
           </div>
         ) : (
@@ -309,7 +303,7 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
                     <div className="grid gap-3 md:grid-cols-5 md:items-center">
                       <div>
                         <p className="text-xs text-slate-400">
-                          Entry Number
+                          {t("Entry Number")}
                         </p>
                         <p className="mt-1 font-bold text-[#10294b]">
                           {entry.entry_number}
@@ -317,35 +311,35 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
                       </div>
 
                       <div>
-                        <p className="text-xs text-slate-400">Date</p>
+                        <p className="text-xs text-slate-400">{t("Date")}</p>
                         <p className="mt-1 text-sm font-medium">
-                          {formatDate(entry.entry_date)}
+                          {formatDate(entry.entry_date, lang)}
                         </p>
                       </div>
 
                       <div className="md:col-span-1">
-                        <p className="text-xs text-slate-400">Description</p>
+                        <p className="text-xs text-slate-400">{t("Description")}</p>
                         <p className="mt-1 text-sm font-medium">
                           {entry.description || "—"}
                         </p>
                       </div>
 
                       <div>
-                        <p className="text-xs text-slate-400">Status</p>
+                        <p className="text-xs text-slate-400">{t("Status")}</p>
                         <span
                           className={`mt-1 inline-block rounded-full px-3 py-1 text-xs font-semibold ${statusStyle(entry.status)}`}
                         >
-                          {entry.status.toUpperCase()}
+                          {t(accountingStatus(entry.status))}
                         </span>
                       </div>
 
                       <div className="flex items-center justify-between md:block">
                         <div>
                           <p className="text-xs text-slate-400">
-                            Debit / Credit
+                            {t("Debit / Credit")}
                           </p>
                           <p className="mt-1 text-sm font-semibold text-[#10294b]">
-                            {debit ?? "Unable to calculate"} / {credit ?? "Unable to calculate"}
+                            {debit ?? t("Unable to calculate")} / {credit ?? t("Unable to calculate")}
                           </p>
                         </div>
                         <span className="text-xs text-slate-400 group-open:rotate-180">
@@ -358,7 +352,7 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
                   <div className="border-t border-slate-100 bg-slate-50 p-5">
                     <div className="mb-4 grid gap-3 text-sm sm:grid-cols-2">
                       <p>
-                        <span className="text-slate-500">Reference: </span>
+                        <span className="text-slate-500">{t("Reference:")} </span>
                         <span className="font-medium">
                           {entry.reference_number || "—"}
                         </span>
@@ -366,7 +360,7 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
 
                       <p>
                         <span className="text-slate-500">
-                          Journal lines:{" "}
+                          {t("Journal lines:")}{" "}
                         </span>
                         <span className="font-medium">
                           {entry.journal_entry_lines.length}
@@ -375,37 +369,37 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
 
                       <p>
                         <span className="text-slate-500">
-                          Accounting period ID:{" "}
+                          {t("Accounting period ID:")}{" "}
                         </span>
                         <span className="break-all font-medium">
-                          {entry.accounting_period_id || "Not assigned"}
+                          {entry.accounting_period_id || t("Not assigned")}
                         </span>
                       </p>
 
                       <p>
-                        <span className="text-slate-500">Posted at: </span>
+                        <span className="text-slate-500">{t("Posted at:")} </span>
                         <span className="font-medium">
                           {entry.posted_at
-                            ? new Date(entry.posted_at).toLocaleString()
-                            : "Not posted"}
+                            ? new Date(entry.posted_at).toLocaleString(lang)
+                            : t("Not posted")}
                         </span>
                       </p>
                     </div>
 
                     <h4 className="mb-3 font-bold text-[#10294b]">
-                      Entry Details
+                      {t("Entry Details")}
                     </h4>
 
                     <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-                      <table className="w-full min-w-[650px] text-left text-sm">
+                      <table className="w-full min-w-[650px] text-start text-sm">
                         <thead className="bg-slate-100 text-xs text-slate-500">
                           <tr>
-                            <th className="p-3">Line</th>
-                            <th className="p-3">Account Code</th>
-                            <th className="p-3">Account Name</th>
-                            <th className="p-3">Description</th>
-                            <th className="p-3 text-right">Debit</th>
-                            <th className="p-3 text-right">Credit</th>
+                            <th className="p-3">{t("Line")}</th>
+                            <th className="p-3">{t("Account Code")}</th>
+                            <th className="p-3">{t("Account Name")}</th>
+                            <th className="p-3">{t("Description")}</th>
+                            <th className="p-3 text-end">{t("Debit")}</th>
+                            <th className="p-3 text-end">{t("Credit")}</th>
                           </tr>
                         </thead>
 
@@ -420,16 +414,16 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
                                   {line.chart_of_accounts?.account_code || "—"}
                                 </td>
                                 <td className="p-3">
-                                  {line.chart_of_accounts?.account_name || "—"}
+                                  {line.chart_of_accounts ? accountingAccountName(line.chart_of_accounts, language) : "—"}
                                 </td>
                                 <td className="p-3">
                                   {line.description || "—"}
                                 </td>
-                                <td className="p-3 text-right tabular-nums">
-                                  {formatMonetaryAmount(line.debit) ?? "Unable to display"}
+                                <td className="p-3 text-end tabular-nums">
+                                  {formatMonetaryAmount(line.debit) ?? t("Unable to display")}
                                 </td>
-                                <td className="p-3 text-right tabular-nums">
-                                  {formatMonetaryAmount(line.credit) ?? "Unable to display"}
+                                <td className="p-3 text-end tabular-nums">
+                                  {formatMonetaryAmount(line.credit) ?? t("Unable to display")}
                                 </td>
                               </tr>
                             ))}
@@ -437,14 +431,14 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
 
                         <tfoot className="border-t-2 border-slate-200 bg-slate-50 font-bold">
                           <tr>
-                            <td colSpan={4} className="p-3 text-right">
-                              Entry Total
+                            <td colSpan={4} className="p-3 text-end">
+                              {t("Entry Total")}
                             </td>
-                            <td className="p-3 text-right">
-                              {debit ?? "Unable to calculate"}
+                            <td className="p-3 text-end">
+                              {debit ?? t("Unable to calculate")}
                             </td>
-                            <td className="p-3 text-right">
-                              {credit ?? "Unable to calculate"}
+                            <td className="p-3 text-end">
+                              {credit ?? t("Unable to calculate")}
                             </td>
                           </tr>
                         </tfoot>
@@ -456,7 +450,7 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
                         href={`/journal-entries/${entry.id}`}
                         className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-[#10294b] hover:bg-slate-50"
                       >
-                        View full details
+                        {t("View full details")}
                       </Link>
                     </div>
                   </div>
@@ -468,472 +462,15 @@ function JournalEntriesPanel({ canCreate }: { canCreate: boolean }) {
       </div>
 
       <p className="text-xs text-slate-400">
-        Read-only register. Creating, submitting, approving, and posting
-        journal entries will be implemented through separate protected
-        workflows.
+        {t("Read-only register. Creating, submitting, approving, and posting journal entries will be implemented through separate protected workflows.")}
       </p>
     </div>
-  );
-}
-
-function GeneralLedgerPanel() {
-  const [ledger, setLedger] = useState<GeneralLedgerResponse | null>(null);
-  const [selectedAccountId, setSelectedAccountId] = useState("");
-  const [activity, setActivity] = useState<LedgerActivityPage | null>(null);
-  const [activityLoading, setActivityLoading] = useState(false);
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [appliedRange, setAppliedRange] = useState<LedgerDateRange>({
-    startDate: null,
-    endDate: null,
-  });
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState("");
-  const latestLedgerRequestId = useRef(0);
-  const selectedAccountIdRef = useRef("");
-  const appliedRangeRef = useRef<LedgerDateRange>(appliedRange);
-
-  const loadActivity = useCallback(async (accountId: string, page: number, range: LedgerDateRange) => {
-    const requestId = ++latestLedgerRequestId.current;
-    setActivityLoading(true);
-    try {
-      const params = new URLSearchParams({ account_id: accountId, page: String(page), page_size: "50" });
-      if (range.startDate) params.set("start_date", range.startDate);
-      if (range.endDate) params.set("end_date", range.endDate);
-      const response = await fetch(`/api/accounting/general-ledger?${params}`, { cache: "no-store" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Unable to load account activity.");
-      if (requestId === latestLedgerRequestId.current) {
-        setActivity(data.activity);
-        setSelectedAccountId(accountId);
-        selectedAccountIdRef.current = accountId;
-        setError("");
-      }
-    } catch (cause) {
-      if (requestId === latestLedgerRequestId.current) {
-        console.error("General Ledger activity loading failed:");
-        setError(cause instanceof Error ? cause.message : "Unable to load account activity.");
-      }
-    } finally {
-      if (requestId === latestLedgerRequestId.current) setActivityLoading(false);
-    }
-  }, []);
-
-  const loadLedger = useCallback(async (range: LedgerDateRange) => {
-    const requestId = ++latestLedgerRequestId.current;
-    setError("");
-    setLoading(true);
-    setRefreshing(true);
-    appliedRangeRef.current = range;
-    try {
-      const params = new URLSearchParams();
-      if (range.startDate) params.set("start_date", range.startDate);
-      if (range.endDate) params.set("end_date", range.endDate);
-      const query = params.toString();
-      const response = await fetch(query ? `/api/accounting/general-ledger?${query}` : "/api/accounting/general-ledger", { cache: "no-store" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Unable to load the General Ledger.");
-      const summary = data.ledger as GeneralLedgerResponse;
-      const accountId = summary.accounts.some((account) => account.id === selectedAccountIdRef.current)
-        ? selectedAccountIdRef.current
-        : summary.accounts[0]?.id ?? "";
-      let nextActivity: LedgerActivityPage | null = null;
-      if (accountId) {
-        const activityParams = new URLSearchParams({ account_id: accountId, page: "1", page_size: "50" });
-        if (range.startDate) activityParams.set("start_date", range.startDate);
-        if (range.endDate) activityParams.set("end_date", range.endDate);
-        const activityResponse = await fetch(`/api/accounting/general-ledger?${activityParams}`, { cache: "no-store" });
-        const activityData = await activityResponse.json();
-        if (!activityResponse.ok) throw new Error(activityData.error || "Unable to load account activity.");
-        nextActivity = activityData.activity;
-      }
-      if (requestId === latestLedgerRequestId.current) {
-        setLedger(summary);
-        setActivity(nextActivity);
-        setSelectedAccountId(accountId);
-        selectedAccountIdRef.current = accountId;
-      }
-    } catch (cause) {
-      if (requestId === latestLedgerRequestId.current) {
-        console.error("General Ledger loading error:");
-        setError(cause instanceof Error ? cause.message : "Unable to load the General Ledger.");
-      }
-    } finally {
-      if (requestId === latestLedgerRequestId.current) {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      void loadLedger({ startDate: null, endDate: null });
-    }, 0);
-
-    return () => window.clearTimeout(timeoutId);
-  }, [loadLedger]);
-
-  const selectedAccount =
-    ledger?.accounts.find((account) => account.id === selectedAccountId) ??
-    ledger?.accounts[0] ??
-    null;
-  const selectedAccountWithActivity = selectedAccount
-    ? { ...selectedAccount, transactions: activity?.account_id === selectedAccount.id ? activity.transactions : [] }
-    : null;
-  const hasAppliedRange = Boolean(
-    appliedRange.startDate || appliedRange.endDate
-  );
-  const appliedRangeLabel =
-    appliedRange.startDate && appliedRange.endDate
-      ? `Showing posted activity from ${appliedRange.startDate} through ${appliedRange.endDate}`
-      : appliedRange.startDate
-        ? `Showing posted activity from ${appliedRange.startDate} onward`
-        : appliedRange.endDate
-          ? `Showing posted activity through ${appliedRange.endDate}`
-          : "Showing posted activity for all dates";
-
-  return (
-    <div className="space-y-6">
-      <form
-        className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const range = {
-            startDate: startDate || null,
-            endDate: endDate || null,
-          };
-          setAppliedRange(range);
-          setLoading(true);
-          void loadLedger(range);
-        }}
-      >
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto_auto] lg:items-end">
-          <label className="block text-sm font-medium text-slate-600">
-            Start date
-            <input
-              type="date"
-              value={startDate}
-              onChange={(event) => setStartDate(event.target.value)}
-              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-[#10294b]"
-            />
-          </label>
-          <label className="block text-sm font-medium text-slate-600">
-            End date
-            <input
-              type="date"
-              value={endDate}
-              onChange={(event) => setEndDate(event.target.value)}
-              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-[#10294b]"
-            />
-          </label>
-          <button
-            type="submit"
-            className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#193b66]"
-          >
-            Apply dates
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const range = { startDate: null, endDate: null };
-              setStartDate("");
-              setEndDate("");
-              setAppliedRange(range);
-              setLoading(true);
-              void loadLedger(range);
-            }}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-[#10294b] hover:bg-slate-50"
-          >
-            Clear dates
-          </button>
-        </div>
-        <p className="mt-3 text-xs text-slate-500">{appliedRangeLabel}</p>
-      </form>
-
-      {loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-12 text-center shadow-sm">
-          <p className="font-semibold text-[#10294b]">
-            Loading posted ledger activity...
-          </p>
-        </div>
-      ) : error ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-          <p className="font-semibold text-red-700">
-            Unable to load the General Ledger
-          </p>
-          <p className="mt-2 text-sm text-slate-500">{error}</p>
-          <button
-            onClick={() => {
-              setLoading(true);
-              void loadLedger(appliedRange);
-            }}
-            className="mt-4 rounded-lg bg-[#10294b] px-5 py-2 text-sm font-semibold text-white"
-          >
-            Try Again
-          </button>
-        </div>
-      ) : ledger && ledger.accounts.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-12 text-center shadow-sm">
-          <h3 className="font-bold text-[#10294b]">
-            {hasAppliedRange
-              ? "No Posted Activity in Selected Date Range"
-              : "No Posted Ledger Activity"}
-          </h3>
-          <p className="mt-2 text-sm text-slate-500">
-            {hasAppliedRange
-              ? "No posted journal lines match the selected date range. Draft, submitted, and reversed journals remain excluded."
-              : "No posted journal lines are available. Draft, submitted, and reversed journals are excluded."}
-          </p>
-          <p className="mt-2 text-sm text-slate-500">
-            {hasAppliedRange
-              ? "No opening balance is inferred for the selected date range."
-              : "Opening balances are unavailable; no historical balance is inferred."}
-          </p>
-          <p className="mt-4 text-sm font-semibold text-[#10294b]">
-            {hasAppliedRange
-              ? "Selected-range posted debit / credit totals:"
-              : "Posted debit / credit totals:"}{" "}
-            {ledger.debit_total} / {ledger.credit_total}
-          </p>
-        </div>
-      ) : ledger && selectedAccount ? (
-        <>
-          <LedgerTotalsSummary
-            debitTotal={ledger.debit_total}
-            creditTotal={ledger.credit_total}
-            dateFiltered={hasAppliedRange}
-          />
-          <LedgerAccountActivity
-            account={selectedAccountWithActivity ?? selectedAccount}
-            refreshing={refreshing}
-            onRefresh={() => {
-              void loadLedger(appliedRange);
-            }}
-            activityLoading={activityLoading}
-            activityPage={activity?.account_id === selectedAccount.id ? activity.page : 1}
-            activityHasMore={activity?.account_id === selectedAccount.id && activity.has_more}
-            onSelectAccount={(accountId) => void loadActivity(accountId, 1, appliedRangeRef.current)}
-            onPreviousActivityPage={() => void loadActivity(selectedAccount.id, Math.max(1, (activity?.page ?? 1) - 1), appliedRangeRef.current)}
-            onNextActivityPage={() => void loadActivity(selectedAccount.id, (activity?.page ?? 1) + 1, appliedRangeRef.current)}
-            accounts={ledger.accounts}
-            openingBalanceNote={ledger.opening_balance_note}
-          />
-        </>
-      ) : null}
-    </div>
-  );
-}
-
-function LedgerTotalsSummary({
-  debitTotal,
-  creditTotal,
-  dateFiltered,
-}: {
-  debitTotal: string;
-  creditTotal: string;
-  dateFiltered: boolean;
-}) {
-  const tieOut = getLedgerTieOut(
-    debitTotal,
-    creditTotal,
-    dateFiltered ? "Selected-range posted" : "Posted"
-  );
-
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h3 className="font-bold text-[#10294b]">
-        {dateFiltered
-          ? "Posted Totals for Selected Dates"
-          : "Global Posted Totals"}
-      </h3>
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <div>
-          <p className="text-sm text-slate-500">Posted debits</p>
-          <p className="mt-1 text-xl font-bold tabular-nums text-[#10294b]">
-            {debitTotal}
-          </p>
-        </div>
-        <div>
-          <p className="text-sm text-slate-500">Posted credits</p>
-          <p className="mt-1 text-xl font-bold tabular-nums text-[#10294b]">
-            {creditTotal}
-          </p>
-        </div>
-      </div>
-      <p
-        role="status"
-        aria-live="polite"
-        className={`mt-4 rounded-lg px-3 py-2 text-sm font-semibold ${
-          tieOut.balanced
-            ? "bg-green-50 text-green-800"
-            : "bg-red-50 text-red-800"
-        }`}
-      >
-        {tieOut.message}
-      </p>
-    </div>
-  );
-}
-
-function LedgerAccountActivity({
-  account,
-  accounts,
-  openingBalanceNote,
-  refreshing,
-  onRefresh,
-  onSelectAccount,
-  activityLoading,
-  activityPage,
-  activityHasMore,
-  onPreviousActivityPage,
-  onNextActivityPage,
-}: {
-  account: GeneralLedgerAccount;
-  accounts: GeneralLedgerAccount[];
-  openingBalanceNote: string;
-  refreshing: boolean;
-  onRefresh: () => void;
-  onSelectAccount: (id: string) => void;
-  activityLoading: boolean;
-  activityPage: number;
-  activityHasMore: boolean;
-  onPreviousActivityPage: () => void;
-  onNextActivityPage: () => void;
-}) {
-  return (
-    <>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-sm text-slate-500">Account</p>
-          <p className="mt-2 font-bold text-[#10294b]">
-            {account.account_code} · {account.account_name}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {account.account_type} · normal {account.normal_balance}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {getLedgerParentContext(account)}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-sm text-slate-500">Posted Debits</p>
-          <p className="mt-2 text-2xl font-bold text-[#10294b]">
-            {account.debit_total}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-sm text-slate-500">Posted Credits</p>
-          <p className="mt-2 text-2xl font-bold text-[#10294b]">
-            {account.credit_total}
-          </p>
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 p-5">
-          <div>
-            <label
-              htmlFor="ledger-account"
-              className="mb-2 block text-sm font-semibold text-[#10294b]"
-            >
-              Account activity
-            </label>
-            <select
-              id="ledger-account"
-              value={account.id}
-              onChange={(event) => onSelectAccount(event.target.value)}
-              className="min-w-64 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-            >
-              {accounts.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {`${item.account_code} · ${item.account_name} (${getLedgerParentContext(item)})`}
-                </option>
-              ))}
-            </select>
-            <p className="mt-2 text-xs text-slate-500">
-              Opening balance unavailable: {openingBalanceNote}
-            </p>
-          </div>
-          <button
-            onClick={onRefresh}
-            disabled={refreshing}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-[#10294b] hover:bg-slate-50 disabled:opacity-50"
-          >
-            {refreshing ? "Refreshing..." : "↻ Refresh"}
-          </button>
-        </div>
-
-        {activityLoading ? (
-          <p className="p-8 text-center text-sm text-slate-500">Loading account activity…</p>
-        ) : account.transactions.length === 0 ? (
-          <p className="p-8 text-center text-sm text-slate-500">
-            No posted activity for this account.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[850px] text-left text-sm">
-              <thead className="bg-slate-100 text-xs text-slate-500">
-                <tr>
-                  <th className="p-3">Date</th>
-                  <th className="p-3">Journal</th>
-                  <th className="p-3">Journal description / reference</th>
-                  <th className="p-3">Line description</th>
-                  <th className="p-3 text-right">Debit</th>
-                  <th className="p-3 text-right">Credit</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {account.transactions.map((transaction) => (
-                  <tr key={transaction.line_id}>
-                    <td className="p-3 whitespace-nowrap">
-                      {formatDate(transaction.date)}
-                    </td>
-                    <td className="p-3">
-                      <Link
-                        href={`/journal-entries/${transaction.journal_entry_id}`}
-                        className="font-semibold text-[#10294b] underline"
-                      >
-                        {transaction.journal_number}
-                      </Link>
-                    </td>
-                    <td className="p-3">
-                      {transaction.journal_description}
-                      {transaction.reference_number
-                        ? ` · ${transaction.reference_number}`
-                        : ""}
-                    </td>
-                    <td className="p-3">
-                      {transaction.line_description || "—"}
-                    </td>
-                    <td className="p-3 text-right tabular-nums">
-                      {formatMonetaryAmount(transaction.debit) ?? "—"}
-                    </td>
-                    <td className="p-3 text-right tabular-nums">
-                      {formatMonetaryAmount(transaction.credit) ?? "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <div className="flex items-center justify-between gap-3 border-t border-slate-200 p-4">
-          <p className="text-xs text-slate-500">Activity page {activityPage}; each page is limited to 50 posted lines.</p>
-          <div className="flex gap-2">
-            <button type="button" onClick={onPreviousActivityPage} disabled={activityLoading || activityPage <= 1} className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-50">Previous</button>
-            <button type="button" onClick={onNextActivityPage} disabled={activityLoading || !activityHasMore} className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-50">Next</button>
-          </div>
-        </div>
-      </div>
-    </>
   );
 }
 
 export default function Home() {
   const [active, setActive] = useState("Executive Dashboard");
-  const [language, setLanguage] = useState("EN");
+  const language = useBrandLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
   const [permissions, setPermissions] = useState<string[] | null>(null);
 
@@ -980,8 +517,7 @@ export default function Home() {
     : visibleModules[0]?.name ?? "Executive Dashboard";
 
   return (
-    <>
-      <BrandWelcome />
+    <BrandWelcome>
       <main lang={locale.lang} dir={locale.dir} className="min-h-screen bg-[#f4f6fa] text-slate-800">
       <div className="flex min-h-screen">
         {menuOpen && (
@@ -998,8 +534,8 @@ export default function Home() {
           }`}
         >
           <div className="border-b border-white/10 px-6 py-6">
-            <div className="flex items-center gap-3">
-              <BrandMarks light compact/>
+            <div className="grid justify-items-start gap-3">
+              <BrandMarks light compact language={language}/>
               <div>
                 <h1 className="text-lg font-bold">{shell("university")}</h1>
                 <p className="text-xs tracking-widest text-blue-200">
@@ -1008,7 +544,7 @@ export default function Home() {
               </div>
             </div>
             <p className="mt-5 text-xs italic text-[#e4c66e]">
-              {shell("slogan")}
+              {brandCopy(language).motto}
             </p>
           </div>
 
@@ -1070,6 +606,7 @@ export default function Home() {
             <p className="mt-1 text-[10px] text-blue-300">
               {shell("notLive")}
             </p>
+            <Link href="/about" className="mt-3 inline-block text-xs font-semibold text-blue-100 hover:underline">{brandCopy(language).about}</Link>
           </div>
         </aside>
 
@@ -1086,7 +623,7 @@ export default function Home() {
               </button>
 
               <div>
-                <div className="mb-1 flex items-center gap-2"><BrandMarks compact/><p className="text-xs font-semibold tracking-wide text-slate-500">{shell("university")} / SU-IFMS</p></div>
+                <div className="mb-1 flex items-center gap-2"><BrandMarks compact primaryOnly language={language}/><p className="text-xs font-semibold tracking-wide text-slate-500">{shell("university")} / SU-IFMS</p></div>
                 <p className="text-sm font-semibold text-[#10294b]">
                   {shell("portal")}
                 </p>
@@ -1094,29 +631,16 @@ export default function Home() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              {["EN", "KU", "AR"].map((lang) => (
-                <button
-                  key={lang}
-                  aria-pressed={language===lang}
-                  onClick={() => setLanguage(lang)}
-                  className={`rounded-md px-3 py-2 text-xs font-bold ${
-                    language === lang
-                      ? "bg-[#10294b] text-white"
-                      : "bg-slate-100 text-slate-600"
-                  }`}
-                >
-                  {lang}
-                </button>
-              ))}
+              <BrandLanguagePicker language={language} />
 
-              <div className="ml-2 flex items-center gap-3">
+              <div className="ms-2 flex items-center gap-3">
                 <UserProfile language={language} />
 
                 <div className="hidden h-9 w-9 items-center justify-center rounded-full bg-[#10294b] text-sm font-bold text-white sm:flex">
                   SU
                 </div>
 
-                <LogoutButton />
+                <LogoutButton language={language} />
               </div>
             </div>
           </header>
@@ -1171,7 +695,7 @@ export default function Home() {
               </div>
             ) : displayedActive === "General Ledger" ? (
               <div className="space-y-6">
-                <GeneralLedgerPanel />
+                <GeneralLedgerPanel language={language} />
                 <SourceJournalsPanel language={language} permissions={permissions ?? []} />
               </div>
             ) : displayedActive === "Journal Entries" ? (
@@ -1180,6 +704,7 @@ export default function Home() {
               />
             ) : displayedActive === "Accounting Periods" ? (
               <AccountingPeriodsPanel
+                language={language}
                 canCreate={permissions?.includes("accounting.create") ?? false}
                 canClose={permissions?.includes("accounting.close_period") ?? false}
                 canReopen={permissions?.includes("accounting.reopen_period") ?? false}
@@ -1224,17 +749,19 @@ export default function Home() {
                   <PurchaseRequisitionsPanel language={language} permissions={permissions}/>}
               </div>
             ) : displayedActive === "Expenses & Suppliers" ? (
-              <ExpensesPanel
-                language={language}
-                canCreate={permissions?.includes("expenses.create") ?? false}
-                canSubmit={permissions?.includes("expenses.submit") ?? false}
-                canApprove={permissions?.includes("expenses.approve") ?? false}
-                canReject={permissions?.includes("expenses.reject") ?? false}
-                canCancel={permissions?.includes("expenses.cancel") ?? false}
-                canPay={permissions?.includes("expenses.pay") ?? false}
-                canViewSuppliers={permissions?.includes("procurement.view") ?? false}
-                canViewAudit={(permissions?.includes("expenses.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
-              />
+              <WorkspaceModuleBoundary language={language}>
+                <ExpensesPanel
+                  language={language}
+                  canCreate={permissions?.includes("expenses.create") ?? false}
+                  canSubmit={permissions?.includes("expenses.submit") ?? false}
+                  canApprove={permissions?.includes("expenses.approve") ?? false}
+                  canReject={permissions?.includes("expenses.reject") ?? false}
+                  canCancel={permissions?.includes("expenses.cancel") ?? false}
+                  canPay={permissions?.includes("expenses.pay") ?? false}
+                  canViewSuppliers={permissions?.includes("procurement.view") ?? false}
+                  canViewAudit={(permissions?.includes("expenses.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
+                />
+              </WorkspaceModuleBoundary>
             ) : displayedActive === "Budgets & Assets" ? (
               <div className="space-y-8">
                 <BudgetWorkflowPanel language={language} permissions={permissions ?? []} />
@@ -1264,7 +791,7 @@ export default function Home() {
             ) : displayedActive === "Settings & Users" ? (
               <SettingsUsersPanel permissions={permissions ?? []} language={language} />
             ) : activeModuleIsVisible || visibleModules.length > 0 ? (
-              <ExecutiveDashboardPanel language={language} canViewAccounting={permissions.includes("accounting.view")} />
+              <ExecutiveDashboardPanel language={language} permissions={permissions} onNavigate={(target) => { if (canAccessModule(target, permissions)) { setActive(target); setMenuOpen(false); window.scrollTo(0, 0); } }} />
             ) : null}
 
             <footer className="mt-8 border-t border-slate-200 pt-5 text-center text-xs text-slate-400">
@@ -1278,6 +805,6 @@ export default function Home() {
         </section>
       </div>
     </main>
-    </>
+    </BrandWelcome>
   );
 }

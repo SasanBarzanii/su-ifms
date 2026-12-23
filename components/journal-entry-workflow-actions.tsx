@@ -1,5 +1,7 @@
 "use client";
 
+import { useAccountingUi } from "@/components/accounting-ui-language";
+
 export type JournalActionPermissions = {
   canSubmit: boolean;
   canApprove: boolean;
@@ -98,13 +100,14 @@ export function JournalEntryWorkflowActions({
   onSubmit: () => void;
   onPost: () => void;
 }) {
+  const { t } = useAccountingUi();
   return (
     <>
       {status === "draft" && canSubmit && (
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-slate-600">
-              Submit this Draft journal for approval.
+              {t("Submit this Draft journal for approval.")}
             </p>
             <button
               type="button"
@@ -112,12 +115,12 @@ export function JournalEntryWorkflowActions({
               disabled={submitting}
               className="rounded-lg bg-[#10294b] px-5 py-3 text-sm font-bold text-white hover:bg-[#193b66] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {submitting ? "Submitting..." : "Submit Journal"}
+              {t(submitting ? "Submitting..." : "Submit Journal")}
             </button>
           </div>
           {submissionError && (
             <p className="mt-3 text-sm text-red-700" role="alert">
-              {submissionError}
+              {t(submissionError)}
             </p>
           )}
         </section>
@@ -127,7 +130,7 @@ export function JournalEntryWorkflowActions({
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-slate-600">
-              Approve and post this submitted journal.
+              {t("Approve and post this submitted journal.")}
             </p>
             <button
               type="button"
@@ -135,12 +138,12 @@ export function JournalEntryWorkflowActions({
               disabled={posting}
               className="rounded-lg bg-[#10294b] px-5 py-3 text-sm font-bold text-white hover:bg-[#193b66] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {posting ? "Posting..." : "Approve and Post"}
+              {t(posting ? "Posting..." : "Approve and Post")}
             </button>
           </div>
           {postingError && (
             <p className="mt-3 text-sm text-red-700" role="alert">
-              {postingError}
+              {t(postingError)}
             </p>
           )}
         </section>

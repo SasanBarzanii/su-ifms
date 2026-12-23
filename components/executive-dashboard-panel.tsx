@@ -1,7 +1,9 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
+import ExecutiveDashboardOverview, { type DashboardTarget } from "@/components/executive-dashboard-overview";
 import { tReport,reportFields } from "@/src/lib/reporting-workspace";
+import { workspaceLanguage } from "@/src/lib/workspace-navigation";
 
 const labels={
  title:["Posted financial activity","جوڵەی داراییی تۆمارکراو","الحركة المالية المرحلة"],
@@ -16,11 +18,15 @@ const labels={
  posted_journals:["Posted journals","ڕۆژنامە گوازراوەکان","القيود المرحلة"],
  submitted_journals:["Submitted journals","ڕۆژنامە نێردراوەکان","القيود المقدمة"],
  month:["Month","مانگ","الشهر"],
+ ledgerLink:["Open General Ledger","کردنەوەی دەفتەری گشتی","فتح دفتر الأستاذ العام"],
 } as const;
 type Summary={revenue:string;expenses:string;debit:string;credit:string;posted_journals:number;submitted_journals:number;months:{month:string;revenue:string;expenses:string}[]};
 const cards=["revenue","expenses","posted_journals","submitted_journals"] as const;
 
-export default function ExecutiveDashboardPanel({language,canViewAccounting}:{language:string;canViewAccounting:boolean}) {
+export default function ExecutiveDashboardPanel({language,permissions,onNavigate}:{
+ language:string; permissions:readonly string[]; onNavigate?:(target:DashboardTarget)=>void;
+}) {
+ const canViewAccounting=permissions.includes("accounting.view");
  const t=(k:keyof typeof labels)=>tReport(labels[k],language);
  const [start,setStart]=useState(""),[end,setEnd]=useState("");
  const [data,setData]=useState<Summary|null>(null);
@@ -38,7 +44,9 @@ export default function ExecutiveDashboardPanel({language,canViewAccounting}:{la
    if(id===sequence.current){if(summary&&Array.isArray(summary.months))setData(summary);else setError("failed");}
   }catch{if(id===sequence.current)setError("failed");}finally{if(id===sequence.current)setBusy(false);}
  }
- return <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-6" aria-label={t("title")}>
+ return <div {...workspaceLanguage(language)} className="min-w-0 space-y-5">
+  <ExecutiveDashboardOverview language={language} permissions={permissions} onNavigate={onNavigate} />
+  <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-6" aria-label={t("title")}>
   <h3 className="text-lg font-bold text-[#10294b]">{t("title")}</h3>
   {!canViewAccounting?<p className="mt-3 text-sm text-slate-600">{t("unavailable")}</p>:<>
    <p className="mt-2 text-sm text-slate-600">{t("note")}</p>
@@ -56,6 +64,7 @@ export default function ExecutiveDashboardPanel({language,canViewAccounting}:{la
       </tbody></table>
      </div>}
    </div>}
+   {onNavigate && <button type="button" onClick={() => onNavigate("General Ledger")} className="mt-4 block min-h-10 w-fit rounded-md px-1 py-2 text-start text-sm font-semibold text-[#193b66] underline underline-offset-4">{t("ledgerLink")}</button>}
   </>}
- </section>;
+ </section></div>;
 }

@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { ledgerCount, ledgerDate } from "@/src/lib/general-ledger-copy";
+import { workspaceLanguage } from "@/src/lib/workspace-navigation";
 import { canViewSourceKind, sourceKinds, type SourceJournalRow, type SourceKind } from "@/src/lib/source-journals";
 
 const copy = {
@@ -55,7 +57,7 @@ const copy = {
     title: "تسوية قيود المصادر المالية", kind: "الحدث المالي", from: "من", to: "إلى", search: "بحث عن الأحداث",
     date: "تاريخ الحدث", reference: "المرجع", source: "مبلغ المصدر", journal: "القيد", status: "الحالة",
     mapping: "إصدار ربط الحسابات", postingDate: "تاريخ القيد (اختياري)", generate: "إنشاء مسودة", pending: "جارٍ التنفيذ…",
-    empty: "لم تُعثر على أحداث في هذه الفترة.", previous: "السابق", next: "التالي", reversal: "القيد العكسي",
+    empty: "لم يتم العثور على أحداث في هذه الفترة.", previous: "السابق", next: "التالي", reversal: "القيد العكسي",
     kinds: ["إيصال الرسوم الدراسية", "رد الرسوم الدراسية", "عكس دفعة الرسوم الدراسية", "صرف منحة جامعية", "إثبات المصروف", "دفع المصروف", "اقتناء أصل", "إهلاك أصل", "استبعاد أصل", "تقدير الرسوم الدراسية", "زيادة الرسوم الدراسية", "تخفيض الرسوم الدراسية", "انتهاء تسوية الرسوم الدراسية"],
     states: { unlinked: "غير مرتبط", draft: "مسودة", submitted: "مقدّم", posted: "مرحّل", reversed: "معكوس", mismatch: "يوجد فرق" },
     errors: {
@@ -130,7 +132,7 @@ export default function SourceJournalsPanel({ language, permissions }: { languag
   }
 
   return (
-    <section dir={language === "KU" || language === "AR" ? "rtl" : "ltr"} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+    <section {...workspaceLanguage(language)} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
       <h3 className="font-semibold text-[#10294b]">{t.title}</h3>
       <form onSubmit={search} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
         <label>{t.kind}
@@ -153,17 +155,17 @@ export default function SourceJournalsPanel({ language, permissions }: { languag
               <th key={heading} scope="col" className="whitespace-nowrap p-2 text-start">{heading}</th>)}</tr></thead>
             <tbody>
               {results.rows.map((row) => <tr key={row.event_id} className="border-t border-slate-200">
-                <td className="p-2"><bdi>{row.event_date}</bdi></td>
+                <td className="p-2"><time dateTime={row.event_date}>{ledgerDate(row.event_date, language)}</time></td>
                 <td className="p-2"><bdi>{row.reference}</bdi></td>
-                <td className="p-2"><bdi>{row.source_amount} {row.source_currency}</bdi></td>
+                <td className="p-2"><bdi dir="ltr">{row.source_amount} {row.source_currency}</bdi></td>
                 <td className="p-2">
-                  {row.journal_id && <><Link className="underline" href={`/journal-entries/${row.journal_id}`}>{row.journal_number}</Link>
-                    <div><bdi>{row.journal_date} · {row.journal_amount} {row.journal_currency}</bdi></div></>}
+                  {row.journal_id && <><Link className="underline" href={`/journal-entries/${row.journal_id}`}><bdi>{row.journal_number}</bdi></Link>
+                    <div>{row.journal_date && <><time dateTime={row.journal_date}>{ledgerDate(row.journal_date, language)}</time>{" · "}</>}<bdi dir="ltr">{row.journal_amount} {row.journal_currency}</bdi></div></>}
                   {row.reversal_id && row.reversal_status && <Link className="block underline" href={`/journal-entries/${row.reversal_id}`}>{t.reversal} · {t.states[row.reversal_status]}</Link>}
                   {row.status === "unlinked" && permissions.includes("accounting.create") &&
                     <button type="button" disabled={busy} onClick={() => generate(row.event_id)} className={buttonClass}>{t.generate}</button>}
                 </td>
-                <td className="p-2">{row.mapping_version ?? "—"}</td>
+                <td className="p-2">{row.mapping_version === null ? "—" : ledgerCount(row.mapping_version, language)}</td>
                 <td className="p-2">{t.states[row.status]}</td>
               </tr>)}
             </tbody>
