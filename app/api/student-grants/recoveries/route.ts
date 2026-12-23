@@ -51,17 +51,20 @@ export async function POST(request: Request) {
     }
     if (!await requirePermission("student_grants", actions[action])) return failure("42501");
     if (!isText(body.reference, 120) || (action === "confirm" && !isDate(body.date)) ||
-      (action === "request" && (!isText(body.reason, 1000) || typeof body.amount !== "string" ||
+      (action === "request" && (!isText(body.reason, 1000) || (body.mode!==undefined&&body.mode!=="cash_recovery"&&body.mode!=="record_void") || typeof body.amount !== "string" ||
       !/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/.test(body.amount) || !/[1-9]/.test(body.amount)))) return failure("22023");
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("transition_student_grant_recovery", {
+    const { data, error } = await supabase.rpc("transition_student_grant_correction", {
       p_action: action,
       p_id: body.id,
       p_amount: action === "request" ? body.amount : null,
       p_reason: action === "request" ? body.reason : null,
       p_reference: body.reference.trim(),
       p_recovered_on: action === "confirm" ? body.date : null,
+      p_mode: action === "request" ? body.mode ?? "cash_recovery" : null,
     });
+    if(error?.message==="GRANT_RECOVERY_ORIGINAL_FUNDING_UNRESOLVED") return NextResponse.json({error:"funding_unresolved"},{status:409});
+    if(error?.message==="GRANT_RECORD_VOID_NOT_AUTHORIZED") return NextResponse.json({error:"void_not_authorized"},{status:409});
     return error ? failure(error.code) : NextResponse.json({ id: data });
   } catch { return failure(); }
 }

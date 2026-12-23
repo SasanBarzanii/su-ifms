@@ -10,6 +10,7 @@ export const BRAND_ASSETS = {
   flag: { src: "/brand/kurdistan-flag.png", width: 330, height: 220 },
 } as const;
 
+export const BRAND_LANGUAGE_COOKIE = "su-ifms-language";
 export const BRAND_LANGUAGE_STORAGE_KEY = "su-ifms:language";
 export const BRAND_WELCOME_STORAGE_KEY = "su-ifms:show-welcome";
 export const BRAND_WELCOME_DURATION_MS = 5000;

@@ -32,6 +32,20 @@ describe("authorized financial registers",()=>{
    expect(readRegisterQuery("https://example.invalid/?report=4&format=exe&start_date=2025-01-01&end_date=2025-12-31")).toBeNull();
    expect(readRegisterQuery("https://example.invalid/?report=33&year=2025")?.filters).toEqual({financial_year:"2025"});
  });
+ it("preserves explicit supplier report date bases in filters and localized exports",()=>{
+   const url="https://example.invalid/?report=26&start_date=2025-01-01&end_date=2025-02-28";
+   expect(readRegisterQuery(url)?.filters.date_basis).toBe("accounting");
+   expect(readRegisterQuery(url+"&date_basis=confirmation")?.filters.date_basis).toBe("confirmation");
+   expect(readRegisterQuery(url+"&date_basis=unknown")).toBeNull();
+   expect(readRegisterQuery(url.replace("report=26","report=29")+"&date_basis=confirmation")).toBeNull();
+   const report=reportRegisters.find(x=>x.n===26)!;
+   const row={date_basis:"accounting",transaction_date:"2025-01-31",confirmation_date:"2025-02-01",journal_amount:"-20.005"};
+   const csv=encodeRegisterCsv(report,[row],"EN");
+   expect(csv).toContain('"Accounting date"');
+   expect(csv).toContain('"2025-02-01"');
+   expect(csv).toContain('"-20.005"');
+   expect(printRegisterHtml(report,[row],{date_basis:"accounting"},"AR")).toContain("التاريخ المحاسبي");
+ });
  it("escapes report data for localized, branded printable HTML",()=>{
    const report=reportRegisters.find(x=>x.n===4)!;
    const page=printRegisterHtml(report,[{account_name:"<bad>"}],{start_date:"2025-01-01"},"AR");

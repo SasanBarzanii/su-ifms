@@ -128,6 +128,8 @@ DECLARE
  v_report jsonb; v_register jsonb;v_receipt jsonb;v_receipts jsonb;v_requests jsonb;v_self_denied boolean:=false;
  v_i integer;v_execution uuid;v_settlement uuid;
  v_mapping uuid; v_journal uuid; v_source_rows jsonb;
+ report_no integer; report_day date; report_row jsonb; collected numeric; corrected numeric; net numeric;
+
  -- Anchor the synthetic plan to enrollment rather than the CI runner's date.
  v_enrollment_date constant date := DATE '2026-12-22';
 BEGIN
@@ -353,6 +355,29 @@ BEGIN
   RAISE EXCEPTION 'Receipt pagination/correction totals did not reconcile: %',v_report;
  END IF;
 
+
+ -- Compare all operational Tuition movement reports with the receipt
+ -- register, using both the original receipt day and the correction day.
+ FOREACH report_no IN ARRAY ARRAY[15,20,21,22] LOOP
+  collected:=0; corrected:=0; net:=0;
+  FOR report_day IN SELECT DISTINCT d FROM unnest(ARRAY[DATE '2026-12-22',CURRENT_DATE]) d LOOP
+   v_report:=public.get_operational_report_page(report_no,jsonb_build_object('start_date',report_day,'end_date',report_day),100,0);
+   FOR report_row IN SELECT value FROM jsonb_array_elements(v_report->'rows') LOOP
+    IF report_row->>'currency' IS DISTINCT FROM 'IQD' OR report_row->>'dimension' IS DISTINCT FROM
+      (CASE report_no WHEN 20 THEN 'Faculty of Science' WHEN 21 THEN 'Computer Science'
+        WHEN 22 THEN '2026-2027' ELSE to_char(report_day,'YYYY-MM') END) THEN
+     RAISE EXCEPTION 'Tuition report % lost its recorded dimension or currency: %',report_no,report_row;
+    END IF;
+    collected:=collected+(report_row->>'collected_amount')::numeric;
+    corrected:=corrected+(report_row->>'corrected_amount')::numeric;
+    net:=net+(report_row->>'net_collected')::numeric;
+   END LOOP;
+  END LOOP;
+  IF collected IS DISTINCT FROM 4000 OR corrected IS DISTINCT FROM 2000 OR net IS DISTINCT FROM 2000 THEN
+   RAISE EXCEPTION 'Tuition report % did not reconcile with 4,000 receipts and 2,000 effective corrections: %, %, %',
+    report_no,collected,corrected,net;
+  END IF;
+ END LOOP;
 
  v_receipts:=public.get_tuition_receipt_register(NULL,'2026-2027',NULL,NULL);
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_receipts->'by_currency') x

@@ -16,12 +16,12 @@ INSERT INTO public.institutional_policy_settings(
 INSERT INTO public.permissions(module,action,description) VALUES
  ('student_finance','view','synthetic student finance test'),('student_finance','create','synthetic student finance test'),
  ('student_finance','edit','synthetic student finance test'),('student_finance','archive','synthetic student finance test'),
- ('student_finance','manage_enrollments','synthetic student finance test'),('student_finance','view_audit','synthetic student finance test')
+ ('student_finance','manage_enrollments','synthetic student finance test'),('student_finance','view_audit','synthetic student finance test'),('audit','view','synthetic audit test')
 ON CONFLICT(module,action) DO NOTHING;
 INSERT INTO public.roles(name,description) VALUES('student-finance-editor-test','synthetic'),('student-finance-viewer-test','synthetic');
 INSERT INTO public.role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
-WHERE r.name='student-finance-editor-test' AND p.module='student_finance';
+WHERE r.name='student-finance-editor-test' AND (p.module='student_finance' OR (p.module='audit' AND p.action='view'));
 INSERT INTO public.role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
 WHERE r.name='student-finance-viewer-test' AND p.module='student_finance' AND p.action='view';
@@ -33,7 +33,7 @@ SELECT 'bbbbbbbb-5000-4000-8000-000000000002',id FROM public.roles WHERE name='s
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','bbbbbbbb-5000-4000-8000-000000000001',true);
 DO $student_workflow$
-DECLARE v_student uuid; v_old_enrollment uuid; v_new_enrollment uuid; v_count integer; v_rejected boolean:=false;
+DECLARE v_student uuid; v_old_enrollment uuid; v_new_enrollment uuid; v_count integer; v_rejected boolean:=false; v_audit jsonb; v_audit_next jsonb;
 BEGIN
  IF NOT public.has_permission('student_finance','create') OR NOT public.has_permission('student_finance','manage_enrollments') THEN
   RAISE EXCEPTION 'Student editor permissions missing';
@@ -71,6 +71,14 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.student_enrollments WHERE student_id=v_student) THEN
   RAISE EXCEPTION 'Archiving removed enrollment history';
  END IF;
+ v_audit:=public.student_finance_audit_page(v_student,0,1);
+ v_audit_next:=public.student_finance_audit_page(v_student,1,1);
+ IF (v_audit->>'count')::int<5 OR (v_audit->>'count') IS DISTINCT FROM (v_audit_next->>'count')
+   OR jsonb_array_length(v_audit->'rows')<>1 OR jsonb_array_length(v_audit_next->'rows')<>1
+   OR jsonb_array_length(public.student_finance_audit_page(v_student,100,1)->'rows')<>0
+   OR (v_audit->'rows'->0) ?| ARRAY['old_values','new_values','user_id','ip_address'] THEN
+  RAISE EXCEPTION 'Student audit pagination did not preserve totals, order, or metadata-only privacy';
+ END IF;
 END;
 $student_workflow$;
 RESET ROLE;
@@ -101,6 +109,10 @@ BEGIN
  BEGIN PERFORM public.archive_student_record((SELECT id FROM public.students WHERE student_number='SU-TEST-001'));
  EXCEPTION WHEN insufficient_privilege THEN v_rejected:=true; END;
  IF NOT v_rejected THEN RAISE EXCEPTION 'Viewer without archive permission archived student'; END IF;
+ v_rejected:=false;
+ BEGIN PERFORM public.student_finance_audit_page((SELECT id FROM public.students WHERE student_number='SU-TEST-001'),0,25);
+ EXCEPTION WHEN insufficient_privilege THEN v_rejected:=true;END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'Ordinary student viewer could read restricted student audit metadata';END IF;
 END;
 $read_only$;
 RESET ROLE;

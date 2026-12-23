@@ -12,6 +12,23 @@ describe("Student grant programme API",()=>{
   const r=await GET();
   expect(r.status).toBe(403); expect(createClientMock).not.toHaveBeenCalled();
  });
+ it("finds an older grant payment by reference and pages all three registers independently",async()=>{
+  function page(count:number,data:object[]){
+   const query={select:vi.fn(),order:vi.fn(),or:vi.fn(),eq:vi.fn(),range:vi.fn().mockResolvedValue({data,error:null,count})};
+   for(const f of [query.select,query.order,query.or,query.eq])f.mockReturnValue(query);
+   return query;
+  }
+  const programs=page(120,[]),awards=page(80,[]),payments=page(31,[{id:"historical"}]);
+  const routes: Record<string,unknown>={student_grant_programs:programs,student_grant_awards:awards,student_grant_disbursements:payments};
+  const from=vi.fn((table:string)=>routes[table]);const rpc=vi.fn().mockResolvedValue({data:{},error:null});
+  createClientMock.mockResolvedValue({from,rpc});
+  const response=await GET(new Request("http://localhost/api/student-grants?programPage=2&awardPage=4&paymentPage=2&paymentQ=reference-abc&awardStatus=pending"));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({disbursements:[{id:"historical"}],counts:{program:120,award:80,payment:31}});
+  expect(programs.range).toHaveBeenCalledWith(25,49);expect(awards.range).toHaveBeenCalledWith(75,99);
+  expect(awards.eq).toHaveBeenCalledWith("status","pending");expect(payments.range).toHaveBeenCalledWith(25,49);
+  expect(payments.or).toHaveBeenCalledWith("payment_reference.ilike.%reference-abc%,source_reference.ilike.%reference-abc%");
+ });
  it("rejects malformed programme details before database access",async()=>{
   const r=await POST(new Request("http://localhost/api/student-grants",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({program_code:"",name:""})}));
   expect(r.status).toBe(400); expect(createClientMock).not.toHaveBeenCalled();

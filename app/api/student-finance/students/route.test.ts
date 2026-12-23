@@ -8,15 +8,17 @@ beforeEach(()=>{vi.clearAllMocks();requirePermissionMock.mockResolvedValue(true)
 describe("student finance students API",()=>{
  it("searches stored Sorani and Arabic names without changing the result fields",async()=>{
   const query={
-   select:vi.fn().mockReturnThis(),order:vi.fn().mockReturnThis(),limit:vi.fn().mockReturnThis(),
-   is:vi.fn().mockReturnThis(),or:vi.fn().mockResolvedValue({data:[{...valid,full_name_ku:"ئاری",full_name_ar:"آري"}],error:null}),
+   select:vi.fn().mockReturnThis(),order:vi.fn().mockReturnThis(),range:vi.fn().mockResolvedValue({data:[{...valid,full_name_ku:"ئاری",full_name_ar:"آري"}],error:null,count:30}),
+   is:vi.fn().mockReturnThis(),or:vi.fn().mockReturnThis(),
   };
   createClientMock.mockResolvedValue({from:vi.fn().mockReturnValue(query)});
-  const url=new URL("http://localhost/api/student-finance/students");url.searchParams.set("q","ئاری");
+  const url=new URL("http://localhost/api/student-finance/students");url.searchParams.set("q","ئاری");url.searchParams.set("page","2");
   const response=await GET(new Request(url));
   expect(response.status).toBe(200);
   expect(query.or).toHaveBeenCalledWith("student_number.ilike.%ئاری%,full_name.ilike.%ئاری%,full_name_ku.ilike.%ئاری%,full_name_ar.ilike.%ئاری%");
-  expect((await response.json()).students[0]).toMatchObject({full_name:valid.full_name,full_name_ku:"ئاری",full_name_ar:"آري"});
+  expect(query.range).toHaveBeenCalledWith(25,49);
+  const result=await response.json();expect(result).toMatchObject({count:30,page:2});
+  expect(result.students[0]).toMatchObject({full_name:valid.full_name,full_name_ku:"ئاری",full_name_ar:"آري"});
  });
  it("requires both student creation and enrollment permissions",async()=>{
   requirePermissionMock.mockResolvedValueOnce(false);

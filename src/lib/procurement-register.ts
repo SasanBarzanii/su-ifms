@@ -20,7 +20,9 @@ export type PurchaseOrderRegisterRow = {
 export type ExchangeRateRegisterRow = {
   id: string;
   currency_code: string;
-  rate_to_iqd: string;
+  rate_to_iqd: string | null;
+  target_currency_code?: string;
+  conversion_rate?: string | null;
   rate_type: string;
   source: string;
   effective_date: string;
@@ -62,9 +64,9 @@ export function filterExchangeRateRegisterRows(
 ) {
   const query = filters.search.trim().toLowerCase();
   return rows.filter((row) => {
-    const haystack = `${row.currency_code} ${row.rate_to_iqd} ${row.rate_type} ${row.source} ${row.created_by}`.toLowerCase();
+    const haystack = `${row.currency_code} ${row.target_currency_code ?? ""} ${row.conversion_rate ?? row.rate_to_iqd ?? ""} ${row.rate_type} ${row.source} ${row.created_by}`.toLowerCase();
     return (!query || haystack.includes(query))
-      && (filters.currency === "all" || row.currency_code === filters.currency)
+      && (filters.currency === "all" || row.currency_code === filters.currency || row.target_currency_code === filters.currency)
       && (!filters.effectiveFrom || row.effective_date >= filters.effectiveFrom)
       && (!filters.effectiveTo || row.effective_date <= filters.effectiveTo);
   });

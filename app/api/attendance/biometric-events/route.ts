@@ -3,15 +3,23 @@ import {createClient} from "@/src/lib/supabase-server";
 import {requirePermission} from "@/src/lib/authorization";
 const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const timeOk=(v:unknown)=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(v)&&!Number.isNaN(Date.parse(v));
-export async function GET(){
+export async function GET(request:Request){
  try{
   if((!(await requirePermission("attendance","import_device_events"))&&!(await requirePermission("attendance","review_device_events")))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance and HR view permissions are required."},{status:403});
-  const s=await createClient(),[e,d]=await Promise.all([
-   s.from("attendance_biometric_events").select("id,sync_run_id,device_id,source_event_key,device_user_key,occurred_at,event_kind,mapping_id,employee_id,event_status,received_at").order("occurred_at",{ascending:false}).limit(1000),
-   s.from("attendance_biometric_event_decisions").select("event_id,decision,decision_note,decided_by,decided_at").limit(1000)
-  ]);
-  if(e.error||d.error)throw e.error||d.error;const decisions=new Map((d.data??[]).map(x=>[x.event_id,x]));
-  return NextResponse.json({success:true,events:(e.data??[]).map(x=>({...x,decision:decisions.get(x.id)??null}))},{headers:{"Cache-Control":"no-store"}});
+  const page=new URL(request.url).searchParams.get("page")??"1";
+  if(!/^[1-9]\d{0,4}$/.test(page)||Number(page)>20000) return NextResponse.json({error:"Invalid biometric event page."},{status:400});
+  const client=await createClient(),offset=(Number(page)-1)*50;
+  const events=await client.from("attendance_biometric_events")
+   .select("id,sync_run_id,device_id,source_event_key,device_user_key,occurred_at,event_kind,mapping_id,employee_id,event_status,received_at")
+   .order("occurred_at",{ascending:false}).order("id",{ascending:false}).range(offset,offset+50);
+  if(events.error) throw events.error;
+  const rows=(events.data??[]).slice(0,50);
+  const decisions=rows.length?await client.from("attendance_biometric_event_decisions")
+   .select("event_id,decision,decision_note,decided_by,decided_at").in("event_id",rows.map(row=>row.id)):null;
+  if(decisions?.error) throw decisions.error;
+  const byEvent=new Map((decisions?.data??[]).map(row=>[row.event_id,row]));
+  return NextResponse.json({success:true,events:rows.map(row=>({...row,decision:byEvent.get(row.id)??null})),
+   has_more:(events.data?.length??0)>50},{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Biometric event lookup failed.");return NextResponse.json({error:"Unable to retrieve biometric events."},{status:500});}
 }
 export async function POST(request:Request){

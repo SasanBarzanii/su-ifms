@@ -730,6 +730,7 @@ export default function Home() {
                 canView={(permissions?.includes("student_grants.view") ?? false) && (permissions?.includes("student_finance.view") ?? false)}
                 canManagePrograms={permissions?.includes("student_grants.manage_programs") ?? false}
                 canAward={permissions?.includes("student_grants.award") ?? false}
+                canApproveAwards={permissions?.includes("student_grants.approve_awards") ?? false}
                 canRecordDisbursements={permissions?.includes("student_grants.record_disbursements") ?? false}
                 canRequestRecovery={permissions?.includes("student_grants.request_recovery") ?? false}
                 canApproveRecovery={permissions?.includes("student_grants.approve_recovery") ?? false}

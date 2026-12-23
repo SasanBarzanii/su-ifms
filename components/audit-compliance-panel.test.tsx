@@ -1,7 +1,7 @@
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import AuditCompliancePanel from "./audit-compliance-panel";
+import AuditCompliancePanel, {AuditRecordIdentifier} from "./audit-compliance-panel";
 import { auditActionLabel, auditDescriptionLabel } from "@/src/lib/audit-display";
 
 type Props = ComponentProps<typeof AuditCompliancePanel>;
@@ -44,4 +44,22 @@ describe("Localized audit evidence", () => {
     expect(auditDescriptionLabel("UPDATE operation on accounting_periods", "AR")).toBe("حُدّث سجل في الفترات المحاسبية.");
     expect(auditDescriptionLabel("Operator note as entered", "KU")).toBe("Operator note as entered");
   });
+});
+
+it("offers complete module filters and administration-only scope",()=>{
+ const global=renderToStaticMarkup(createElement(AuditCompliancePanel,{language:"AR"}));
+ for(const code of ["policy_settings","reports","attendance","student_grants"])expect(global).toContain(`value="${code}"`);
+ const admin=renderToStaticMarkup(createElement(AuditCompliancePanel,{language:"AR",scope:"administration"}));
+ expect(admin).toContain('value="policy_settings"');
+ expect(admin).toContain('value="settings_users"');
+ expect(admin).not.toContain('value="payroll"');
+ expect(admin).toContain("البحث في أحداث التدقيق");
+});
+
+it("shows complete, selectable audit IDs in RTL",()=>{
+ const id="cccccccc-7700-4000-8000-000000000003";
+ const html=renderToStaticMarkup(createElement(AuditRecordIdentifier,{id,label:"معرّف السجل",copyLabel:"نسخ",onCopy:()=>{}}));
+ expect(html).toContain(id);
+ expect(html).toContain('dir="ltr"');
+ expect(html).toContain('aria-label="نسخ: معرّف السجل"');
 });

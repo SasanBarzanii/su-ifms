@@ -241,6 +241,13 @@ BEGIN
 END
 $matching$;
 
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE r.name IN ('test_match_maker','test_match_reviewer')
+  AND ((p.module='reports' AND p.action IN ('view','view_procurement'))
+    OR (p.module='expenses' AND p.action IN ('pay','confirm_payment')))
+ON CONFLICT DO NOTHING;
+
 -- A separate order with budget enforcement uses the real commitment/spend/release workflow.
 INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,
  created_by,approved_by,approved_at,approval_reference)
@@ -267,6 +274,8 @@ DECLARE
  invoice uuid;
  incomplete_invoice uuid;
  close_id uuid;
+ payment uuid;
+ settled jsonb;
  close_payload jsonb:='{"reference":"TEST-CLOSE","evidence":"SYNTHETIC-CLOSE-RECONCILIATION"}';
  decision_payload jsonb;
  entry jsonb;
@@ -349,6 +358,17 @@ BEGIN
     CURRENT_DATE,NULL,1,'IQD',supplier,po,'TEST-CLOSE-003','TEST-EVIDENCE');
    RAISE EXCEPTION 'A new invoice was admitted after financial closure';
  EXCEPTION WHEN check_violation THEN IF SQLERRM<>'expense_order_financially_closed' THEN RAISE; END IF; END;
+ -- Financial closure still permits settlement of an existing approved invoice.
+ PERFORM set_config('request.jwt.claim.sub',reviewer::text,true);
+ payment:=public.record_expense_payment(invoice,99,'IQD',CURRENT_DATE,'cash','TEST-CLOSE-PAID',NULL);
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ PERFORM public.decide_expense_payment(invoice,payment,'confirmed','TEST-CLOSE-SETTLED');
+ settled:= public.get_operational_report_page(28,jsonb_build_object('start_date',CURRENT_DATE,'end_date',CURRENT_DATE),10,0);
+ IF (settled->>'count')::int IS DISTINCT FROM 1 OR settled->'rows'->0->>'po_number' IS DISTINCT FROM 'TEST-CLOSE-PO'
+    OR settled->'rows'->0->>'date_basis' IS DISTINCT FROM 'accounting'
+    OR (settled->'totals'->'source_by_currency'->>'IQD')::numeric IS DISTINCT FROM 99 THEN
+    RAISE EXCEPTION 'Linked order settlement was not reconciled in report 28 after closure';
+ END IF;
  RESET ROLE;
  IF NOT EXISTS(SELECT FROM private.budget_allocations WHERE id=allocation AND spent=99 AND committed=0 AND reserved=0)
     OR (SELECT count(*) FROM private.budget_source_events

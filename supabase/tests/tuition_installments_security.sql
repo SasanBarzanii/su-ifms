@@ -163,7 +163,7 @@ SELECT set_config('test.tuition_policy_setting_id',(SELECT id::text FROM public.
 SELECT set_config('test.tuition_adjustment_policy_setting_id',(SELECT id::text FROM public.institutional_policy_settings WHERE setting_key='tuition.adjustments' AND version=9002),true);
 SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
 DO $workflow$
-DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;inst2 uuid;pay uuid;expiring_increase uuid;expiring_discount uuid;generated_increase uuid;payment_key uuid:=gen_random_uuid();req uuid;req2 uuid;req3 uuid;receipt jsonb;rep jsonb;register jsonb;policy_options jsonb;rejected boolean;
+DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;inst2 uuid;pay uuid;target_enrollment uuid;dates_error boolean;report_number integer;expiring_increase uuid;expiring_discount uuid;generated_increase uuid;payment_key uuid:=gen_random_uuid();req uuid;req2 uuid;req3 uuid;receipt jsonb;rep jsonb;register jsonb;policy_options jsonb;rejected boolean;
 BEGIN
  sid:=public.create_student_record('TUITION-TEST-1','Tuition Test Student',NULL,NULL,NULL,NULL,DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',DATE '2026-09-15',true);
  sch:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Bachelor','morning',1000000,'IQD',DATE '2026-09-01',NULL,'Synthetic test schedule');
@@ -338,7 +338,79 @@ BEGIN
  IF NOT rejected THEN RAISE EXCEPTION 'Authenticated client updated an issued receipt';END IF;
  rejected:=false;BEGIN DELETE FROM public.tuition_payments WHERE id=pay;EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Authenticated client deleted an issued receipt';END IF;
+
+ -- An actual dated receipt cannot be created for a day that hasn't occurred.
+ dates_error:=false;
+ BEGIN
+  PERFORM public.record_tuition_payment(inst2,100,CURRENT_DATE+1,'cash','SYNTHETIC-FUTURE-RECEIPT',gen_random_uuid());
+ EXCEPTION WHEN SQLSTATE 'PA003' THEN dates_error:=true;END;
+ IF NOT dates_error THEN RAISE EXCEPTION 'Accepted an actual cash receipt dated tomorrow';END IF;
+
+ -- Effective choices must be resolved across the approved history, independent of management page.
+ rep:=public.get_tuition_assessment_choices(sid2,0,1);
+ IF rep->'schedule'->>'id' IS DISTINCT FROM sch2::text OR (rep->>'plan_count')::int<2
+    OR jsonb_array_length(rep->'plans')<>1 THEN
+  RAISE EXCEPTION 'Student selection did not resolve the effective schedule and independently paginate choices: %',rep;
+ END IF;
+ IF (public.get_tuition_assessment_choices(sid2,1,1)->'plans'->0->>'id') IS NULL THEN
+  RAISE EXCEPTION 'An eligible plan was unavailable on the next page';END IF;
+
+ -- Editing an enrollment must not recast its already assessed department in the
+ -- receipt, operational register or any Tuition financial report.
+ SELECT enrollment_id INTO target_enrollment FROM public.student_tuition_accounts WHERE id=acc;
+ PERFORM public.update_student_enrollment(target_enrollment,'2026-2027','Faculty of Science','Revised Student Directory Department',
+    'Bachelor','morning',DATE '2026-09-15',NULL,true);
+ IF public.get_tuition_receipt(pay)->>'department_name' IS DISTINCT FROM 'Computer Science' THEN
+  RAISE EXCEPTION 'Issued receipt changed department after a Student Finance enrollment edit';END IF;
+ rep:=public.get_tuition_receipt_register_page('CASH-DOES-NOT-MATCH','2026-2027',NULL,NULL,0,1);
+ IF (rep->>'count')::int<>0 THEN RAISE EXCEPTION 'Receipt register search did not filter';END IF;
+ rep:=public.get_tuition_receipt_register_page(receipt->>'receipt_number','2026-2027',NULL,NULL,0,1);
+ IF (rep->>'count')::int<>1 OR rep->'rows'->0->>'department_name' IS DISTINCT FROM 'Computer Science' THEN
+  RAISE EXCEPTION 'Paged receipt did not preserve the assessed department';END IF;
+ rep:=public.get_tuition_receipt_register_page(NULL,'2026-2027',NULL,NULL,1,1);
+ IF (rep->>'count')::int<>1 OR jsonb_array_length(rep->'rows')<>0 THEN
+  RAISE EXCEPTION 'Receipt page did not expose a stable total';END IF;
+ rep:=public.get_tuition_register_page('TUITION-TEST-1','2026-2027',NULL,NULL,NULL,NULL,0,1);
+ IF (rep->>'count')::int<2 OR jsonb_array_length(rep->'rows')<>1 OR rep->'rows'->0->>'department_name' IS DISTINCT FROM 'Computer Science' THEN
+  RAISE EXCEPTION 'Paged installments did not preserve the assessed department or stable total';END IF;
+ IF public.get_tuition_register_page('TUITION-TEST-1','2026-2027',NULL,NULL,NULL,NULL,1,1)->'rows'->0->>'installment_id'
+  IS NOT DISTINCT FROM rep->'rows'->0->>'installment_id' THEN
+  RAISE EXCEPTION 'Next installments page repeated the first row';END IF;
+ FOR report_number IN 15..23 LOOP
+  rep:=public.get_tuition_financial_report_page(report_number,NULL,NULL,'2026-2027',1,0);
+  IF (rep->>'count')::int<1 OR jsonb_array_length(rep->'rows')<>1
+    OR jsonb_typeof(rep->'totals'->'by_currency')<>'array'
+    OR rep->'rows'->0->>'department_name' IS DISTINCT FROM 'Computer Science' THEN
+   RAISE EXCEPTION 'Tuition report % used an unpinned classification or missing complete totals: %',report_number,rep;
+  END IF;
+ END LOOP;
+ PERFORM set_config('test.future_tuition_installment',inst2::text,true);
+
 END;$workflow$;
+RESET ROLE;
+-- Simulate a receipt imported by the old implementation without modifying it.
+INSERT INTO public.tuition_payments(receipt_number,installment_id,amount,currency,payment_date,payment_method,received_by)
+SELECT 'SYNTHETIC-LEGACY-FUTURE-TUITION',i.id,100,i.currency,CURRENT_DATE+1,'cash','bbbbbbbb-6000-4000-8000-000000000001'
+FROM public.tuition_installments i WHERE i.id=current_setting('test.future_tuition_installment')::uuid;
+SET LOCAL ROLE authenticated;
+DO $future_legacy$
+DECLARE p uuid:=current_setting('test.future_tuition_installment')::uuid; result jsonb; entry jsonb; blocked boolean:=false;
+BEGIN
+ result:=public.get_tuition_register_page(NULL,'2026-2027',NULL,NULL,NULL,NULL,0,25);
+ SELECT x INTO entry FROM jsonb_array_elements(result->'rows') x WHERE x->>'installment_id'=p::text;
+ IF entry IS NULL OR (entry->>'paid_amount')::numeric IS DISTINCT FROM 0 OR entry->>'future_receipt_needs_review' IS DISTINCT FROM 'true' THEN
+  RAISE EXCEPTION 'Legacy future receipt changed current paid amount or was not flagged';END IF;
+ result:=public.get_tuition_receipt_register_page('SYNTHETIC-LEGACY-FUTURE-TUITION',NULL,NULL,NULL,0,5);
+ IF result->'rows'->0->>'receipt_status' IS DISTINCT FROM 'future_dated' THEN
+  RAISE EXCEPTION 'Historical receipt was removed or not labeled';END IF;
+ result:=public.get_tuition_financial_report_page(17,CURRENT_DATE+1,CURRENT_DATE+1,NULL,10,0);
+ IF (result->>'count')::int<>0 THEN RAISE EXCEPTION 'Future receipt was treated as cash already collected';END IF;
+ BEGIN
+  PERFORM public.record_tuition_payment(p,10,CURRENT_DATE,'cash','SYNTHETIC-UNRESOLVED-LEGACY-RECEIPT',gen_random_uuid());
+ EXCEPTION WHEN SQLSTATE 'PA004' THEN blocked:=true;END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Unresolved legacy receipt allowed additional collection';END IF;
+END;
+$future_legacy$;
 RESET ROLE;
 DO $audit$
 DECLARE pay uuid:=current_setting('test.tuition_payment_id')::uuid;

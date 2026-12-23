@@ -178,10 +178,12 @@ try {
 
   const testNames = [
     "audit_logs_privilege_hardening.sql",
+    "audit_register_scope_and_snapshots.sql",
     "organizational_identity_foundation.sql",
     "planned_budget_read_security.sql",
     "budget_management_security.sql",
     "fixed_assets_security.sql",
+    "exchange_rate_pair_ledger.sql",
     "student_finance_security.sql",
     "student_academic_options_integrity.sql",
     "student_grants_security.sql",
@@ -192,6 +194,7 @@ try {
     "settings_users_admin_security.sql",
     "settings_user_review_pagination.sql",
     "institutional_policy_settings_security.sql",
+    "institutional_policy_effective_indicators.sql",
     "institutional_policy_import_security.sql",
     "procurement_creation_audit.sql",
     "procurement_supplier_policy_fail_closed.sql",

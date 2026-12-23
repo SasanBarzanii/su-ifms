@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect,useRef, useState, type FormEvent } from "react";
-import { mayReadRegister,mayExportRegister,reportRegisters,reportFields,registerCell,tReport } from "@/src/lib/reporting-workspace";
+import { mayReadRegister,mayExportRegister,reportRegisters,reportFields,registerCell,tReport,isSettlementDateReport,settlementDateBases } from "@/src/lib/reporting-workspace";
 
 import {isStatementNumber,statementError,statementExportLimit,statementUsesAsOf} from "@/src/lib/reports/statement-setup";
 import FinancialCatalogue from "@/components/financial-catalogue";
@@ -19,6 +19,8 @@ const labels = {
  failure:["The report could not be generated. Try again or contact your administrator.","ڕاپۆرت دروست نەبوو. دووبارە هەوڵ بدە یان پەیوەندی بە بەڕێوەبەرەوە بکە.","تعذّر إنشاء التقرير. أعد المحاولة أو اتصل بالمسؤول."],
  csv:["Download CSV","داگرتنی CSV","تنزيل CSV"], print:["Print / Save as PDF","چاپکردن / پاشەکەوتکردن وەک PDF","طباعة / حفظ PDF"],
  limit:["Select a date range with no more than 100 records to export the full result.","بۆ هەناردەکردنی هەموو ئەنجامەکان، مەودایەک هەڵبژێرە کە لە ١٠٠ تۆمار زیاتر نەبێت.","اختر نطاقاً لا يتجاوز 100 سجل لتصدير النتيجة كاملة."],
+ sourceTotals:["Net confirmed amount by transaction currency","کۆی پاکی بڕی پشتڕاستکراو بەپێی دراوی مامەڵە","صافي المبلغ المؤكد بحسب عملة المعاملة"],
+ postedTotals:["Net linked posted amount by ledger currency","کۆی پاکی بڕی تۆمارکراو بەپێی دراوی دەفتەر","صافي المبلغ المرحّل المرتبط بحسب عملة الأستاذ"],
  count:["Matching records","تۆمارە گونجاوەکان","السجلات المطابقة"], page:["Page","لاپەڕە","الصفحة"],
  next:["Next","دواتر","التالي"], previous:["Previous","پێشوو","السابق"],
  movements:["These are recorded movements and registers, not certified financial statements. No currency is assumed for historical ledger amounts.","ئەمە جوڵە و تۆمارە تۆمارکراوەکانن، نەک بڕوانامەی دارایی. پارەی بڕەکانی مێژوویی مەزەندە ناکرێت.","هذه حركات وسجلات مثبتة وليست قوائم مالية معتمدة. لا تُفترض عملة لمبالغ دفتر الأستاذ التاريخية."],
@@ -26,6 +28,11 @@ const labels = {
 } as const;
 
 type Result={version?:number;rows:Record<string,unknown>[];count:number;provisional:boolean;totals:Record<string,unknown>};
+function currencyTotals(value:unknown) {
+ return value&&typeof value==="object"&&!Array.isArray(value)
+  ? Object.entries(value).filter((entry):entry is [string,string]=>/^[A-Z]{3}$/.test(entry[0])&&typeof entry[1]==="string"&&/^-?\d+(\.\d+)?$/.test(entry[1]))
+  : [];
+}
 const pageSize=100;
 const input="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 const button="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50";
@@ -35,6 +42,8 @@ export default function FinancialRegisterPanel({language,permissions}:{language:
  const reports=reportRegisters.filter(r=>mayReadRegister(r,permissions));
  const [reportNumber,setReportNumber]=useState<number|null>(null);
  const report=reports.find(r=>r.n===reportNumber)??reports[0];
+ const settlementReport=!!report&&isSettlementDateReport(report.n);
+ const [dateBasis,setDateBasis]=useState<keyof typeof settlementDateBases>("accounting");
  const statement=!!report&&isStatementNumber(report.n);
  const onlyEnd=!!report&&([29,45].includes(report.n)||statementUsesAsOf(report.n));
  const exportLimit=statement?statementExportLimit:100;
@@ -59,6 +68,7 @@ export default function FinancialRegisterPanel({language,permissions}:{language:
  if(report?.domain==="budget")param.set("year",year);
  else{param.set("start_date",onlyEnd?end:start);param.set("end_date",end);}
  if(report?.domain==="payroll")param.set("unit",unit);
+ if(settlementReport)param.set("date_basis",dateBasis);
  if(statement&&version)param.set("statement_version",version);
  const filterKey=param.toString();
  const visible=result?.query===filterKey?result:null;
@@ -96,6 +106,11 @@ export default function FinancialRegisterPanel({language,permissions}:{language:
        {reports.map(x=><option key={x.n} value={x.n}>{tReport(x.name,language)}</option>)}
       </select>
     </label>
+    {settlementReport&&<label className="text-sm">{tReport(reportFields.date_basis,language)}
+      <select className={input} value={dateBasis} onChange={e=>{reset();setDateBasis(e.target.value as keyof typeof settlementDateBases);}}>
+        {Object.entries(settlementDateBases).map(([key,title])=><option key={key} value={key}>{tReport(title,language)}</option>)}
+      </select>
+    </label>}
     {statement&&<label className="text-sm">{tReport(reportFields.statement_version,language)} ({tReport(["optional","ئارەزوومەندانە","اختياري"],language)})<input className={input} dir="ltr" inputMode="numeric" pattern="[1-9][0-9]{0,8}" maxLength={9} value={version} onChange={e=>{reset();setVersion(e.target.value);}}/></label>}
     {report.domain==="payroll"&&<label className="text-sm">{t("unit")}<select required className={input} value={unit} onChange={e=>{reset();setUnit(e.target.value);}}><option value="">{t("chooseUnit")}</option>{units.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select></label>}
     {report.domain==="budget"
@@ -116,6 +131,12 @@ export default function FinancialRegisterPanel({language,permissions}:{language:
      {canExport&&visible.data.count>0&&visible.data.count<=exportLimit&&<a className={button} href={"/api/financial-reports/register?"+xlsxQuery}>{t("excel")}</a>}
      {canExport&&visible.data.count>exportLimit&&<p className="text-xs text-amber-800">{t("limit")}</p>}
     </div>
+    {settlementReport&&visible.data.count>0&&<dl className="mb-3 grid gap-2 text-sm sm:grid-cols-2">
+      {([["sourceTotals","source_by_currency"],["postedTotals","posted_by_currency"]] as const).map(([label,key])=><div className="rounded border p-2" key={key}>
+        <dt className="font-medium">{t(label)}</dt>
+        <dd>{currencyTotals(visible.data.totals?.[key]).map(([currency,total])=><bdi key={currency} className="me-3">{total} {currency}</bdi>)}</dd>
+      </div>)}
+    </dl>}
     {visible.data.provisional&&<p className="mb-3 text-sm text-amber-800">{t("provisional")}</p>}
     {visible.data.rows.length===0?<p className="text-sm">{t("none")}</p>:<div className="max-w-full overflow-x-auto">
      <table className="min-w-full whitespace-nowrap text-start text-sm">

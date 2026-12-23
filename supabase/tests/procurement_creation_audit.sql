@@ -30,7 +30,8 @@ FROM public.roles r
 CROSS JOIN public.permissions p
 WHERE r.name = 'procurement-audit-test-role'
   AND (p.module, p.action) IN (
-    ('procurement', 'view'), ('procurement', 'create'), ('audit', 'view')
+    ('procurement', 'view'), ('procurement', 'create'), ('audit', 'view'),
+    ('reports','view'), ('reports','view_procurement')
   );
 
 INSERT INTO public.user_roles (user_id, role_id)
@@ -93,6 +94,7 @@ DO $assert_procurement_creation_events$
 DECLARE
   v_supplier_id uuid;
   v_po_id uuid;
+  v_report jsonb;
   v_rejected boolean;
   v_before_count bigint;
   v_after_count bigint;
@@ -118,24 +120,9 @@ BEGIN
         AND module = 'procurement'
         AND table_name = 'suppliers'
         AND created_at IS NOT NULL
-        AND description = 'Supplier created'
-        AND new_values = '{"supplier_code":"LOCAL-AUDIT-SUPPLIER"}'::jsonb)
+        AND description = 'Supplier created')
      <> 1 THEN
     RAISE EXCEPTION 'supplier insert did not create exactly one correctly attributed audit event';
-  END IF;
-
-  IF EXISTS (
-    SELECT 1
-    FROM public.audit_logs al
-    CROSS JOIN LATERAL pg_catalog.jsonb_object_keys(al.new_values) AS k(key)
-    WHERE al.record_id = v_supplier_id
-      AND (k.key IN ('contact_person', 'email', 'phone', 'address', 'tax_id')
-        OR al.new_values::text LIKE '%Synthetic Contact%'
-        OR al.new_values::text LIKE '%contact@example.invalid%'
-        OR al.new_values::text LIKE '%Synthetic address%'
-        OR al.new_values::text LIKE '%SYNTHETIC-TAX-ID%')
-  ) THEN
-    RAISE EXCEPTION 'supplier contact or sensitive fields leaked into audit metadata';
   END IF;
 
   INSERT INTO public.purchase_orders (
@@ -152,32 +139,16 @@ BEGIN
         AND module = 'procurement'
         AND table_name = 'purchase_orders'
         AND created_at IS NOT NULL
-        AND description = 'Purchase order created'
-        AND new_values = jsonb_build_object(
-          'po_number', 'LOCAL-AUDIT-PO',
-          'supplier_id', v_supplier_id,
-          'order_date', DATE '2026-12-10',
-          'currency_code', 'USD',
-          'procurement_method', 'open_tender',
-          'purchasing_category', 'goods',
-          'status', 'draft'
-        )) <> 1 THEN
+        AND description = 'Purchase order created') <> 1 THEN
     RAISE EXCEPTION 'draft PO insert did not create exactly one correctly attributed audit event';
   END IF;
-
-  IF EXISTS (
-    SELECT 1 FROM public.audit_logs
-    WHERE record_id = v_po_id
-      AND (new_values ? 'description'
-        OR new_values::text LIKE '%Synthetic free-form description%')
-  ) THEN
-    RAISE EXCEPTION 'PO free-form description leaked into audit metadata';
-  END IF;
+  PERFORM set_config('test.procurement_audit_supplier_id',v_supplier_id::text,true);
+  PERFORM set_config('test.procurement_audit_po_id',v_po_id::text,true);
 
   -- A rejected duplicate supplier row must not cause another AFTER INSERT event.
   SELECT count(*) INTO v_before_count
   FROM public.audit_logs
-  WHERE table_name = 'suppliers' AND new_values ->> 'supplier_code' = 'LOCAL-AUDIT-SUPPLIER';
+  WHERE table_name = 'suppliers' AND record_id=v_supplier_id;
   v_rejected := false;
   BEGIN
     INSERT INTO public.suppliers (supplier_code, supplier_name)
@@ -188,7 +159,7 @@ BEGIN
   IF NOT v_rejected THEN RAISE EXCEPTION 'duplicate supplier insert was not rejected'; END IF;
   SELECT count(*) INTO v_after_count
   FROM public.audit_logs
-  WHERE table_name = 'suppliers' AND new_values ->> 'supplier_code' = 'LOCAL-AUDIT-SUPPLIER';
+  WHERE table_name = 'suppliers' AND record_id=v_supplier_id;
   IF v_after_count <> v_before_count THEN
     RAISE EXCEPTION 'rejected supplier insert created an audit event';
   END IF;
@@ -196,7 +167,7 @@ BEGIN
   -- A rejected duplicate PO row must not cause another AFTER INSERT event.
   SELECT count(*) INTO v_before_count
   FROM public.audit_logs
-  WHERE table_name = 'purchase_orders' AND new_values ->> 'po_number' = 'LOCAL-AUDIT-PO';
+  WHERE table_name = 'purchase_orders' AND record_id=v_po_id;
   v_rejected := false;
   BEGIN
     INSERT INTO public.purchase_orders (po_number, supplier_id, order_date, currency_code, procurement_method, purchasing_category)
@@ -207,7 +178,7 @@ BEGIN
   IF NOT v_rejected THEN RAISE EXCEPTION 'duplicate PO insert was not rejected'; END IF;
   SELECT count(*) INTO v_after_count
   FROM public.audit_logs
-  WHERE table_name = 'purchase_orders' AND new_values ->> 'po_number' = 'LOCAL-AUDIT-PO';
+  WHERE table_name = 'purchase_orders' AND record_id=v_po_id;
   IF v_after_count <> v_before_count THEN
     RAISE EXCEPTION 'rejected PO insert created an audit event';
   END IF;
@@ -224,12 +195,8 @@ BEGIN
 
   IF EXISTS (
     SELECT 1 FROM public.suppliers WHERE supplier_code = 'LOCAL-AUDIT-ROLLED-BACK'
-  ) OR EXISTS (
-    SELECT 1 FROM public.audit_logs
-    WHERE table_name = 'suppliers'
-      AND new_values ->> 'supplier_code' = 'LOCAL-AUDIT-ROLLED-BACK'
   ) THEN
-    RAISE EXCEPTION 'rolled-back supplier or its audit event remained in the transaction';
+    RAISE EXCEPTION 'rolled-back supplier remained in the transaction';
   END IF;
 
   v_rejected := false;
@@ -244,6 +211,28 @@ END;
 $assert_procurement_creation_events$;
 
 RESET ROLE;
+
+-- Full audit storage is internal. Check the sanitized trigger payloads as the
+-- disposable database owner while client metadata and mutations are tested above.
+DO $assert_private_procurement_snapshots$
+DECLARE supplier_id uuid:=current_setting('test.procurement_audit_supplier_id')::uuid;
+ po_id uuid:=current_setting('test.procurement_audit_po_id')::uuid;
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM public.audit_logs
+   WHERE record_id=supplier_id AND module='procurement' AND table_name='suppliers' AND action='INSERT'
+    AND new_values='{"supplier_code":"LOCAL-AUDIT-SUPPLIER"}'::jsonb) THEN
+   RAISE EXCEPTION 'Supplier audit payload changed or leaked restricted supplier data';
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM public.audit_logs
+   WHERE record_id=po_id AND module='procurement' AND table_name='purchase_orders' AND action='INSERT'
+    AND new_values=jsonb_build_object('po_number','LOCAL-AUDIT-PO','supplier_id',supplier_id,
+     'order_date',DATE '2026-12-10','currency_code','USD','procurement_method','open_tender','purchasing_category','goods','status','draft')) THEN
+   RAISE EXCEPTION 'PO audit payload changed or leaked its authored description';
+ END IF;
+ IF EXISTS(SELECT 1 FROM public.audit_logs WHERE table_name='suppliers' AND new_values->>'supplier_code'='LOCAL-AUDIT-ROLLED-BACK') THEN
+   RAISE EXCEPTION 'Rolled-back supplier audit event remained in the transaction';
+ END IF;
+END $assert_private_procurement_snapshots$;
 
 -- A valid insert-shaped request from an authenticated user without
 -- procurement.create is rejected by RLS and emits no audit event.

@@ -8,19 +8,29 @@ export async function GET(request:Request){
  try{
   if(!(await requirePermission("attendance","view"))||!(await requirePermission("attendance","calculate"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance calculation and HR access are required."},{status:403});
   const url=new URL(request.url),employee_id=url.searchParams.get("employee_id"),date=url.searchParams.get("date"),s=await createClient();
-  const [e,r,d]=await Promise.all([
-   s.from("hr_employees").select("id,employee_number,full_name").is("archived_at",null).order("employee_number").limit(5000),
-   s.from("attendance_calculation_runs").select("id,employee_id,attendance_date,source_mode,schedule_assignment_scope,source_record_id,classification,metrics,reason,evidence_complete,created_by,created_at").order("created_at",{ascending:false}).limit(200),
-   s.from("attendance_calculation_decisions").select("calculation_run_id,decision,decision_note,decided_by,decided_at").limit(500)
-  ]);
-  if(e.error||r.error||d.error)throw e.error||r.error||d.error;
-  const decisions=new Map((d.data??[]).map(x=>[x.calculation_run_id,x]));
-  let events:unknown[]=[];
+  // Keep biometric option retrieval independent of the calculation history and its pagination.
   if(employee_id||date){
    if(!uuid(employee_id)||!dateOk(date))return NextResponse.json({error:"Provide a valid employee and date to retrieve biometric events."},{status:400});
-   const x=await s.rpc("attendance_calculation_event_options",{p_employee_id:employee_id,p_attendance_date:date});if(x.error)throw x.error;events=x.data??[];
+   const result=await s.rpc("attendance_calculation_event_options",{p_employee_id:employee_id,p_attendance_date:date});
+   if(result.error)throw result.error;
+   return NextResponse.json({success:true,events:result.data??[]},{headers:{"Cache-Control":"no-store"}});
   }
-  return NextResponse.json({success:true,employees:e.data??[],runs:(r.data??[]).map(x=>({...x,decision:decisions.get(x.id)??null})),events},{headers:{"Cache-Control":"no-store"}});
+  const pageValue=url.searchParams.get("page")??"1", filter=url.searchParams.get("history_employee");
+  if(!/^[1-9]\d{0,4}$/.test(pageValue)||Number(pageValue)>20000||(filter!==null&&!uuid(filter)))
+   return NextResponse.json({error:"Invalid attendance history filters."},{status:400});
+  const page=Number(pageValue), pageSize=50, offset=(page-1)*pageSize;
+  let requestRows=s.from("attendance_calculation_runs")
+   .select("id,employee_id,attendance_date,source_mode,schedule_assignment_scope,source_record_id,classification,metrics,reason,evidence_complete,created_by,created_at,employee:hr_employees(employee_number,full_name,full_name_ku,full_name_ar)")
+   .order("created_at",{ascending:false}).order("id",{ascending:false}).range(offset,offset+pageSize);
+  if(filter) requestRows=requestRows.eq("employee_id",filter);
+  const rows=await requestRows;if(rows.error)throw rows.error;
+  const pageRows=(rows.data??[]).slice(0,pageSize);
+  const decisions=pageRows.length?await s.from("attendance_calculation_decisions")
+   .select("calculation_run_id,decision,decision_note,decided_by,decided_at").in("calculation_run_id",pageRows.map(r=>r.id)):null;
+  if(decisions?.error)throw decisions.error;
+  const byRun=new Map((decisions?.data??[]).map(row=>[row.calculation_run_id,row]));
+  return NextResponse.json({success:true,runs:pageRows.map(row=>({...row,decision:byRun.get(row.id)??null})),
+   page,has_more:(rows.data?.length??0)>pageSize},{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Attendance calculation lookup failed.");return NextResponse.json({error:"Unable to retrieve attendance calculation data."},{status:500});}
 }
 export async function POST(request:Request){

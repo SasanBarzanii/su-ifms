@@ -35,6 +35,8 @@ const reasons = {
   session_time_order: ["A session end must be after its start.", "کاتی کۆتایی تۆماری ئامادەبوون دەبێت دوای کاتی دەستپێک بێت.", "يجب أن تكون نهاية الجلسة بعد بدايتها."],
   session_outside_shift: ["An attendance session does not overlap its resolved scheduled shift.", "تۆمارێکی ئامادەبوون هیچ کاتێکی هاوبەشی لەگەڵ ژێمی کاری دیاریکراو نییە.", "لا تتداخل جلسة حضور مع مناوبتها المجدولة."],
   schedule_comparison: ["Attendance sessions were compared with the approved effective schedule and calculation policy.", "تۆمارەکانی ئامادەبوون بە خشتەی کاریگەر و سیاسەتی هەژمارکردنی پەسەندکراو بەراورد کران.", "قورنت جلسات الحضور بالجدول الساري وسياسة الاحتساب المعتمدة."],
+  missing_punch_unclassified: ["Biometric punches are incomplete; the approved policy leaves this day unclassified.", "تۆمارە بایۆمەترییەکان ناتەواون؛ بەپێی سیاسەتی پەسەندکراو، ئەم ڕۆژە پۆلێن ناکرێت.", "البصمات غير مكتملة؛ تترك السياسة المعتمدة هذا اليوم دون تصنيف."],
+  missing_punch_policy_required: ["No approved action is configured for incomplete biometric punches.", "هیچ ڕێکارێکی پەسەندکراو بۆ تۆماری بایۆمەتری ناتەواو ڕێکنەخراوە.", "لا يوجد إجراء معتمد للبصمات غير المكتملة."],
   corrected_biometric_evidence: ["Approved corrected register evidence requires review before biometric financial processing.", "بەڵگەی پەسەندکراوی ڕاستکردنەوەی تۆمار پێویستی بە پێداچوونەوە هەیە پێش هەژمارکردنی دارایی بە شێوازی بایۆمەتری.", "تتطلب أدلة تصحيح السجل المعتمدة مراجعة قبل المعالجة المالية البيومترية."],
 } as const;
 type Code = keyof typeof reasons;

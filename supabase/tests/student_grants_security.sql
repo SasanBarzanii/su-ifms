@@ -49,7 +49,7 @@ INSERT INTO public.institutional_policy_settings(
  created_by,created_at,approved_by,approved_at,approval_reference
 ) VALUES (
  'student_grants.options','Student Grants','Synthetic grant options','Test-only configuration; no institutional values are seeded.',
- '{"grant_types":[{"value":"synthetic_grant","label_en":"Synthetic grant"}],"funding_sources":[{"value":"synthetic_funder","label_en":"Synthetic funder"}],"administration_modes":[{"value":"synthetic_admin","label_en":"Synthetic administration"}],"payment_frequencies":[{"value":"synthetic_periodic","label_en":"Synthetic periodic","requires_period":true,"entitlement_periods":[{"start_date":"2026-09-01","end_date":"2026-09-30"},{"start_date":"2026-10-01","end_date":"2026-10-31"}]},{"value":"synthetic_missing_period_rule","label_en":"Missing period rule"}],"currencies":[{"value":"TST","label_en":"Test currency"},{"value":"ALT","label_en":"Alternate test currency"}],"payer_types":[{"value":"university","label_en":"Synthetic university payer"},{"value":"synthetic_payer","label_en":"Synthetic payer"},{"value":"synthetic_other_payer","label_en":"Other synthetic payer"}],"payment_channels":[{"value":"synthetic_channel","label_en":"Synthetic channel"}],"payer_compatibility":{"synthetic_admin|synthetic_funder":["synthetic_payer","university"]}}',
+ '{"allow_third_party_record_void":true,"grant_types":[{"value":"synthetic_grant","label_en":"Synthetic grant"}],"funding_sources":[{"value":"synthetic_funder","label_en":"Synthetic funder"}],"administration_modes":[{"value":"synthetic_admin","label_en":"Synthetic administration"}],"payment_frequencies":[{"value":"synthetic_periodic","label_en":"Synthetic periodic","requires_period":true,"entitlement_periods":[{"start_date":"2026-09-01","end_date":"2026-09-30"},{"start_date":"2026-10-01","end_date":"2026-10-31"}]},{"value":"synthetic_missing_period_rule","label_en":"Missing period rule"}],"currencies":[{"value":"TST","label_en":"Test currency"},{"value":"ALT","label_en":"Alternate test currency"}],"payer_types":[{"value":"synthetic_treasury","label_en":"Synthetic treasury payer","funding_responsibility":"university_funds"},{"value":"synthetic_payer","label_en":"Synthetic payer","funding_responsibility":"third_party_funds"},{"value":"synthetic_other_payer","label_en":"Other synthetic payer","funding_responsibility":"third_party_funds"},{"value":"synthetic_unclear","label_en":"Unconfigured payer"}],"payment_channels":[{"value":"synthetic_channel","label_en":"Synthetic channel"}],"payer_compatibility":{"synthetic_admin|synthetic_funder":["synthetic_payer","synthetic_treasury","synthetic_unclear"]}}',
  'json',DATE '2026-01-01',DATE '2026-12-31',1,'active',
  'bbbbbbbb-6000-4000-8000-000000000001',now(),
  'bbbbbbbb-6000-4000-8000-000000000002',now(),'SYNTHETIC-GRANT-POLICY-01'
@@ -136,6 +136,52 @@ BEGIN
   DATE '2026-09-01',DATE '2027-06-30','Residence tier A','Eligibility file reference ELIG-TEST-01',
   'Approval reference APPROVAL-TEST-01');
 
+ IF (SELECT status FROM public.student_grant_awards WHERE id=v_award)<>'pending' THEN
+  RAISE EXCEPTION 'Submitting an award did not require independent review';
+ END IF;
+ IF public.create_student_grant_award(v_program,v_student,v_enrollment,75000,'TST',
+  DATE '2026-09-01',DATE '2027-06-30','Residence tier A','Eligibility file reference ELIG-TEST-01',
+  'Approval reference APPROVAL-TEST-01')<>v_award THEN
+  RAISE EXCEPTION 'Exact award request retry was not idempotent';
+ END IF;
+ BEGIN
+  PERFORM public.create_student_grant_award(v_program,v_student,v_enrollment,55000,'TST',
+   DATE '2026-09-01',DATE '2027-06-30','Residence tier A','Eligibility file reference ELIG-TEST-01',
+   'Approval reference APPROVAL-TEST-01');
+  RAISE EXCEPTION 'Conflicting award evidence replay was accepted';
+ EXCEPTION WHEN unique_violation THEN IF SQLERRM<>'GRANT_AWARD_REFERENCE_CONFLICT' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.create_student_grant_award(v_program,v_student,v_enrollment,75000,'TST',
+   DATE '2026-10-01',DATE '2027-06-30','Residence tier A','Eligibility file reference ELIG-TEST-01',
+   'Synthetic alternative external reference');
+  RAISE EXCEPTION 'Overlapping programme entitlement was accepted';
+ EXCEPTION WHEN unique_violation THEN IF SQLERRM<>'GRANT_AWARD_OVERLAPPING_ENTITLEMENT' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.record_student_grant_disbursement(v_award,DATE '2026-09-01',DATE '2026-09-30',
+    1,'TST',DATE '2026-09-30','synthetic_payer','synthetic_channel','SYNTHETIC-PREVIOUSLY-PENDING','No cash evidence');
+  RAISE EXCEPTION 'A pending award accepted a payment';
+ EXCEPTION WHEN no_data_found THEN NULL; END;
+ BEGIN
+  PERFORM public.decide_student_grant_award(v_award,'approved','Synthetic maker cannot approve');
+  RAISE EXCEPTION 'Maker could approve their own grant award';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000004',true);
+ IF public.decide_student_grant_award(v_award,'approved','Synthetic independent decision')<>v_award THEN
+  RAISE EXCEPTION 'Independent award review returned the wrong award';
+ END IF;
+ IF public.decide_student_grant_award(v_award,'approved','Synthetic independent decision')<>v_award THEN
+  RAISE EXCEPTION 'Independent award decision retry not idempotent';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.student_grant_awards WHERE id=v_award AND status='approved' AND approval_policy_id IS NOT NULL) THEN
+  RAISE EXCEPTION 'Approved award did not retain its controlling policy';
+ END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
+ BEGIN
+  PERFORM public.record_student_grant_disbursement(v_award,DATE '2026-09-01',DATE '2026-09-30',
+    1,'TST',DATE '2026-09-30','synthetic_unclear','synthetic_channel','SYNTHETIC-PAYER-UNRESOLVED','No funding responsibility');
+  RAISE EXCEPTION 'Payment processed without explicitly configured funding responsibility';
+ EXCEPTION WHEN SQLSTATE 'P0001' THEN IF SQLERRM<>'GRANT_PAYER_FUNDING_REQUIRED' THEN RAISE; END IF; END;
+
  v_payment:=public.record_student_grant_disbursement(v_award,DATE '2026-09-01',DATE '2026-09-30',
   75000,'TST',DATE '2026-09-30','synthetic_payer','synthetic_channel','PAYMENT-TEST-01','Bank statement reference BANK-TEST-01');
 
@@ -221,7 +267,7 @@ BEGIN
  SELECT id INTO award_id FROM public.student_grant_awards WHERE approval_reference='Approval decision reference AWARD-TEST-01';
  IF award_id IS NULL THEN SELECT id INTO STRICT award_id FROM public.student_grant_awards; END IF;
  payment_id:=public.record_student_grant_disbursement(award_id,DATE '2026-10-01',DATE '2026-10-31',50,'TST',DATE '2026-10-31',
-   'university','synthetic_channel','SYNTHETIC-UNIVERSITY-ORIGINAL','SYNTHETIC-PAYMENT-EVIDENCE');
+   'synthetic_treasury','synthetic_channel','SYNTHETIC-UNIVERSITY-ORIGINAL','SYNTHETIC-PAYMENT-EVIDENCE');
  original:=public.generate_source_journal('grant_disbursement',payment_id,DATE '2026-10-31');
  UPDATE public.journal_entries SET status='submitted' WHERE id=original;
  PERFORM set_config('request.jwt.claim.sub',checker,true);
@@ -265,6 +311,35 @@ BEGIN
   WHERE (r->>'id')::uuid=recovery AND r->>'journal_status'='draft' AND r->'amount'=to_jsonb('30.00'::text)) THEN
   RAISE EXCEPTION 'Recovery is missing from the authorized reconciliation register.';
  END IF;
+ DECLARE external_payment uuid; void_request uuid;
+ BEGIN
+  SELECT id INTO STRICT external_payment FROM public.student_grant_disbursements WHERE payment_reference='PAYMENT-TEST-01';
+  BEGIN
+   PERFORM public.transition_student_grant_correction('request',payment_id,5,'Synthetic wrong-funding type',
+    'SYNTHETIC-VOID-OWN-FUNDS',NULL,'record_void');
+   RAISE EXCEPTION 'University funds were accepted into external record-only void';
+  EXCEPTION WHEN check_violation THEN IF SQLERRM<>'GRANT_RECORD_VOID_NOT_AUTHORIZED' THEN RAISE; END IF; END;
+  void_request:=public.transition_student_grant_correction('request',external_payment,200,'Synthetic erroneous third-party record',
+   'SYNTHETIC-EXTERNAL-VOID',NULL,'record_void');
+  PERFORM set_config('request.jwt.claim.sub',checker,true);
+  PERFORM public.transition_student_grant_correction('approve',void_request,NULL,NULL,'SYNTHETIC-VOID-APPROVAL');
+  PERFORM set_config('request.jwt.claim.sub',verifier,true);
+  PERFORM public.transition_student_grant_correction('confirm',void_request,NULL,NULL,'SYNTHETIC-VOID-EVIDENCE',DATE '2026-10-31');
+  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.list_student_grant_recoveries(50,0)) r
+     WHERE r->>'id'=void_request::text AND r->>'mode'='record_void' AND r->>'status'='confirmed'
+     AND r->>'void_effective_policy_id' IS NOT NULL AND r->>'journal_id' IS NULL) THEN
+   RAISE EXCEPTION 'Third-party no-cash correction did not preserve type, policy and no journal';
+  END IF;
+  BEGIN
+   PERFORM public.generate_student_grant_recovery_journal(void_request,DATE '2026-10-31');
+   RAISE EXCEPTION 'Record-only corrections could generate university accounting';
+  EXCEPTION WHEN check_violation THEN IF SQLERRM<>'Record-only corrections cannot create a cash journal.' THEN RAISE; END IF; END;
+  IF (SELECT amount FROM public.student_grant_disbursements WHERE id=external_payment)<>75000 THEN
+   RAISE EXCEPTION 'Record-only correction altered the original payment';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub',maker,true);
+ END;
+
  PERFORM set_config('test.grant_recovery_id',recovery::text,true);
  PERFORM set_config('test.grant_recovery_original',original::text,true);
 END;
@@ -273,6 +348,12 @@ RESET ROLE;
 
 DO $grant_recovery_journal$
 BEGIN
+ IF NOT EXISTS(SELECT 1 FROM private.operational_report_rows(18,DATE '2026-09-01',DATE '2026-10-31',2026,NULL) result
+   WHERE result.data->>'payment_reference'='SYNTHETIC-UNIVERSITY-ORIGINAL')
+  OR EXISTS(SELECT 1 FROM private.operational_report_rows(18,DATE '2026-09-01',DATE '2026-10-31',2026,NULL) result
+   WHERE result.data->>'payment_reference'='PAYMENT-TEST-01') THEN
+   RAISE EXCEPTION 'Report 18 did not follow actual configured university funding responsibility';
+ END IF;
  IF NOT EXISTS(SELECT 1 FROM private.financial_journal_links j
   JOIN public.journal_entry_lines d ON d.journal_entry_id=j.journal_id AND d.debit=30
   JOIN public.journal_entry_lines c ON c.journal_entry_id=j.journal_id AND c.credit=30
@@ -294,7 +375,7 @@ DO $grant_audit$
 DECLARE v_events integer;
 BEGIN
  SELECT count(*) INTO v_events FROM public.audit_logs WHERE module='student_grants'
-  AND action IN('GRANT_PROGRAM_CREATED','GRANT_PROGRAM_STATUS_CHANGED','STUDENT_GRANT_AWARDED','STUDENT_GRANT_DISBURSEMENT_RECORDED');
+  AND action IN('GRANT_PROGRAM_CREATED','GRANT_PROGRAM_STATUS_CHANGED','STUDENT_GRANT_AWARD_SUBMITTED','STUDENT_GRANT_DISBURSEMENT_RECORDED');
  IF v_events<4 THEN RAISE EXCEPTION 'Expected grant audit events were not recorded: %',v_events; END IF;
  IF EXISTS(SELECT 1 FROM public.audit_logs WHERE module='student_grants'
   AND coalesce(new_values::text,'')||coalesce(old_values::text,'') ILIKE '%Synthetic Grant Student%') THEN

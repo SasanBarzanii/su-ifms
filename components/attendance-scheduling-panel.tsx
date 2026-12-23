@@ -1,4 +1,5 @@
 "use client";
+import WorkforceEmployeePicker from "@/components/workforce-employee-picker";
 import { opsError, opsLocale } from "@/src/lib/operations-copy";
 
 import {useCallback,useEffect,useMemo,useState} from "react";
@@ -15,7 +16,7 @@ type Policy={schedule_types?:Option[];time_zones?:Option[];attendance_statuses?:
 type Schedule={id:string;schedule_code:string;version:number;name:string;name_ku:string|null;name_ar:string|null;schedule_type:string;time_zone:string;effective_from:string;effective_to:string|null;weekly_pattern:unknown;status:string;created_by:string};
 type Assignment={id:string;employee_id:string;schedule_id:string;effective_from:string;effective_to:string|null;assignment_note:string|null;status:string;created_by:string};
 type Employee={id:string;employee_number:string;full_name:string;appointment_date?:string;separation_date?:string|null};
-type AttendanceRecord={id:string;employee_id:string;attendance_date:string;version:number;schedule_assignment_id:string|null;attendance_status:string;sessions:{check_in_at:string;check_out_at:string}[];notes:string|null;approval_required:boolean;status:string;effective:{attendance_status:string;sessions:{check_in_at:string;check_out_at:string}[];notes:string|null}|null;corrections:{id:string;proposed_status:string;proposed_sessions:{check_in_at:string;check_out_at:string}[];proposed_notes:string|null;reason:string;decision:{decision:string;decision_note:string|null}|null}[]};
+type AttendanceRecord={employee?:{employee_number:string;full_name:string;full_name_ku?:string|null;full_name_ar?:string|null}|null;id:string;employee_id:string;attendance_date:string;version:number;schedule_assignment_id:string|null;attendance_status:string;sessions:{check_in_at:string;check_out_at:string}[];notes:string|null;approval_required:boolean;status:string;effective:{attendance_status:string;sessions:{check_in_at:string;check_out_at:string}[];notes:string|null}|null;corrections:{id:string;proposed_status:string;proposed_sessions:{check_in_at:string;check_out_at:string}[];proposed_notes:string|null;reason:string;decision:{decision:string;decision_note:string|null}|null}[]};
 const emptyPattern=()=>JSON.stringify(Array.from({length:7},(_,i)=>({weekday:i+1,shifts:[]})),null,2);
 const dateNow=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");};
 const optionLabel=(o:Option,language:"EN"|"KU"|"AR")=>o["label_"+language.toLowerCase() as "label_en"|"label_ku"|"label_ar"]??o.label??o.value;
@@ -33,6 +34,8 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
  const [assignments,setAssignments]=useState<Assignment[]>([]);
  const [employees,setEmployees]=useState<Employee[]>([]);
  const [records,setRecords]=useState<AttendanceRecord[]>([]);
+ const [recordPage,setRecordPage]=useState(1),[recordsHaveMore,setRecordsHaveMore]=useState(false),[historyDate,setHistoryDate]=useState("");
+ const pageLabels=language==="KU"?["پێشوو","دواتر","پاڵاوتن بە بەروار"]:language==="AR"?["السابق","التالي","التصفية حسب التاريخ"]:["Previous","Next","Filter by date"];
  const [recordEmployees,setRecordEmployees]=useState<Employee[]>([]);
  const [policy,setPolicy]=useState<Policy>({});
  const [recordPolicy,setRecordPolicy]=useState<Policy>({});
@@ -46,15 +49,17 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
  const load=useCallback(async()=>{
   setLoading(true);setError("");
   try{
+   const history=new URLSearchParams({page:String(recordPage)});
+   if(historyDate) history.set("date",historyDate);
    const [a,b,c,d]=await Promise.all([
     fetch("/api/attendance/schedules",{cache:"no-store"}),
     fetch("/api/attendance/assignments",{cache:"no-store"}),
     fetch("/api/attendance/policy-options?date="+(from||dateNow()),{cache:"no-store"}),
-    fetch("/api/attendance/records",{cache:"no-store"})
+    fetch("/api/attendance/records?"+history,{cache:"no-store"})
    ]);
    const [x,y,z,w]=await Promise.all([a.json(),b.json(),c.json(),d.json()]);
    if(!a.ok||!b.ok||!c.ok||!d.ok)throw new Error(x.error||y.error||z.error||w.error||t.error);
-   setSchedules(x.schedules??[]);setAssignments(y.assignments??[]);setPolicy(z.policyOptions??{});setRecords(w.records??[]);
+   setSchedules(x.schedules??[]);setAssignments(y.assignments??[]);setPolicy(z.policyOptions??{});setRecords(w.records??[]);setRecordsHaveMore(w.has_more===true);
    if(canAssignWithEmployeeAccess){
     const er=await fetch("/api/attendance/employee-options",{cache:"no-store"}),ed=await er.json();
     if(!er.ok)throw new Error(ed.error||t.employeeAccess);
@@ -67,7 +72,7 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
    }else setRecordEmployees([]);
   }catch(e){setError(e instanceof Error?e.message:t.error);}
   finally{setLoading(false);}
- },[canAssignWithEmployeeAccess,canViewEmployees,t.error,t.employeeAccess,t.recordEmployeeAccess,from]);
+ },[canAssignWithEmployeeAccess,canViewEmployees,t.error,t.employeeAccess,t.recordEmployeeAccess,from,recordPage,historyDate]);
  useEffect(()=>{const id=window.setTimeout(()=>void load(),0);return()=>window.clearTimeout(id);},[load]);
  useEffect(()=>{
   if(!recordDate)return;
@@ -177,7 +182,7 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
    {canAssignWithEmployeeAccess&&<form onSubmit={submitAssignment} className="space-y-3 rounded-xl border bg-white p-5">
     <h4 className="font-semibold text-[#10294b]">{t.assign}</h4>
     <div className="grid gap-3 sm:grid-cols-2">
-     <label className="text-xs font-medium text-slate-600">{t.employee}<select required value={employeeId} onChange={e=>setEmployeeId(e.target.value)} className={input}><option value="">—</option>{employees.map(e=><option key={e.id} value={e.id}>{e.employee_number} · {e.full_name}</option>)}</select></label>
+     <label className="text-xs font-medium text-slate-600">{t.employee}<WorkforceEmployeePicker language={language} value={employeeId} onChange={id=>setEmployeeId(id)} className={input}  fallback={employees.find(e=>e.id===employeeId)} /></label>
      <label className="text-xs font-medium text-slate-600">{t.schedule}<select required value={scheduleId} onChange={e=>setScheduleId(e.target.value)} className={input}><option value="">—</option>{approvedSchedules.map(s=><option key={s.id} value={s.id}>{s.schedule_code} · {s.name}</option>)}</select></label>
      <label className="text-xs font-medium text-slate-600">{t.from}<input required type="date" value={assignmentFrom} onChange={e=>setAssignmentFrom(e.target.value)} className={input}/></label>
      <label className="text-xs font-medium text-slate-600">{t.to}<input type="date" min={assignmentFrom||undefined} value={assignmentTo} onChange={e=>setAssignmentTo(e.target.value)} className={input}/></label>
@@ -195,7 +200,7 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
     {recordPolicy.manual_attendance_allowed!==true||typeof recordPolicy.attendance_approval_required!=="boolean"||recordStatusOptions.length===0?<p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t.recordPolicyMissing}</p>:null}
     <div className="grid gap-3 sm:grid-cols-2">
      <label className="text-xs font-medium text-slate-600">{t.attendanceDate}<input required type="date" value={recordDate} onChange={e=>{setRecordDate(e.target.value);setRecordEmployeeId("");setRecordScheduleAssignmentId("");}} className={input}/></label>
-     <label className="text-xs font-medium text-slate-600">{t.employee}<select required value={recordEmployeeId} onChange={e=>{setRecordEmployeeId(e.target.value);setRecordScheduleAssignmentId("");}} className={input}><option value="">—</option>{recordEmployees.filter(e=>!recordDate||(!e.appointment_date||e.appointment_date<=recordDate)&&(!e.separation_date||e.separation_date>=recordDate)).map(e=><option key={e.id} value={e.id}>{e.employee_number} · {e.full_name}</option>)}</select></label>
+     <label className="text-xs font-medium text-slate-600">{t.employee}<WorkforceEmployeePicker language={language} value={recordEmployeeId} onChange={id=>{setRecordEmployeeId(id);setRecordScheduleAssignmentId("");}} className={input} date={recordDate} fallback={recordEmployees.find(e=>e.id===recordEmployeeId)} /></label>
      <label className="text-xs font-medium text-slate-600">{t.attendanceStatus}<select required value={recordStatus} onChange={e=>setRecordStatus(e.target.value)} className={input}><option value="">—</option>{recordStatusOptions.map(o=><option key={o.value} value={o.value}>{optionLabel(o,language)}</option>)}</select></label>
      <label className="text-xs font-medium text-slate-600">{t.schedule}<select value={recordScheduleAssignmentId} onChange={e=>setRecordScheduleAssignmentId(e.target.value)} className={input}><option value="">—</option>{recordAssignments.map(a=><option key={a.id} value={a.id}>{schedules.find(s=>s.id===a.schedule_id)?.schedule_code??a.schedule_id}</option>)}</select></label>
     </div>
@@ -215,7 +220,13 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
     <div className="flex flex-wrap gap-2"><button disabled={busy||!correctionStatus||!correctionReason.trim()} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.submitCorrection}</button><button type="button" disabled={busy} onClick={()=>setCorrectionRecordId("")} className="rounded-lg border px-4 py-2 text-sm">{t.cancel}</button></div>
    </form>}
    <div className="overflow-x-auto rounded-xl border bg-white">
-    {loading?<p className="p-8 text-center text-sm text-slate-500">{t.loading}</p>:records.length===0?<p className="p-8 text-center text-sm text-slate-500">{t.noRecords}</p>:<table className="min-w-full text-start text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">{t.employee}</th><th className="p-3">{t.attendanceDate}</th><th className="p-3">{t.attendanceStatus}</th><th className="p-3">{t.sessions}</th><th className="p-3">{t.status}</th><th className="p-3">{t.decision}</th></tr></thead><tbody>{records.map(r=>{const effective=r.effective;const person=recordEmployees.find(e=>e.id===r.employee_id)||employees.find(e=>e.id===r.employee_id);return <tr key={r.id} className="border-t align-top"><td className="p-3">{person?person.employee_number+" · "+person.full_name:r.employee_id}<span className="block text-xs text-slate-500">v{r.version}</span></td><td className="p-3">{r.attendance_date}</td><td className="p-3">{effective?.attendance_status??r.attendance_status}</td><td className="p-3">{effective?.sessions?.length??r.sessions.length}</td><td className="p-3">{!r.approval_required?t.recorded:status(r.status)}</td><td className="p-3"><div className="flex flex-wrap gap-2">{r.status==="pending"&&canReview?<><button disabled={busy} onClick={()=>void decide("/api/attendance/record-decisions","record_id",r.id,"approved")} className="rounded bg-emerald-700 px-2 py-1 text-xs text-white">{t.approve}</button><button disabled={busy} onClick={()=>void decide("/api/attendance/record-decisions","record_id",r.id,"rejected")} className="rounded bg-red-700 px-2 py-1 text-xs text-white">{t.reject}</button></>:null}{effective&&canCorrect?<button disabled={busy} onClick={()=>startCorrection(r)} className="rounded border px-2 py-1 text-xs">{t.requestCorrection}</button>:null}</div>{r.corrections.length>0&&<details className="mt-2"><summary className="cursor-pointer text-xs text-slate-600">{t.corrections} ({r.corrections.length})</summary><div className="mt-2 space-y-2">{r.corrections.map(c=><div key={c.id} className="rounded border p-2 text-xs"><p>{c.proposed_status} · {status(c.decision?.decision??"pending")}</p><p className="text-slate-500">{c.reason}</p>{!c.decision&&canApproveCorrections?<div className="mt-2 flex gap-2"><button disabled={busy} onClick={()=>void decide("/api/attendance/correction-decisions","correction_request_id",c.id,"approved")} className="rounded bg-emerald-700 px-2 py-1 text-white">{t.approve}</button><button disabled={busy} onClick={()=>void decide("/api/attendance/correction-decisions","correction_request_id",c.id,"rejected")} className="rounded bg-red-700 px-2 py-1 text-white">{t.reject}</button></div>:null}</div>)}</div></details>}</td></tr>})}</tbody></table>}
+    <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+      <label>{pageLabels[2]} <input type="date" value={historyDate}
+        onChange={e=>{setHistoryDate(e.target.value);setRecordPage(1);}} className={input} /></label>
+      <button type="button" disabled={recordPage===1} onClick={()=>setRecordPage(p=>p-1)} className="rounded border px-2 py-1 disabled:opacity-50">{pageLabels[0]}</button>
+      <button type="button" disabled={!recordsHaveMore} onClick={()=>setRecordPage(p=>p+1)} className="rounded border px-2 py-1 disabled:opacity-50">{pageLabels[1]}</button>
+    </div>
+    {loading?<p className="p-8 text-center text-sm text-slate-500">{t.loading}</p>:records.length===0?<p className="p-8 text-center text-sm text-slate-500">{t.noRecords}</p>:<table className="min-w-full text-start text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">{t.employee}</th><th className="p-3">{t.attendanceDate}</th><th className="p-3">{t.attendanceStatus}</th><th className="p-3">{t.sessions}</th><th className="p-3">{t.status}</th><th className="p-3">{t.decision}</th></tr></thead><tbody>{records.map(r=>{const effective=r.effective;const person=r.employee??recordEmployees.find(e=>e.id===r.employee_id)??employees.find(e=>e.id===r.employee_id);return <tr key={r.id} className="border-t align-top"><td className="p-3">{person?person.employee_number+" · "+person.full_name:r.employee_id}<span className="block text-xs text-slate-500">v{r.version}</span></td><td className="p-3">{r.attendance_date}</td><td className="p-3">{effective?.attendance_status??r.attendance_status}</td><td className="p-3">{effective?.sessions?.length??r.sessions.length}</td><td className="p-3">{!r.approval_required?t.recorded:status(r.status)}</td><td className="p-3"><div className="flex flex-wrap gap-2">{r.status==="pending"&&canReview?<><button disabled={busy} onClick={()=>void decide("/api/attendance/record-decisions","record_id",r.id,"approved")} className="rounded bg-emerald-700 px-2 py-1 text-xs text-white">{t.approve}</button><button disabled={busy} onClick={()=>void decide("/api/attendance/record-decisions","record_id",r.id,"rejected")} className="rounded bg-red-700 px-2 py-1 text-xs text-white">{t.reject}</button></>:null}{effective&&canCorrect?<button disabled={busy} onClick={()=>startCorrection(r)} className="rounded border px-2 py-1 text-xs">{t.requestCorrection}</button>:null}</div>{r.corrections.length>0&&<details className="mt-2"><summary className="cursor-pointer text-xs text-slate-600">{t.corrections} ({r.corrections.length})</summary><div className="mt-2 space-y-2">{r.corrections.map(c=><div key={c.id} className="rounded border p-2 text-xs"><p>{c.proposed_status} · {status(c.decision?.decision??"pending")}</p><p className="text-slate-500">{c.reason}</p>{!c.decision&&canApproveCorrections?<div className="mt-2 flex gap-2"><button disabled={busy} onClick={()=>void decide("/api/attendance/correction-decisions","correction_request_id",c.id,"approved")} className="rounded bg-emerald-700 px-2 py-1 text-white">{t.approve}</button><button disabled={busy} onClick={()=>void decide("/api/attendance/correction-decisions","correction_request_id",c.id,"rejected")} className="rounded bg-red-700 px-2 py-1 text-white">{t.reject}</button></div>:null}</div>)}</div></details>}</td></tr>})}</tbody></table>}
    </div>
   </>:tab==="modes"?<AttendanceOperatingModesPanel permissions={permissions} language={language}/>:tab==="devices"?<AttendanceBiometricDevicesPanel permissions={permissions} language={language}/>:tab==="calculationRules"?<><AttendanceCalculationRulesPanel permissions={permissions} language={language}/><AttendanceCalculationPreviewPanel permissions={permissions} language={language}/></>:tab==="financialPolicies"?<AttendanceFinancialPoliciesPanel permissions={permissions} language={language}/>:<AttendanceHolidayCalendarsPanel permissions={permissions} language={language}/>}
  </section>;

@@ -19,15 +19,10 @@ describe("Fixed asset audit history API", () => {
   });
 
   it("returns only the selected fixed asset's audit history", async () => {
-    const limit = vi.fn().mockResolvedValue({ data: [{ action: "CREATE", description: "Created", created_at: "2026-01-01" }], error: null });
-    const order = vi.fn().mockReturnValue({ limit });
-    const eqRecord = vi.fn().mockReturnValue({ order });
-    const eqTable = vi.fn().mockReturnValue({ eq: eqRecord });
-    const eqModule = vi.fn().mockReturnValue({ eq: eqTable });
-    const select = vi.fn().mockReturnValue({ eq: eqModule });
-    createClientMock.mockResolvedValue({ from: vi.fn().mockReturnValue({ select }) });
+    const rpc=vi.fn().mockResolvedValue({data:[{action:"CREATE",description:"Created",created_at:"2026-01-01"}],error:null});
+    createClientMock.mockResolvedValue({rpc});
     const response = await GET(new Request("http://localhost"), { params: Promise.resolve({ id }) });
     expect(response.status).toBe(200);
-    expect(select).toHaveBeenCalledWith("action,description,created_at,old_values,new_values");
+    expect(rpc).toHaveBeenCalledWith("audit_record_snapshots",{p_kind:"asset",p_record_id:id});
   });
 });

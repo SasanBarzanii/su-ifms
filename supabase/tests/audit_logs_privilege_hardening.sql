@@ -43,8 +43,8 @@ BEGIN
     END IF;
   END LOOP;
 
-  IF NOT has_table_privilege('authenticated', 'public.audit_logs', 'SELECT') THEN
-    RAISE EXCEPTION 'authenticated is missing SELECT on audit_logs';
+  IF has_table_privilege('authenticated', 'public.audit_logs', 'SELECT') THEN
+    RAISE EXCEPTION 'authenticated has blanket SELECT instead of audit metadata column grants';
   END IF;
 
   FOREACH v_privilege IN ARRAY ARRAY[
@@ -69,7 +69,7 @@ BEGIN
       END IF;
 
       IF has_column_privilege('authenticated', 'public.audit_logs', v_column, v_privilege)
-         IS DISTINCT FROM (v_privilege = 'SELECT') THEN
+         IS DISTINCT FROM (v_privilege = 'SELECT' AND v_column IN ('id','user_id','action','module','table_name','record_id','description','created_at')) THEN
         RAISE EXCEPTION 'authenticated effective % on audit_logs.% is inconsistent',
           v_privilege, v_column;
       END IF;
@@ -314,7 +314,6 @@ DECLARE
   v_account_id uuid;
   v_event_count integer;
   v_rate_id uuid;
-  v_rate_row jsonb;
   v_rate_audit_count integer;
 BEGIN
   IF current_user <> 'authenticated' THEN
@@ -341,9 +340,7 @@ BEGIN
     'USD', 1500.125, 'synthetic_test', 'local rollback regression', DATE '2026-12-10'
   ) RETURNING id INTO v_rate_id;
 
-  SELECT to_jsonb(er) INTO v_rate_row
-  FROM public.exchange_rates er
-  WHERE er.id = v_rate_id;
+  PERFORM set_config('test.audit_rate_id',v_rate_id::text,true);
 
   SELECT count(*) INTO v_rate_audit_count
   FROM public.audit_logs al
@@ -352,11 +349,10 @@ BEGIN
     AND al.module = 'exchange_rates'
     AND al.table_name = 'exchange_rates'
     AND al.record_id = v_rate_id
-    AND al.description = 'INSERT operation on exchange_rates'
-    AND al.new_values = v_rate_row;
+    AND al.description = 'INSERT operation on exchange_rates';
 
   IF v_rate_audit_count <> 1 THEN
-    RAISE EXCEPTION 'expected exactly one full exchange-rate audit row, got %',
+    RAISE EXCEPTION 'expected exactly one exchange-rate audit metadata row, got %',
       v_rate_audit_count;
   END IF;
 
@@ -393,6 +389,16 @@ BEGIN
 END;
 $assert_authenticated_with_audit_view_and_trigger_write$;
 RESET ROLE;
+
+-- The privileged writer must still record the complete snapshot for internal evidence.
+DO $assert_preserved_exchange_snapshot$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.audit_logs a JOIN public.exchange_rates er ON er.id=a.record_id
+    WHERE er.id=current_setting('test.audit_rate_id')::uuid AND a.module='exchange_rates' AND a.action='INSERT'
+      AND a.new_values=to_jsonb(er)) THEN
+    RAISE EXCEPTION 'Privileged audit evidence lost the full exchange-rate snapshot';
+  END IF;
+END $assert_preserved_exchange_snapshot$;
 
 -- Compare every audit_logs column to the known pre-migration sentinel values.
 DO $assert_preserved_record$

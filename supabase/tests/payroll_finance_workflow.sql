@@ -54,11 +54,20 @@ VALUES('40f00000-0000-4000-8000-000000000030','Synthetic Payroll Finance',extrac
 INSERT INTO private.budget_allocations(id,fiscal_year,account_id,currency,allocated,revision)
 VALUES('40f00000-0000-4000-8000-000000000031',extract(year FROM CURRENT_DATE),
  '40f00000-0000-4000-8000-000000000020','IQD',222,1);
+INSERT INTO public.organizational_unit_types(id,type_code,display_name)
+ VALUES ('40f00000-0000-4000-8000-000000000037','synthetic-payroll-report','Synthetic reporting unit type');
+INSERT INTO public.organizational_unit_versions(organizational_unit_id,organizational_unit_type_id,unit_code,unit_name)
+ VALUES ('40f00000-0000-4000-8000-000000000011','40f00000-0000-4000-8000-000000000037','SYN-PF-RPT-U','Synthetic budget reporting unit');
+INSERT INTO private.budget_allocations(fiscal_year,account_id,unit_id,currency,allocated,revision)
+ VALUES(extract(year FROM CURRENT_DATE),'40f00000-0000-4000-8000-000000000020',
+ '40f00000-0000-4000-8000-000000000011','USD',72.15,1);
 INSERT INTO public.payroll_periods(id,org_unit_id,name,starts_on,ends_on,created_by)
 VALUES('40f00000-0000-4000-8000-000000000033','40f00000-0000-4000-8000-000000000010','Synthetic payroll period',
  CURRENT_DATE-3,CURRENT_DATE,'40f00000-0000-4000-8000-000000000001');
 INSERT INTO public.payroll_policy_versions(id,org_unit_id,currency_code,effective_from,version,configuration,created_by,approved_by,approved_at)
-VALUES('40f00000-0000-4000-8000-000000000034','40f00000-0000-4000-8000-000000000010','IQD',CURRENT_DATE-30,1,'{}',
+VALUES('40f00000-0000-4000-8000-000000000034','40f00000-0000-4000-8000-000000000010','IQD',CURRENT_DATE-30,1,'{"attendance":"optional","components":[
+ {"code":"allowance","kind":"earning","report_category":"benefits_allowances"},
+ {"code":"overtime","kind":"earning","report_category":"overtime"}]}',
  '40f00000-0000-4000-8000-000000000001','40f00000-0000-4000-8000-000000000002',now());
 INSERT INTO public.payroll_runs(id,org_unit_id,period_id,currency_code,kind,created_by,status)
 VALUES
@@ -74,8 +83,12 @@ VALUES
   'SYN-PAY-FIN-1','Synthetic employee',200.55,13.20,187.35,21.45);
 INSERT INTO public.payroll_result_lines(result_id,component_code,component_kind,amount,policy_id)
 SELECT r.id,x.code,x.kind,x.amount,'40f00000-0000-4000-8000-000000000034'::uuid FROM public.payroll_run_results r
-CROSS JOIN (VALUES ('salary','earning',200.55),('tax','deduction',13.20),('employer','employer_contribution',21.45)) x(code,kind,amount)
+CROSS JOIN (VALUES ('salary','earning',170.45),('allowance','earning',20.05),('overtime','earning',10.05),
+ ('tax','deduction',13.20),('employer','employer_contribution',21.45)) x(code,kind,amount)
 WHERE r.id IN ('40f00000-0000-4000-8000-000000000040','40f00000-0000-4000-8000-000000000041');
+-- The fixture inserts approved results directly. Authorized attendance validation is separately exercised by payroll_workflow.sql.
+INSERT INTO private.payroll_attendance_scope_validation(run_id,root_kind)
+ VALUES ('40f00000-0000-4000-8000-000000000035','regular'),('40f00000-0000-4000-8000-000000000036','supplementary');
 -- Start the finance assertions from an approved, frozen Payroll snapshot.
 UPDATE public.payroll_runs SET status='approved'
 WHERE id IN ('40f00000-0000-4000-8000-000000000035','40f00000-0000-4000-8000-000000000036');
@@ -111,6 +124,8 @@ VALUES ('payroll.accounting_mappings','Payroll','Synthetic payroll policy',
    "organizational_unit_id":"40f00000-0000-4000-8000-000000000010","currency":"IQD","budget_control":"required",
    "cash_account_id":"40f00000-0000-4000-8000-000000000024","net_payable_account_id":"40f00000-0000-4000-8000-000000000021",
    "components":{"salary":{"kind":"earning","expense_account_id":"40f00000-0000-4000-8000-000000000020"},
+   "allowance":{"kind":"earning","expense_account_id":"40f00000-0000-4000-8000-000000000020"},
+   "overtime":{"kind":"earning","expense_account_id":"40f00000-0000-4000-8000-000000000020"},
    "tax":{"kind":"deduction","liability_account_id":"40f00000-0000-4000-8000-000000000022"},
    "employer":{"kind":"employer_contribution","expense_account_id":"40f00000-0000-4000-8000-000000000020",
                "liability_account_id":"40f00000-0000-4000-8000-000000000023"}}}]}',
@@ -172,15 +187,38 @@ UPDATE public.payroll_runs SET status='payment_authorized' WHERE id='40f00000-00
 UPDATE public.payroll_runs SET status='settled',settled_at=now() WHERE id='40f00000-0000-4000-8000-000000000035';
 SET LOCAL ROLE authenticated;
 DO $report$
-DECLARE result jsonb; f jsonb:=jsonb_build_object('start_date',CURRENT_DATE,'end_date',CURRENT_DATE,'org_unit_id','40f00000-0000-4000-8000-000000000010');
+DECLARE result jsonb; n integer;
+ f jsonb:=jsonb_build_object('start_date',CURRENT_DATE,'end_date',CURRENT_DATE,'org_unit_id','40f00000-0000-4000-8000-000000000010');
+ budget_filters jsonb:=jsonb_build_object('financial_year',extract(year FROM CURRENT_DATE));
 BEGIN
- result:=public.get_operational_report_page(38,f,100,0);
- IF (result->>'count')::int<>1 OR (result->'rows'->0->>'net_pay')::numeric<>187.35 OR (result->'rows'->0->>'staff_cost')::numeric<>222 THEN
-   RAISE EXCEPTION 'Accepted settled payroll report did not reconcile to the payroll snapshots';
- END IF;
- IF (public.get_operational_report_page(41,f,100,0)->>'count')::int=0 THEN
-   RAISE EXCEPTION 'Deductions report did not find the settled deduction components';
- END IF;
+ FOREACH n IN ARRAY ARRAY[38,39,43] LOOP
+  result:=public.get_operational_report_page(n,f,100,0);
+  IF (result->>'count')::int IS DISTINCT FROM 1 OR (result->'rows'->0->>'net_pay')::numeric IS DISTINCT FROM 187.35
+      OR (result->'rows'->0->>'staff_cost')::numeric IS DISTINCT FROM 222
+      OR (result->'rows'->0->>'gross_pay')::numeric IS DISTINCT FROM 200.55
+      OR (result->'rows'->0->>'employee_count')::integer IS DISTINCT FROM 1
+      OR result->'rows'->0->>'event' IS DISTINCT FROM 'settlement' THEN
+   RAISE EXCEPTION 'Settled payroll report % did not reconcile: %',n,result;
+  END IF;
+ END LOOP;
+ FOREACH n IN ARRAY ARRAY[40,41,42] LOOP
+  result:=public.get_operational_report_page(n,f,100,0);
+  IF (result->>'count')::int IS DISTINCT FROM 1 OR (result->'rows'->0->>'amount')::numeric IS DISTINCT FROM
+    (CASE n WHEN 40 THEN 20.05 WHEN 41 THEN 13.20 ELSE 10.05 END) THEN
+   RAISE EXCEPTION 'Payroll report % did not reconcile its classified component: %',n,result;
+  END IF;
+ END LOOP;
+ FOREACH n IN ARRAY ARRAY[32,34,35,37] LOOP
+  result:=public.get_operational_report_page(n,budget_filters,100,0);
+  IF (result->>'count')::int IS DISTINCT FROM (CASE WHEN n=37 THEN 1 ELSE 2 END)
+   OR NOT EXISTS (SELECT FROM jsonb_array_elements(result->'rows') x
+     WHERE x->>'currency'='USD' AND x->>'organization'='Synthetic budget reporting unit'
+      AND (x->>'available')::numeric=72.15 AND (x->>'spent')::numeric=0)
+   OR (n<>37 AND NOT EXISTS(SELECT FROM jsonb_array_elements(result->'rows') x WHERE x->>'currency'='IQD'
+       AND (x->>'allocated')::numeric=222 AND (x->>'spent')::numeric=222 AND (x->>'available')::numeric=0)) THEN
+   RAISE EXCEPTION 'Budget report % did not reconcile approved allocation, currency and actual Payroll spend: %',n,result;
+  END IF;
+ END LOOP;
  BEGIN
   PERFORM public.record_financial_report_request('financial-38-settled-payroll-summary','xlsx',f);
   RAISE EXCEPTION 'Viewing payroll wire data granted spreadsheet export';
@@ -267,5 +305,32 @@ BEGIN
     RAISE EXCEPTION 'Posted corrective journals did not reconcile against both originals';
   END IF;
 END $$;
+RESET ROLE;
+-- The native trigger tests above cover an actual same-day reversal. Shift the
+-- timestamp in this synthetic snapshot only, to exercise a reversal in a
+-- later reporting window independently of the date the CI suite runs.
+UPDATE public.payroll_runs SET settled_at=settled_at-interval '1 day'
+ WHERE id='40f00000-0000-4000-8000-000000000035';
+SET LOCAL ROLE authenticated;
+DO $history$
+DECLARE result jsonb; n integer; a jsonb; b jsonb; settled_on date:=(now() AT TIME ZONE 'UTC')::date-1;
+ reversed_on date:=(now() AT TIME ZONE 'UTC')::date;
+BEGIN
+ a:=jsonb_build_object('start_date',settled_on,'end_date',settled_on,'org_unit_id','40f00000-0000-4000-8000-000000000010');
+ b:=jsonb_build_object('start_date',reversed_on,'end_date',reversed_on,'org_unit_id','40f00000-0000-4000-8000-000000000010');
+ FOREACH n IN ARRAY ARRAY[38,39,40,41,42,43] LOOP
+  result:=public.get_operational_report_page(n,a,100,0);
+  IF (result->>'count')::int IS DISTINCT FROM 1 OR result->'rows'->0->>'event' IS DISTINCT FROM 'settlement'
+   OR (COALESCE(result->'rows'->0->>'amount',result->'rows'->0->>'net_pay'))::numeric IS DISTINCT FROM
+      (CASE n WHEN 40 THEN 20.05 WHEN 41 THEN 13.20 WHEN 42 THEN 10.05 ELSE 187.35 END)
+   THEN RAISE EXCEPTION 'A later reversal changed original Payroll report %: %',n,result; END IF;
+  result:=public.get_operational_report_page(n,b,100,0);
+  IF (result->>'count')::int IS DISTINCT FROM 1 OR result->'rows'->0->>'event' IS DISTINCT FROM 'payroll_reversal'
+   OR (COALESCE(result->'rows'->0->>'amount',result->'rows'->0->>'net_pay'))::numeric IS DISTINCT FROM
+    (CASE n WHEN 40 THEN -20.05 WHEN 41 THEN -13.20 WHEN 42 THEN -10.05 ELSE -187.35 END)
+   THEN RAISE EXCEPTION 'Payroll report % did not show exactly one reversal and exclude an unsettled cancellation: %',n,result; END IF;
+ END LOOP;
+END
+$history$;
 RESET ROLE;
 ROLLBACK;

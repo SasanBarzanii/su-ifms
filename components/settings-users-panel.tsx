@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import AuditCompliancePanel from "@/components/audit-compliance-panel";
+import {auditModuleLabel} from "@/src/lib/audit-display";
+import {permissionActionLabel} from "@/src/lib/permission-display";
 import FinancialStatementSettings from "@/components/financial-statement-settings";
 import InstitutionalPolicySettingsPanel from "@/components/institutional-policy-settings-panel";
 import { createClient } from "@/src/lib/supabase-client";
@@ -9,7 +12,6 @@ import { settingsSectionAccess, type SettingsSection } from "@/src/lib/settings-
 type Permission = { id: string; module: string; action: string; description: string | null };
 type Role = { id: string; name: string; description: string | null; is_system_role: boolean; permissions: Permission[] };
 type User = { user_id: string; email: string | null; full_name: string | null; preferred_language: string | null; created_at: string; last_sign_in_at: string | null; roles: Array<{ id: string; name: string }> };
-type AdminAudit = { id: string; action: string; table_name: string | null; record_id: string | null; description: string | null; created_at: string };
 
 const copy = {
   EN: {
@@ -79,7 +81,6 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
   const [usersSearchDraft, setUsersSearchDraft] = useState("");
   const [roles, setRoles] = useState<Role[]>([]);
   const [availablePermissions, setAvailablePermissions] = useState<Permission[]>([]);
-  const [auditEntries, setAuditEntries] = useState<AdminAudit[]>([]);
   const [selectedRole, setSelectedRole] = useState("");
   const selectedRoleRef = useRef("");
   const [selectedPermissionIds, setSelectedPermissionIds] = useState<string[]>([]);
@@ -101,7 +102,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
   const supabase = useMemo(() => createClient(), []);
 
   const load = useCallback(async () => {
-    if (!activeTab || activeTab === "policies") return;
+    if (!activeTab || activeTab === "policies" || activeTab === "audit") return;
     const sequence = ++loadSequence.current;
     const isCurrent = () => sequence === loadSequence.current;
     setLoading(true);
@@ -125,16 +126,6 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
         setUsersTotal(page.total);
         setSelectedUser((previous) => displayedUsers.some((user) => user.user_id === previous) ? previous : "");
         if (availableRoles) setRoles((availableRoles.data ?? []) as Role[]);
-      } else if (activeTab === "audit") {
-        const { data, error: auditError } = await supabase
-          .from("audit_logs")
-          .select("id,action,table_name,record_id,description,created_at")
-          .in("module", ["settings_users", "policy_settings"])
-          .order("created_at", { ascending: false })
-          .limit(100);
-        if (auditError) throw new Error(t.error);
-        if (!isCurrent()) return;
-        setAuditEntries((data ?? []) as AdminAudit[]);
       } else {
         const [{ data: roleData, error: roleError }, { data: permissionData, error: permissionError }] = await Promise.all([
           supabase.rpc("admin_list_roles"),
@@ -165,7 +156,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
   }, [activeTab, canLoadAssignableRoles, supabase, t.error, usersOffset, usersSearch]);
 
   useEffect(() => {
-    if (!activeTab || activeTab === "policies") return;
+    if (!activeTab || activeTab === "policies" || activeTab === "audit") return;
     const handle = window.setTimeout(() => { void load(); }, 0);
     return () => {
       window.clearTimeout(handle);
@@ -305,7 +296,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
           <h3 ref={sectionHeading} tabIndex={-1} className="text-xl font-bold text-[#10294b]">{sectionCopy[activeTab].title}</h3>
           <p className="mt-1 text-sm text-slate-500">{sectionCopy[activeTab].hint}</p>
         </div>
-        {activeTab !== "policies" && <button type="button" onClick={() => void load()} disabled={loading || busy} className="min-h-11 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">{t.refresh}</button>}
+        {(activeTab === "users" || activeTab === "roles") && <button type="button" onClick={() => void load()} disabled={loading || busy} className="min-h-11 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">{t.refresh}</button>}
       </div>
       {activeTab === "users" && (
         <form onSubmit={(event) => { event.preventDefault(); browseUsers(usersSearchDraft.trim(), 0); }} className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-4">
@@ -358,20 +349,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
         </div>
       )}
       {activeTab === "policies" && <><InstitutionalPolicySettingsPanel permissions={permissions} language={language} /><FinancialStatementSettings permissions={permissions} language={language} /></>}
-      {!loading && activeTab === "audit" && (
-        <div className="overflow-x-auto rounded-xl border bg-white">
-          <table className="w-full min-w-[620px] text-start text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">{t.date}</th><th className="p-3">{t.action}</th><th className="p-3">{t.record}</th><th className="p-3">{t.description}</th></tr></thead>
-            <tbody className="divide-y">{auditEntries.map((entry) => <tr key={entry.id}>
-              <td className="p-3 whitespace-nowrap text-slate-500">{new Date(entry.created_at).toLocaleString(locale)}</td>
-              <td className="p-3 font-medium">{entry.action}</td>
-              <td className="p-3 text-slate-500">{entry.table_name || "—"}{entry.record_id ? ` · ${entry.record_id.slice(0, 8)}` : ""}</td>
-              <td className="p-3">{entry.description || "—"}</td>
-            </tr>)}</tbody>
-          </table>
-          {auditEntries.length === 0 && <p className="p-5 text-sm text-slate-500">{t.noAudit}</p>}
-        </div>
-      )}
+      {activeTab === "audit" && <AuditCompliancePanel key="administration-audit" scope="administration" embedded language={language}/>}
       {!loading && activeTab === "roles" && (
         <div className="grid gap-5 xl:grid-cols-[minmax(220px,0.8fr)_minmax(0,1.5fr)]">
           <div className="space-y-4">
@@ -400,10 +378,11 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
                 {canManageRoles && !currentRole.is_system_role && <div className="flex justify-end"><button type="button" disabled={busy} onClick={() => void savePermissions()} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.save}</button></div>}
               </div>
               {Object.entries(groupedPermissions).map(([module, entries]) => <fieldset key={module} disabled={!canManageRoles || currentRole.is_system_role} className="mb-4 rounded-lg border p-3 disabled:opacity-70">
-                <legend className="px-2 text-sm font-semibold capitalize text-[#10294b]">{module.replaceAll("_", " ")}</legend>
+                <legend className="px-2 text-sm font-semibold capitalize text-[#10294b]">{auditModuleLabel(module,language)}</legend>
                 <div className="grid gap-2 sm:grid-cols-2">{entries.map((permission) => <label key={permission.id} className="flex items-start gap-2 rounded-md p-2 text-sm hover:bg-slate-50">
                   <input type="checkbox" checked={selectedPermissionIds.includes(permission.id)} onChange={(event) => setSelectedPermissionIds((current) => event.target.checked ? [...current, permission.id] : current.filter((id) => id !== permission.id))} />
-                  <span><span className="font-medium">{permission.action}</span>{permission.description && <span className="mt-0.5 block text-xs text-slate-500">{permission.description}</span>}</span>
+                  <span><span className="font-medium" title={permission.action}>{permissionActionLabel(permission.action,language)}</span>{permission.description && (language==="EN"?<span className="mt-0.5 block text-xs text-slate-500">{permission.description}</span>:
+                    <details className="mt-1 text-xs text-slate-500"><summary>{language==="KU"?"وەسفی ڕەسەنی سیستەم":"وصف النظام الأصلي"}</summary><bdi lang="en">{permission.description}</bdi></details>)}</span>
                 </label>)}</div>
               </fieldset>)}
               {currentRole.is_system_role && <p className="text-xs text-amber-700">{t.protected}</p>}

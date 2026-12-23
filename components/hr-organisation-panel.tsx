@@ -1,4 +1,5 @@
 "use client";
+import WorkforceEmployeePicker from "@/components/workforce-employee-picker";
 import { opsError, opsLocale } from "@/src/lib/operations-copy";
 import {useCallback,useEffect,useState} from "react";
 type Option={value:string;label?:string;label_en?:string;label_ku?:string;label_ar?:string};
@@ -43,7 +44,7 @@ export default function HrOrganisationPanel({permissions,language="EN"}:{permiss
   </div>
   <div className="space-y-3 border-t pt-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold text-[#10294b]">{t.assignments}</h4>{permissions.includes("hr.manage_assignments")&&<button type="button" onClick={()=>setShowAssignment(v=>!v)} className="rounded-lg bg-[#10294b] px-3 py-2 text-sm text-white">{t.record}</button>}</div>
   {showAssignment&&<form className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();void submit("/api/hr/assignments",a,()=>setA({employee_id:"",organisational_unit_id:"",assignment_type:"",assignment_reason:"",position_title:"",effective_from:today,source_reference:"",notes:""}));}}>
-   <label className="text-xs">{t.employee}<select required className={input} value={a.employee_id} onChange={e=>setA({...a,employee_id:e.target.value})}><option value="">—</option>{employees.filter(e=>!e.archived_at).map(e=><option key={e.id} value={e.id}>{e.employee_number} · {e.full_name}</option>)}</select></label>
+   <label className="text-xs">{t.employee}<WorkforceEmployeePicker language={language} value={a.employee_id} onChange={id=>setA({...a,employee_id:id})} className={input}  fallback={employees.find(e=>e.id===a.employee_id)} /></label>
    <label className="text-xs">{t.type}<select required className={input} value={a.organisational_unit_id} onChange={e=>setA({...a,organisational_unit_id:e.target.value})}><option value="">—</option>{units.filter(x=>x.is_active).map(x=><option key={x.id} value={x.id}>{x.unit_code} · {x.name}</option>)}</select></label>
    <label className="text-xs">{t.assignment}<select required className={input} value={a.assignment_type} onChange={e=>setA({...a,assignment_type:e.target.value})}><option value="">—</option>{policy.assignment_types.map(o=><option key={o.value} value={o.value}>{label(o)}</option>)}</select></label>
    <label className="text-xs">{t.reason}<select className={input} value={a.assignment_reason} onChange={e=>setA({...a,assignment_reason:e.target.value})}><option value="">—</option>{policy.assignment_reasons.map(o=><option key={o.value} value={o.value}>{label(o)}</option>)}</select></label>

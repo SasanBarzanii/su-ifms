@@ -24,8 +24,8 @@ describe("Student grant recovery API", () => {
     expect((await request({...body,amount:"12.345"})).status).toBe(400);
     expect(rpc).not.toHaveBeenCalled();
     expect((await request(body)).status).toBe(200);
-    expect(rpc).toHaveBeenCalledWith("transition_student_grant_recovery",{
-      p_action:"request",p_id:id,p_amount:"12.34",p_reason:"Synthetic recovery",p_reference:"Request evidence",p_recovered_on:null,
+    expect(rpc).toHaveBeenCalledWith("transition_student_grant_correction",{
+      p_action:"request",p_id:id,p_amount:"12.34",p_reason:"Synthetic recovery",p_reference:"Request evidence",p_recovered_on:null,p_mode:"cash_recovery",
     });
   });
 

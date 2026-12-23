@@ -69,7 +69,7 @@ describe("Exchange rates API", () => {
     const response = await GET();
     expect(response.status).toBe(200);
     expect(rateQuery.select).toHaveBeenCalledWith(
-      "id, currency_code, rate_to_iqd::text, rate_type, source, effective_date, created_by, created_at"
+      "id, currency_code, target_currency_code, rate_to_iqd::text, conversion_rate::text, rate_type, source, effective_date, created_by, created_at"
     );
     expect(rateQuery.order).toHaveBeenNthCalledWith(1, "effective_date", { ascending: false });
     expect(rateQuery.order).toHaveBeenNthCalledWith(2, "created_at", { ascending: false });
@@ -96,13 +96,26 @@ describe("Exchange rates API", () => {
     expect(response.status).toBe(201);
     expect(query.insert).toHaveBeenCalledWith(rateInput);
     expect(query.select).toHaveBeenCalledWith(
-      "id, currency_code, rate_to_iqd::text, rate_type, source, effective_date, created_at"
+      "id, currency_code, target_currency_code, rate_to_iqd::text, conversion_rate::text, rate_type, source, effective_date, created_at"
     );
     expect(query.insert.mock.calls[0][0]).not.toHaveProperty("created_by");
     expect(query.insert.mock.calls[0][0]).not.toHaveProperty("created_at");
     await expect(response.json()).resolves.toMatchObject({
       exchange_rate: { rate_to_iqd: "1310.123456789012" },
     });
+  });
+
+  it("appends a directional non-IQD pair without writing a legacy IQD amount", async () => {
+    const pair={currency_code:"EUR",target_currency_code:"USD",conversion_rate:"1.123456789012",
+      source:"Synthetic source",rate_type:"test",effective_date:"2026-12-08"};
+    const query = { insert: vi.fn(), select: vi.fn(), single: vi.fn() };
+    query.insert.mockReturnValue(query); query.select.mockReturnValue(query);
+    query.single.mockResolvedValue({ data: pair, error: null });
+    createClientMock.mockResolvedValue({ from: vi.fn().mockReturnValue(query) });
+    expect((await POST(request({...pair,target_currency_code:"EUR"}))).status).toBe(400);
+    expect((await POST(request({...pair,rate_to_iqd:"1.00"}))).status).toBe(400);
+    expect((await POST(request(pair))).status).toBe(201);
+    expect(query.insert).toHaveBeenCalledExactlyOnceWith(pair);
   });
 
   it("does not expose raw database errors", async () => {

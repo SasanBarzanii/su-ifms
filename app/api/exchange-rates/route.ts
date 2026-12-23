@@ -27,7 +27,7 @@ export async function GET() {
         .order("currency_code", { ascending: true }),
       supabase
         .from("exchange_rates")
-        .select("id, currency_code, rate_to_iqd::text, rate_type, source, effective_date, created_by, created_at")
+        .select("id, currency_code, target_currency_code, rate_to_iqd::text, conversion_rate::text, rate_type, source, effective_date, created_by, created_at")
         .order("effective_date", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(500),
@@ -85,7 +85,7 @@ export async function POST(request: Request) {
     const { data, error } = await supabase
       .from("exchange_rates")
       .insert(validation.data)
-      .select("id, currency_code, rate_to_iqd::text, rate_type, source, effective_date, created_at")
+      .select("id, currency_code, target_currency_code, rate_to_iqd::text, conversion_rate::text, rate_type, source, effective_date, created_at")
       .single();
 
     if (error) {

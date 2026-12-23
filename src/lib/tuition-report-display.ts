@@ -25,6 +25,7 @@ export function tuitionReportTerm(value:unknown,language:string){
   tuition_receipt:["Receipt","پسووڵە","إيصال"],
   tuition_refund:["Refund","گەڕاندنەوەی پارە","استرداد"],
   tuition_reversal:["Reversal","پێچەوانەکردنەوە","عكس"],
+  future_dated:["Future-dated: review","بەرواری داهاتوو: پێداچوونەوە","تاريخ مستقبلي: يلزم المراجعة"],
   valid:["Valid","دروست","ساري"],
   voided:["Voided","هەڵوەشێنراوە","ملغى"],
   reversed:["Reversed","پێچەوانەکراوە","معكوس"],

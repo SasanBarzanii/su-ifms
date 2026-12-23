@@ -1,5 +1,6 @@
 "use client";
 import {useCallback,useEffect,useState} from "react";
+import StudentRegisterPager from "@/components/student-register-pager";
 import {academicOptionLabel,useStudentAcademicOptions} from "@/components/use-student-academic-options";
 import { studentFinanceAuditText, studentFinanceDirection, studentFinanceError, studentFinanceLocale, studentFinanceName, studentFinanceWorkflowLabel } from "@/src/lib/student-finance-ui";
 type Enrollment={id:string;academic_year:string;faculty_name:string;department_name:string;study_level:string;study_mode:string;enrollment_start_date:string;enrollment_end_date:string|null;is_current:boolean;created_at:string};
@@ -19,20 +20,21 @@ const words={
 export default function StudentFinancePanel(p:Props){
  const t=words[p.language as keyof typeof words]??words.EN;
  const [rows,setRows]=useState<Student[]>([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState("");
+ const [page,setPage]=useState(1),[count,setCount]=useState(0);
  const [query,setQuery]=useState(""),[showArchived,setShowArchived]=useState(false),[form,setForm]=useState<StudentForm>(emptyStudent()),[editing,setEditing]=useState<Student|null>(null);
  const [enrolling,setEnrolling]=useState<Student|null>(null),[enrollmentForm,setEnrollmentForm]=useState<EnrollmentForm>(emptyEnrollment()),[editingEnrollment,setEditingEnrollment]=useState<Enrollment|null>(null);
- const [archiving,setArchiving]=useState(""),[auditOpen,setAuditOpen]=useState(""),[audit,setAudit]=useState<Record<string,AuditItem[]>>({});
+ const [archiving,setArchiving]=useState(""),[auditOpen,setAuditOpen]=useState(""),[audit,setAudit]=useState<Record<string,{items:AuditItem[];page:number;count:number}>>({});
  const academicDate=enrolling?enrollmentForm.enrollment_start_date:form.enrollment_start_date;
  const academic=useStudentAcademicOptions(academicDate,p.canView&&p.canManageEnrollments&&!editing&&(Boolean(enrolling)||p.canCreate),p.language);
  const historical=enrolling&&academicDate===editingEnrollment?.enrollment_start_date?editingEnrollment:null;
  const permits=(level:string,mode:string)=>(academic.study_levels.some(e=>e.value===level)&&academic.study_modes.some(e=>e.value===mode))||(historical?.study_level===level&&historical.study_mode===mode);
- const load=useCallback(async()=>{
-  try{setError("");const params=new URLSearchParams();if(query.trim())params.set("q",query.trim());if(showArchived)params.set("archived","true");
-   const r=await fetch("/api/student-finance/students?"+params.toString(),{cache:"no-store"}),d=await r.json();if(!r.ok)throw new Error(d.error||t.error);
-   setRows(d.students??[]);
-  }catch(e){setError(studentFinanceError(e,p.language,t.error));}finally{setLoading(false);}
- },[query,showArchived,p.language,t.error]);
- useEffect(()=>{const timer=window.setTimeout(()=>{void load();},180);return()=>window.clearTimeout(timer);},[load]);
+ const load=useCallback(async(signal?:AbortSignal)=>{
+  try{setError("");setLoading(true);const params=new URLSearchParams({page:String(page)});if(query.trim())params.set("q",query.trim());if(showArchived)params.set("archived","true");
+   const r=await fetch("/api/student-finance/students?"+params.toString(),{cache:"no-store",signal}),d=await r.json();if(signal?.aborted)return;if(!r.ok)throw new Error(d.error||t.error);
+   setRows(d.students??[]);setCount(d.count??0);
+  }catch(e){if(!signal?.aborted)setError(studentFinanceError(e,p.language,t.error));}finally{if(!signal?.aborted)setLoading(false);}
+ },[query,showArchived,page,p.language,t.error]);
+ useEffect(()=>{const controller=new AbortController();const timer=window.setTimeout(()=>{void load(controller.signal);},180);return()=>{window.clearTimeout(timer);controller.abort();};},[load]);
  if(!p.canView)return <div dir={studentFinanceDirection(p.language)} className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">{t.noPermission}</div>;
  function selectAcademic(kind:"study_levels"|"study_modes",value:string,onChange:(value:string)=>void){
   const label=kind==="study_levels"?t.level:t.mode;
@@ -58,7 +60,16 @@ export default function StudentFinancePanel(p:Props){
   catch(e){setError(studentFinanceError(e,p.language,t.error));}finally{setBusy("");}
  }
  async function archive(id:string){setBusy(id);setError("");setNotice("");try{const r=await fetch("/api/student-finance/students/"+id+"/archive",{method:"POST"}),d=await r.json();if(!r.ok)throw new Error(d.error||t.error);setNotice(t.archivedMsg);setArchiving("");await load();}catch(e){setError(studentFinanceError(e,p.language,t.error));}finally{setBusy("");}}
- async function showAudit(id:string){if(auditOpen===id){setAuditOpen("");return;}setAuditOpen(id);if(audit[id])return;try{const r=await fetch("/api/student-finance/students/"+id+"/audit-history",{cache:"no-store"}),d=await r.json();if(!r.ok)throw new Error(d.error||t.error);setAudit(old=>({...old,[id]:d.audit_history??[]}));}catch(e){setError(studentFinanceError(e,p.language,t.error));}}
+ async function showAudit(id:string,page?:number){
+  if(page===undefined&&auditOpen===id){setAuditOpen("");return;}
+  setAuditOpen(id);
+  if(page===undefined&&audit[id])return;
+  try{
+   const r=await fetch("/api/student-finance/students/"+id+"/audit-history?page="+(page??1),{cache:"no-store"}),d=await r.json();
+   if(!r.ok)throw new Error(d.error||t.error);
+   setAudit(old=>({...old,[id]:{items:d.audit_history??[],count:d.count??0,page:d.page??1}}));
+  }catch(e){setError(studentFinanceError(e,p.language,t.error));}
+ }
  const field=(label:string,value:string,onChange:(value:string)=>void,required=true,type="text",max=200)=><label className="block text-sm text-slate-700">{label}<input required={required} type={type} maxLength={max} value={value} onChange={e=>onChange(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#d6b45a] focus:outline-none"/></label>;
  const current=(s:Student)=>s.student_enrollments.find(e=>e.is_current);
  return <div className="space-y-5" dir={studentFinanceDirection(p.language)}>
@@ -66,8 +77,8 @@ export default function StudentFinancePanel(p:Props){
   {error&&<div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
   {notice&&<div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
   <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
-   <label className="min-w-0 flex-1 basis-48 text-sm">{t.search}<input value={query} onChange={e=>setQuery(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"/></label>
-   <div className="flex flex-wrap gap-2">{p.canArchive&&<button type="button" onClick={()=>{setShowArchived(!showArchived);setArchiving("");}} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-[#10294b]">{showArchived?t.all:t.archived}</button>}{p.canCreate&&p.canManageEnrollments&&!showArchived&&<button type="button" onClick={()=>{resetStudent();setEnrolling(null);}} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white">{t.new}</button>}</div>
+   <label className="min-w-0 flex-1 basis-48 text-sm">{t.search}<input value={query} onChange={e=>{setQuery(e.target.value);setPage(1);}} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"/></label>
+   <div className="flex flex-wrap gap-2">{p.canArchive&&<button type="button" onClick={()=>{setShowArchived(!showArchived);setArchiving("");setPage(1);}} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-[#10294b]">{showArchived?t.all:t.archived}</button>}{p.canCreate&&p.canManageEnrollments&&!showArchived&&<button type="button" onClick={()=>{resetStudent();setEnrolling(null);}} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white">{t.new}</button>}</div>
   </div>
   {p.canCreate&&p.canManageEnrollments&&!editing&&!enrolling&&!showArchived&&<section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h3 className="font-bold text-[#10294b]">{t.new}</h3>
    <form onSubmit={submitStudent} className="mt-4 space-y-4">
@@ -84,8 +95,9 @@ export default function StudentFinancePanel(p:Props){
     <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-bold text-[#10294b]"><bdi>{s.student_number}</bdi> · <bdi>{studentFinanceName(s.full_name,s.full_name_ku,s.full_name_ar,p.language)}</bdi></p><p className="mt-1 text-sm text-slate-500">{cur?cur.faculty_name+" · "+cur.department_name:t.noCurrent}</p><p className="mt-1 text-xs text-slate-400">{cur?cur.academic_year+" · "+studentFinanceWorkflowLabel(cur.study_level,p.language)+" · "+(studentFinanceWorkflowLabel(cur.study_mode,p.language)):""}</p></div><div className="flex flex-wrap gap-2">{!showArchived&&p.canEdit&&<button type="button" onClick={()=>startEdit(s)} className="rounded-md border px-3 py-1.5 text-xs font-semibold">{t.edit}</button>}{!showArchived&&p.canManageEnrollments&&<button type="button" onClick={()=>startEnrollment(s)} className="rounded-md border px-3 py-1.5 text-xs font-semibold">{t.addEnrollment}</button>}{p.canViewAudit&&<button type="button" onClick={()=>void showAudit(s.id)} className="rounded-md border px-3 py-1.5 text-xs font-semibold">{t.audit}</button>}{!showArchived&&p.canArchive&&<button type="button" onClick={()=>setArchiving(archiving===s.id?"":s.id)} className="rounded-md border border-amber-300 px-3 py-1.5 text-xs font-semibold text-amber-800">{t.archive}</button>}</div></div>
     {archiving===s.id&&<div className="mt-3 flex items-center gap-2 rounded-lg bg-amber-50 p-3 text-sm"><span className="flex-1">{t.confirmArchive} · {s.student_number}</span><button type="button" disabled={busy===s.id} onClick={()=>void archive(s.id)} className="rounded bg-amber-700 px-3 py-1.5 text-white">{t.confirmArchive}</button><button type="button" onClick={()=>setArchiving("")} className="underline">{t.cancel}</button></div>}
     {s.student_enrollments.length>0&&<details className="mt-3 rounded-lg bg-slate-50 p-3"><summary className="cursor-pointer text-sm font-semibold text-[#10294b]">{t.history} ({s.student_enrollments.length})</summary><div className="mt-2 space-y-2">{s.student_enrollments.map(e=><div key={e.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-white p-3 text-sm"><div><p className="font-semibold">{e.academic_year} · {e.faculty_name} · {e.department_name}</p><p className="text-xs text-slate-500">{studentFinanceWorkflowLabel(e.study_level,p.language)} · {studentFinanceWorkflowLabel(e.study_mode,p.language)} · {e.is_current?t.current:t.recorded}</p></div>{p.canManageEnrollments&&!showArchived&&<button type="button" onClick={()=>startEnrollment(s,e)} className="text-xs font-semibold text-[#10294b] underline">{t.edit}</button>}</div>)}</div></details>}
-    {p.canViewAudit&&auditOpen===s.id&&<div className="mt-3 rounded-lg border border-slate-200 p-3"><p className="mb-2 text-sm font-semibold">{t.audit}</p>{(audit[s.id]??[]).length===0?<p className="text-xs text-slate-500">{t.noAudit}</p>:<ul className="space-y-1 text-xs text-slate-500">{audit[s.id].map((a,i)=><li key={i}><bdi>{new Date(a.created_at).toLocaleString(studentFinanceLocale(p.language))}</bdi> · <bdi>{studentFinanceAuditText(a.action,a.description,p.language)}</bdi></li>)}</ul>}</div>}
+    {p.canViewAudit&&auditOpen===s.id&&<div className="mt-3 rounded-lg border border-slate-200 p-3"><p className="mb-2 text-sm font-semibold">{t.audit}</p>{(audit[s.id]?.items??[]).length===0?<p className="text-xs text-slate-500">{t.noAudit}</p>:<ul className="space-y-1 text-xs text-slate-500">{audit[s.id].items.map((a,i)=><li key={i}><bdi>{new Date(a.created_at).toLocaleString(studentFinanceLocale(p.language))}</bdi> · <bdi>{studentFinanceAuditText(a.action,a.description,p.language)}</bdi></li>)}</ul>}{audit[s.id]&&<StudentRegisterPager language={p.language} page={audit[s.id].page} count={audit[s.id].count} onPage={n=>void showAudit(s.id,n)} />}</div>}
    </article>})}</div>}
+   <StudentRegisterPager language={p.language} page={page} count={count} onPage={setPage} busy={loading} />
   </section>
  </div>;
 }

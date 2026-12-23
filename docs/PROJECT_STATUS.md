@@ -4,6 +4,10 @@
 
 **Snapshot:** 22 December 2026. Source baseline: [main e8d95e8](https://github.com/SasanBarzanii/su-ifms/commit/e8d95e8dc8c5880e15fef644fe3079a00af64f47). This is a dated reconciliation of the owner-supplied progress, current repository inventory and earlier read-only development database inspection in the same session. It is not a complete independent workflow audit.
 
+## Whole-system acceptance remediation
+
+See [the acceptance remediation checkpoint](operations/acceptance-remediation.md) for the fixes following whole-system testing at merged baseline `5c08cd4`. It records the independently approved manual/biometric modes and the separate board/device decision, financial controls, authorization and administrative improvements, and the remaining release gates. Verify the exact candidate and deployment separately; no production rollout is authorized.
+
 ## Staff-managed financial reporting
 
 The five remaining named financial reports use independently reviewed, dated input packages under [Financial report setup](operations/staff-financial-report-setup.md). No University settings, opening balances, classifications, obligations or thresholds are supplied. Applicability and completeness of institutional inputs require University confirmation.

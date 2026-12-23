@@ -41,12 +41,27 @@ const statementValues:Record<string,Localized>={
 
 // Each label describes the actual SQL output, not an unverified statutory statement.
 const budgetSnapshot = ["financial_year","organization","account_code","account_name","currency","allocated","reserved","committed","spent","available","closed"] as const;
-const payrollTotals = ["period_name","date","organization","currency","employee_count","gross_pay","deductions","net_pay","employer_contributions","staff_cost"] as const;
+const payrollTotals = ["period_name","date","event","organization","currency","employee_count","gross_pay","deductions","net_pay","employer_contributions","staff_cost"] as const;
 const assetFields = ["asset_tag","asset_name","category","date","currency"] as const;
-const invoices = ["date","invoice","po_number","supplier_name","reference","event","currency","amount"] as const;
-const settledOnly:Localized=["Only settled or reconciled payroll in the selected organizational unit; reversed runs are excluded. Includes no employee-level details.","تەنها مووچەی یەکلاکراوە لە یەکەی هەڵبژێردراو؛ هەڵوەشاوەکان ناگرێتەوە.","الرواتب المسوّاة في الوحدة المختارة فقط، دون المسيرات المعكوسة أو تفاصيل الموظفين."];
+const invoices = ["date_basis","date","transaction_date","confirmation_date","journal_date","invoice","po_number","supplier_name",
+  "reference","event","currency","amount","journal_currency","journal_amount","journal_status"] as const;
+export const settlementDateBases = {
+  accounting:["Accounting date","بەرواری ژمێریاری","التاريخ المحاسبي"],
+  transaction:["Payment or return date","بەرواری پارەدان یان گەڕاندنەوە","تاريخ الدفع أو الإرجاع"],
+  confirmation:["Confirmation date","بەرواری پشتڕاستکردنەوە","تاريخ التأكيد"],
+} as const;
+export const isSettlementDateReport=(n:number)=>n===26||n===28;
+const settledOnly:Localized=[
+ "Settlements stay on their original date. Reversals appear as negative movements on the reversal date. No employee-level details or journal posting status are shown.",
+ "یەکلاکردنەوەکان بە بەروارە سەرەتاییەکەیان دەمێننەوە. پێچەوانەکردنەوەکان بە بڕی نەرێنی لە بەرواری خۆیان پیشان دەدرێن. وردەکاریی کارمەند یان دۆخی تۆمارکردنی ژمێریاری پیشان نادرێت.",
+ "تبقى التسويات بتاريخها الأصلي، وتظهر القيود المعكوسة كحركات سالبة في تاريخ العكس. لا تظهر تفاصيل الموظفين أو حالة الترحيل المحاسبي.",
+];
 const budgetCurrent:Localized=["Current approved allocation and spending counters for the selected financial year, separately by currency. Not a historic as-of statement.","ژمارەکانی بودجەی پەسەندکراو و خەرجیی ئێستا بۆ ساڵی هەڵبژێردراو، بە جیا بەپێی دراو.","أرصدة التخصيص المعتمدة والإنفاق الحالية للسنة المختارة، مفصّلة حسب العملة؛ ليست كشفاً تاريخياً."];
-const settlementOnly:Localized=["Confirmed supplier payments less separately recorded confirmed returns. Does not show outstanding liabilities or bank balances.","پارەدانە پشتڕاستکراوەکانی دابینکەر کەمکراوەتەوە بە گەڕاندنەوەی پشتڕاستکراوەکان.","مدفوعات المورد المعتمدة ناقص المرتجعات المؤكدة؛ لا تعرض الالتزامات غير المسددة أو رصيد المصرف."];
+const settlementOnly:Localized=[
+ "Accounting-date view uses the journal date when linked, otherwise the payment or effective return date. Confirmed returns are negative; amounts in transaction currency and ledger currency are separate.",
+ "بینینی ژمێریاری بەرواری تۆماری پەیوەندیدار بەکاردەهێنێت، ئەگەر نەبێت بەرواری پارەدان یان گەڕاندنەوە بەکاردێت. گەڕاندنەوەی پشتڕاستکراو نەرێنییە؛ بڕەکانی دراوی مامەڵە و دراوی دەفتەر جیاوازن.",
+ "يستخدم العرض المحاسبي تاريخ القيد المرتبط، وإلا تاريخ الدفع أو الإرجاع الفعلي. المرتجعات المؤكدة سالبة، وتُعرض مبالغ عملة المعاملة وعملة الأستاذ منفصلة.",
+];
 const expensesBooked:Localized=["Includes approved expenses with a recorded budget allocation and organizational unit only; not a cash or department-wide liability statement.","تەنها خەرجیی پەسەندکراو بە بودجە و یەکەی تۆمارکراو؛ نەک بەیاننامەی لایەنی نەقد.","يشمل المصروفات المعتمدة ذات التخصيص والوحدة المسجلين فقط؛ لا يمثل كشفاً للنقد أو الالتزامات."];
 const tuitionMovements:Localized=["Recorded Tuition receipts and effective monetary corrections by event date, using the fee schedule's recorded classification. Not total University revenue or accrued income.","پسوڵە و ڕاستکردنەوەی پارەیی کرێی خوێندن بەپێی بەرواری ڕووداو؛ نەک کۆی داهاتی زانکۆ.","إيصالات الرسوم وتصحيحاتها المالية الفعّالة حسب تاريخ الحدث وتصنيف الجدول المسجل؛ ليست إجمالي إيرادات الجامعة أو الإيراد المستحق."];
 const historicalLedger:Localized=["Opening and closing amounts are computed from recorded posted journal lines only. Unrecorded historical opening balances are not assumed.","بڕی سەرەتایی و کۆتایی تەنها لە هێڵە تۆمارکراوەکانی دەفتەر هەژمار دەکرێت.","أرصدة الافتتاح والإقفال من القيود المرحلة المسجلة فقط، ولا تُفترض أرصدة تاريخية غير مسجلة."];
@@ -97,11 +112,11 @@ export const reportRegisters: readonly Register[] = [
   {n:37,domain:"budget",slug:"organizational-budget-allocations",name:["Budget allocations by unit","دابەشکردنی بودجە بەپێی یەکە","تخصيصات الموازنة حسب الوحدة"],columns:budgetSnapshot,operational:true,note:budgetCurrent},
   {n:38,domain:"payroll",slug:"settled-payroll-summary",name:["Settled payroll summary","پوختەی مووچەی یەکلاکراوە","ملخص الرواتب المسوّاة"],columns:payrollTotals,operational:true,note:settledOnly},
   {n:39,domain:"payroll",slug:"unit-salary-spending",name:["Settled salaries by unit","مووچەی یەکلاکراوە بەپێی یەکە","الرواتب المسوّاة حسب الوحدة"],columns:payrollTotals,operational:true,note:settledOnly},
-  {n:40,domain:"payroll",slug:"classified-settled-benefits",name:["Classified benefits and allowances","سوود و پاداشتە پۆلێنکراوەکان","المزايا والبدلات المصنفة"],columns:["period_name","date","currency","component","amount"],operational:true,
-    note:["Only settled amounts with the benefits and allowances tag in the applied approved policy. Untagged amounts are not inferred.","تەنها بڕە یەکلاکراوەکان بە تاگی سوود و پاداشت لە سیاسەتی پەسەندکراوی جێبەجێکراو.","فقط المبالغ المسوّاة الموسومة كمزايا وبدلات في السياسة المعتمدة المطبقة."]},
-  {n:41,domain:"payroll",slug:"settled-payroll-deductions",name:["Settled payroll deductions","لێبڕینی مووچەی یەکلاکراوە","استقطاعات الرواتب المسوّاة"],columns:["period_name","date","currency","component","amount"],operational:true,note:settledOnly},
-  {n:42,domain:"payroll",slug:"classified-settled-overtime",name:["Classified overtime","کاری زیادەی پۆلێنکراو","العمل الإضافي المصنف"],columns:["period_name","date","currency","component","amount"],operational:true,
-    note:["Only settled amounts explicitly tagged as overtime by their applied approved payroll policy.","تەنها بڕە یەکلاکراوەکان کە لە سیاسەتی پەسەندکراودا وەک کاری زیادە دیاری کراون.","فقط المبالغ المسوّاة الموسومة عملاً إضافياً في سياسة الرواتب المعتمدة المطبقة."]},
+  {n:40,domain:"payroll",slug:"classified-settled-benefits",name:["Classified benefits and allowances","سوود و پاداشتە پۆلێنکراوەکان","المزايا والبدلات المصنفة"],columns:["period_name","date","event","currency","component","amount"],operational:true,
+    note:["Settlements and reversals classified as benefits or allowances by the applied approved policy. Unclassified amounts are excluded.","یەکلاکردنەوە و پێچەوانەکردنەوەکان کە لە سیاسەتی پەسەندکراوی جێبەجێکراودا وەک سوود یان پاداشت پۆلێن کراون.","التسويات والعكس المصنّفان كمزايا أو بدلات في السياسة المعتمدة المطبقة."]},
+  {n:41,domain:"payroll",slug:"settled-payroll-deductions",name:["Settled payroll deductions","لێبڕینی مووچەی یەکلاکراوە","استقطاعات الرواتب المسوّاة"],columns:["period_name","date","event","currency","component","amount"],operational:true,note:settledOnly},
+  {n:42,domain:"payroll",slug:"classified-settled-overtime",name:["Classified overtime","کاری زیادەی پۆلێنکراو","العمل الإضافي المصنف"],columns:["period_name","date","event","currency","component","amount"],operational:true,
+    note:["Settlements and reversals explicitly classified as overtime by the applied approved payroll policy.","یەکلاکردنەوە و پێچەوانەکردنەوەکان کە لە سیاسەتی پەسەندکراوی مووچەدا وەک کاری زیادە دیاری کراون.","التسويات والعكس المصنّفان عملاً إضافياً في سياسة الرواتب المعتمدة المطبقة."]},
   {n:43,domain:"payroll",slug:"staff-cost-by-period",name:["Settled staff cost by period","تێچووی کارمەندان بەپێی ماوە","تكلفة الموظفين المسوّاة حسب الفترة"],columns:payrollTotals,operational:true,note:settledOnly},
   {n:44,domain:"assets",slug:"fixed-asset-register",name:["Fixed asset register","تۆماری سامانە جێگیرەکان","سجل الأصول الثابتة"],columns:[...assetFields,"status","location","acquisition_cost"],operational:true},
   {n:45,domain:"assets",slug:"recorded-asset-carrying-values",name:["Recorded asset carrying values","بەهای دفتەریی تۆمارکراوی سامان","القيم الدفترية المسجلة للأصول"],columns:[...assetFields,"acquisition_cost","accumulated_depreciation","carrying_amount"],operational:true,
@@ -118,6 +133,12 @@ export const reportRegisters: readonly Register[] = [
 ];
 
 export const reportFields: Record<string, Localized> = {
+ date_basis:["Date basis","بنەمای بەروار","أساس التاريخ"],
+ transaction_date:["Payment / return date","بەرواری پارەدان / گەڕاندنەوە","تاريخ الدفع / الإرجاع"],
+ confirmation_date:["Confirmation date (UTC)","بەرواری پشتڕاستکردنەوە (UTC)","تاريخ التأكيد (UTC)"],
+ journal_date:["Journal date","بەرواری تۆماری ژمێریاری","تاريخ القيد"],
+ journal_currency:["Ledger currency","دراوی دەفتەر","عملة الأستاذ"],
+ journal_amount:["Ledger amount","بڕی تۆماری ژمێریاری","مبلغ القيد"],
  statement_version:["Approved version","وەشانی پەسەندکراو","الإصدار المعتمد"],
  section:["Section","بەش","القسم"],statement_line:["Statement line","هێڵی ڕاپۆرت","بند القائمة"],
  unit_code:["Unit code","کۆدی یەکە","رمز الوحدة"],revenue:["Revenue","داهات","الإيرادات"],
@@ -179,13 +200,14 @@ export function readRegisterQuery(url: string) {
   const filters=report.domain==="budget"
     ? year && /^\d{4}$/.test(year) ? {financial_year:year} : null
     : boundedReportDates(([29,45].includes(report.n)||statementUsesAsOf(report.n))?q.get("end_date"):q.get("start_date"),q.get("end_date"));
-  const unit=q.get("unit"), statementVersion=q.get("statement_version");
+  const unit=q.get("unit"), statementVersion=q.get("statement_version"), dateBasis=q.get("date_basis");
+  if(dateBasis!==null&&(!isSettlementDateReport(report.n)||!Object.hasOwn(settlementDateBases,dateBasis)))return null;
   if (statementVersion!==null&&(!isStatementNumber(report.n)||!/^[1-9][0-9]{0,8}$/.test(statementVersion)))return null;
   if (report.domain==="payroll"&&(!unit||!UUID_REGEX.test(unit))) return null;
-  return filters?{report,page:Number(pageText),format,filters:{...filters,...(report.domain==="payroll"?{org_unit_id:unit!}:{}),...(statementVersion!==null?{statement_version:statementVersion}:{})},language:q.get("lang") ?? "EN"}:null;
+  return filters?{report,page:Number(pageText),format,filters:{...filters,...(report.domain==="payroll"?{org_unit_id:unit!}:{}),...(statementVersion!==null?{statement_version:statementVersion}:{}),...(isSettlementDateReport(report.n)?{date_basis:dateBasis??"accounting"}:{})},language:q.get("lang") ?? "EN"}:null;
 }
 
-export const monetaryReportColumns = new Set(["revenue","expense","net_result","gross_amount","observed","threshold","debit","credit","net_movement","planned_amount","posted_expense","provisional_difference","opening_balance","closing_balance","amount","allocated","reserved","committed","spent","available","gross_pay","deductions","net_pay","employer_contributions","staff_cost","acquisition_cost","accumulated_depreciation","carrying_amount","disposal_proceeds","invoice_amount","settled_amount","reopened_amount","outstanding_amount","collected_amount","corrected_amount","net_collected"]);
+export const monetaryReportColumns = new Set(["journal_amount","revenue","expense","net_result","gross_amount","observed","threshold","debit","credit","net_movement","planned_amount","posted_expense","provisional_difference","opening_balance","closing_balance","amount","allocated","reserved","committed","spent","available","gross_pay","deductions","net_pay","employer_contributions","staff_cost","acquisition_cost","accumulated_depreciation","carrying_amount","disposal_proceeds","invoice_amount","settled_amount","reopened_amount","outstanding_amount","collected_amount","corrected_amount","net_collected"]);
 const registerAccountTypes: Readonly<Record<string, Localized>> = {
  asset:["Asset","سامان","أصل"],
  liability:["Liability","پابەندی","التزام"],
@@ -194,6 +216,7 @@ const registerAccountTypes: Readonly<Record<string, Localized>> = {
  expense:["Expense","خەرجی","مصروف"],
 };
 const registerStatuses: Readonly<Record<string, Localized>> = {
+ not_generated:["Not generated","دروست نەکراوە","غير منشأ"],
  draft:["Draft","ڕەشنووس","مسودة"],
  submitted:["Submitted","پێشکەشکراو","مقدم"],
  posted:["Posted","گوازراوەتەوە بۆ دەفتەر","مرحل"],
@@ -214,6 +237,7 @@ const registerStatuses: Readonly<Record<string, Localized>> = {
  in_service:["In service","لە خزمەتدایە","في الخدمة"],
 };
 const registerEvents: Readonly<Record<string, Localized>> = {
+ payroll_reversal:["Payroll reversal","پێچەوانەکردنەوەی مووچە","عكس مسير الرواتب"],
  settlement:["Settlement","یەکلاکردنەوە","تسوية"],
  confirmed_return:["Confirmed return","گەڕاندنەوەی پشتڕاستکراوە","مرتجع مؤكد"],
 };
@@ -221,6 +245,7 @@ const registerDisplayValues: Readonly<Record<string, Readonly<Record<string, Loc
  account_type: registerAccountTypes,
  status: registerStatuses,
  journal_status: registerStatuses,
+ date_basis: settlementDateBases,
  event: registerEvents,
 };
 
@@ -229,7 +254,7 @@ export function registerCell(row:Record<string,unknown>, column:string, language
   const value = (typeof selected === "string" && selected.trim()) ? selected : row[column];
   if ((column==="section"||column==="threshold_breached")&&typeof value==="string"&&Object.hasOwn(statementValues,value))return tReport(statementValues[value],language);
   const displayValues = Object.hasOwn(registerDisplayValues,column) ? registerDisplayValues[column] : undefined;
-  if ((language === "KU" || language === "AR") && displayValues && typeof value === "string" && Object.hasOwn(displayValues,value)) {
+  if ((language === "KU" || language === "AR" || column==="date_basis" || column==="event" || (column==="journal_status"&&value==="not_generated")) && displayValues && typeof value === "string" && Object.hasOwn(displayValues,value)) {
     return tReport(displayValues[value],language);
   }
   if (column==="statement_line"&&value===null)return tReport(["Total","کۆ","الإجمالي"],language);
@@ -258,7 +283,7 @@ const escapeHtml=(value:string)=>value.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"
 export function printRegisterHtml(report:Register,rows:Record<string,unknown>[],filters:Record<string,string>,language:string) {
  const locale=brandCopy(language);
  const title=escapeHtml(tReport(report.name,language));
- const scope=Object.entries(filters).filter(([key])=>key!=="org_unit_id").map(([key,value])=>`<bdi>${escapeHtml(tReport(reportFields[key],language))}: ${escapeHtml(value)}</bdi>`).join(" · ");
+ const scope=Object.entries(filters).filter(([key])=>key!=="org_unit_id").map(([key,value])=>`<bdi>${escapeHtml(tReport(reportFields[key],language))}: ${escapeHtml(registerCell({[key]:value},key,language))}</bdi>`).join(" · ");
  return `<!doctype html><html lang="${locale.lang}" dir="${locale.dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <title>${title} · SU-IFMS</title><style>
  @page{size:A4 landscape;margin:13mm}body{font:14px Arial,sans-serif;color:#172b45;padding:20px}

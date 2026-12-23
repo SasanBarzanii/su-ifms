@@ -1,22 +1,24 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/src/lib/supabase-server";
 import { requirePermission } from "@/src/lib/authorization";
+import {studentRegisterPage,studentRegisterSearch} from "@/src/lib/student-register-pagination";
 import { validateStudentCreate } from "@/src/lib/student-finance-validation";
 
 export async function GET(request:Request){
  try{
   if(!(await requirePermission("student_finance","view")))return NextResponse.json({error:"You do not have permission to view student records."},{status:403});
-  const url=new URL(request.url),term=(url.searchParams.get("q")??"").replace(/[%,()_*\\]/g," ").trim().slice(0,80);
+  const url=new URL(request.url),term=studentRegisterSearch(url.searchParams.get("q")),pager=studentRegisterPage(url.searchParams.get("page"));
+  if(!pager)return NextResponse.json({error:"Invalid register page."},{status:400});
   const showArchived=url.searchParams.get("archived")==="true";
   if(showArchived&&!(await requirePermission("student_finance","archive")))return NextResponse.json({error:"You do not have permission to view archived student records."},{status:403});
   const supabase=await createClient();
-  let query=supabase.from("students").select("id,student_number,full_name,full_name_ku,full_name_ar,email,phone,admission_date,archived_at,created_at,student_enrollments(id,academic_year,faculty_name,department_name,study_level,study_mode,enrollment_start_date,enrollment_end_date,is_current,created_at)").order("created_at",{ascending:false}).limit(500);
+  let query=supabase.from("students").select("id,student_number,full_name,full_name_ku,full_name_ar,email,phone,admission_date,archived_at,created_at,student_enrollments(id,academic_year,faculty_name,department_name,study_level,study_mode,enrollment_start_date,enrollment_end_date,is_current,created_at)",{count:"exact"}).order("created_at",{ascending:false}).order("id",{ascending:false});
   query=showArchived?query.not("archived_at","is",null):query.is("archived_at",null);
   if(term)query=query.or(["student_number","full_name","full_name_ku","full_name_ar"].map(column=>column+".ilike.%"+term+"%").join(","));
-  const {data,error}=await query;
+  const {data,error,count}=await query.range(pager.offset,pager.offset+pager.limit-1);
   if(error){console.error("Student register query failed.");return NextResponse.json({error:"Unable to retrieve student records."},{status:500});}
   const students=(data??[]).map(s=>({...s,student_enrollments:[...(s.student_enrollments??[])].sort((a,b)=>b.academic_year.localeCompare(a.academic_year)||b.created_at.localeCompare(a.created_at))}));
-  return NextResponse.json({success:true,students});
+  return NextResponse.json({success:true,students,count:count??0,page:pager.page});
  }catch{return NextResponse.json({error:"Unable to load student records."},{status:500});}
 }
 

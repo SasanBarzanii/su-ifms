@@ -14,13 +14,13 @@ WHERE (r.name='workforce-regression-maker' AND (
   (p.module='policy_settings' AND p.action IN('view','manage'))
   OR (p.module='hr' AND p.action IN('view','create','edit','manage_employment','manage_org_structure','manage_assignments'))
   OR (p.module='attendance' AND p.action IN('view','manage_modes','manage_schedules','manage_assignments','record',
-    'calculate','confirm_evidence','manage_financial_classifications','manage_financial_policies',
+    'calculate','confirm_evidence','manage_devices','manage_device_mappings','import_device_events','manage_financial_classifications','manage_financial_policies',
     'calculate_financial_impacts','aggregate_financial_impact_periods','export_financial_impacts'))
  )) OR (r.name='workforce-regression-checker' AND (
   (p.module='policy_settings' AND p.action IN('view','approve'))
   OR (p.module='hr' AND p.action IN('view','edit','manage_sensitive','view_sensitive'))
   OR (p.module='attendance' AND p.action IN('view','approve_modes','approve_schedules','approve_assignments','review',
-    'approve_calculations','approve_financial_classifications','approve_financial_policies','approve_financial_impacts',
+    'approve_calculations','approve_devices','approve_device_mappings','review_device_events','approve_financial_classifications','approve_financial_policies','approve_financial_impacts',
     'approve_financial_impact_periods','acknowledge_financial_handoff'))
  ));
 INSERT INTO public.user_roles(user_id,role_id)
@@ -41,7 +41,7 @@ SELECT set_config('app.test_attendance_options_id', public.policy_settings_creat
  '{"schedule_types":[{"value":"test-schedule"}],"shift_types":[{"value":"test-shift"}],
  "attendance_statuses":[{"value":"test-absence","classification":"full_day_absence","session_requirement":"forbidden"}],
  "holiday_types":[],"weekdays":[],"event_sources":[],"rounding_methods":[],"break_policies":[],"time_zones":[{"value":"Etc/UTC"}],
- "manual_attendance_allowed":true,"attendance_approval_required":true,"allow_overlapping_schedule_assignments":false}','json','2026-09-01',NULL
+ "allow_overnight_shifts":true,"manual_attendance_allowed":true,"attendance_approval_required":true,"allow_overlapping_schedule_assignments":false}','json','2026-09-01',NULL
 )::text,true);
 SELECT set_config('app.test_calc_rules_id', public.policy_settings_create_draft(
  'attendance.calculation_rules','Attendance','Synthetic calculation rules',NULL,
@@ -102,7 +102,9 @@ INSERT INTO public.attendance_operating_mode_assignments(id,assignment_scope,ope
  VALUES ('eeeeeeee-7300-4000-8000-000000000103','university','manual','2026-09-01');
 INSERT INTO public.attendance_work_schedules(id,schedule_code,name,schedule_type,time_zone,effective_from,weekly_pattern,policy_setting_id)
  SELECT 'eeeeeeee-7300-4000-8000-000000000104','SYN-SCHEDULE','Synthetic schedule','test-schedule','Etc/UTC','2026-09-01',
- jsonb_agg(jsonb_build_object('weekday',d,'shifts',CASE WHEN d<=5 THEN
+ jsonb_agg(jsonb_build_object('weekday',d,'shifts',CASE WHEN d=5 THEN
+   '[{"start_time":"20:00","end_time":"04:00","end_day_offset":1,"shift_type":"test-shift","break_minutes":null}]'::jsonb
+   WHEN d<=4 THEN
    '[{"start_time":"08:00","end_time":"16:00","end_day_offset":0,"shift_type":"test-shift","break_minutes":null}]'::jsonb
    ELSE '[]'::jsonb END) ORDER BY d),current_setting('app.test_attendance_options_id')::uuid FROM generate_series(1,7) d;
 SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002',true);
@@ -142,6 +144,8 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.hr_employee_restricted_metadata(ARRAY[employee]) WHERE notes='Synthetic protected note') THEN
   RAISE EXCEPTION 'Ordinary employee edits must preserve restricted fields.';
  END IF;
+ IF public.attendance_daily_register_page(0,1,employee,'2026-09-01')->'records'->0->'decision'->>'decision'
+ IS DISTINCT FROM 'approved' THEN RAISE EXCEPTION 'Paged Attendance register lost the matching approval.'; END IF;
 END $attendance_round_trip$;
 
 -- Continue from the approved manual evidence through an independently approved period
@@ -221,4 +225,113 @@ BEGIN
   RAISE EXCEPTION 'Independent handoff acknowledgement was not recorded.';
  END IF;
 END $acknowledgement_round_trip$;
+
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
+INSERT INTO public.attendance_operating_mode_assignments(id,assignment_scope,employee_id,operating_mode,effective_from)
+ VALUES('eeeeeeee-7300-4000-8000-000000000121','employee','eeeeeeee-7300-4000-8000-000000000100','biometric','2026-09-02');
+INSERT INTO public.attendance_biometric_devices(id,device_code,display_name,adapter_key,connection_type,timezone_name)
+ VALUES('eeeeeeee-7300-4000-8000-000000000122','SYN-BIO','Synthetic device','file_import','file','Etc/UTC');
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002',true);
+INSERT INTO public.attendance_operating_mode_decisions(assignment_id,decision) VALUES('eeeeeeee-7300-4000-8000-000000000121','approved');
+INSERT INTO public.attendance_biometric_device_decisions(device_id,decision) VALUES('eeeeeeee-7300-4000-8000-000000000122','approved');
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
+INSERT INTO public.attendance_biometric_employee_mappings(id,device_id,device_user_key,employee_id,effective_from)
+ VALUES('eeeeeeee-7300-4000-8000-000000000123','eeeeeeee-7300-4000-8000-000000000122','SYN-STAFF','eeeeeeee-7300-4000-8000-000000000100','2026-09-02');
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002',true);
+INSERT INTO public.attendance_biometric_mapping_decisions(mapping_id,decision) VALUES('eeeeeeee-7300-4000-8000-000000000123','approved');
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
+DO $ingest$
+DECLARE payload_ jsonb;
+  device uuid:='eeeeeeee-7300-4000-8000-000000000122';
+  result jsonb;
+BEGIN
+ SELECT jsonb_agg(jsonb_build_object('source_event_key',encode(sha256(convert_to(description,'UTF8')),'hex'),
+  'device_user_key',person,'occurred_at',occurred_at,'event_kind',kind))
+ INTO payload_
+ FROM (VALUES ('SYN-ENTRY','SYN-STAFF','2026-09-02T08:00:00Z','entry'),('SYN-EXIT','SYN-STAFF','2026-09-02T16:00:00Z','exit'),
+   ('SYN-UNKNOWN','SYN-UNMAPPED','2026-09-02T08:00:00Z','entry'),('SYN-ENTRY-MISSING-EXIT','SYN-STAFF','2026-09-03T08:00:00Z','entry'),
+   ('SYN-NIGHT-ENTRY','SYN-STAFF','2026-09-04T20:00:00Z','entry'),('SYN-NIGHT-EXIT','SYN-STAFF','2026-09-05T04:00:00Z','exit'),
+   ('SYN-UNRELATED-NEXT-DAY','SYN-STAFF','2026-09-05T12:00:00Z','entry')) q(description,person,occurred_at,kind);
+ result:=public.attendance_ingest_biometric_batch(device,'file_import',now(),now(),payload_);
+ IF (result->>'stored_count')::int IS DISTINCT FROM 7 OR (result->>'duplicate_count')::int IS DISTINCT FROM 0 THEN
+  RAISE EXCEPTION 'Synthetic biometric import failed %',result;
+ END IF;
+ result:=public.attendance_ingest_biometric_batch(device,'file_import',now(),now(),payload_);
+ IF (result->>'stored_count')::int IS DISTINCT FROM 0 OR (result->>'duplicate_count')::int IS DISTINCT FROM 7 THEN
+  RAISE EXCEPTION 'Duplicate biometric import failed %',result;
+ END IF;
+END $ingest$;
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002',true);
+INSERT INTO public.attendance_biometric_event_decisions(event_id,decision)
+ SELECT id,'accepted' FROM public.attendance_biometric_events WHERE device_id='eeeeeeee-7300-4000-8000-000000000122' AND event_status='mapped';
+DO $unmapped$
+BEGIN
+ IF (SELECT count(*) FROM public.attendance_biometric_events WHERE device_id='eeeeeeee-7300-4000-8000-000000000122' AND event_status='unmapped')<>1 THEN
+  RAISE EXCEPTION 'Unmapped biometric event did not stay unassigned.';
+ END IF;
+ BEGIN
+  INSERT INTO public.attendance_biometric_event_decisions(event_id,decision)
+   SELECT id,'accepted' FROM public.attendance_biometric_events WHERE device_id='eeeeeeee-7300-4000-8000-000000000122' AND event_status='unmapped';
+  RAISE EXCEPTION 'Unmapped biometric event could be accepted.';
+ EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM NOT LIKE 'Only events with an approved employee mapping%' THEN RAISE; END IF;
+ END;
+END $unmapped$;
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
+DO $calculate$
+DECLARE employee uuid:='eeeeeeee-7300-4000-8000-000000000100';
+ events uuid[];
+ result jsonb;
+BEGIN
+ SELECT array_agg(id) INTO events FROM public.attendance_calculation_event_options(employee,'2026-09-02');
+ IF cardinality(events) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'Biometric event selector offered the wrong evidence.'; END IF;
+ result:=public.attendance_calculate_day(employee,'2026-09-02','biometric','[]',events,true);
+ IF result->>'classification' IS DISTINCT FROM 'on_time' THEN RAISE EXCEPTION 'Accepted entry/exit did not calculate on time: %',result; END IF;
+ SELECT array_agg(id) INTO events FROM public.attendance_calculation_event_options(employee,'2026-09-04');
+ IF cardinality(events) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'The overnight calculation did not restrict next-day punches to the approved shift end.'; END IF;
+ result:=public.attendance_calculate_day(employee,'2026-09-04','biometric','[]',events,true);
+ IF result->>'classification' IS DISTINCT FROM 'on_time' THEN RAISE EXCEPTION 'Accepted overnight entry/exit did not calculate on time: %',result; END IF;
+ SELECT array_agg(id) INTO events FROM public.attendance_calculation_event_options(employee,'2026-09-03');
+ result:=public.attendance_calculate_day(employee,'2026-09-03','biometric','[]',events,true);
+ IF result->>'classification' IS DISTINCT FROM 'needs_review'
+  OR result->'metrics'->>'reason_code' IS NULL THEN
+  RAISE EXCEPTION 'Missing biometric punch did not fail safely: %',result;
+ END IF;
+END $calculate$;
+SELECT set_config('app.test_do_not_classify_policy', public.policy_settings_create_draft(
+ 'attendance.calculation_rules','Attendance','Synthetic missing-punch setting change',NULL,
+ '{"lateness":{"enabled":false,"grace_period_minutes":null,"rounding_method":null,"rounding_interval_minutes":null},
+ "early_departure":{"enabled":false,"threshold_minutes":null,"rounding_method":null,"rounding_interval_minutes":null},
+ "absence":{"full_day_condition":"no_valid_sessions","partial_session_condition":"one_or_more_required_shifts_missing","missing_punch_action":"do_not_classify"},
+ "leave":{"measurement_unit":null,"units_per_day":null,"full_day_match_method":null},
+ "holiday":{"exempt_when_calendar_entry":false}}','json','2026-09-03',NULL)::text,true);
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002',true);
+SELECT public.policy_settings_approve(current_setting('app.test_do_not_classify_policy')::uuid,'SYNTHETIC-ALTERNATIVE');
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
+DO $alternative_rule$
+DECLARE employee uuid:='eeeeeeee-7300-4000-8000-000000000100'; events uuid[]; result jsonb;
+BEGIN
+ SELECT array_agg(id) INTO events FROM public.attendance_calculation_event_options(employee,'2026-09-03');
+ result:=public.attendance_calculate_day(employee,'2026-09-03','biometric','[]',events,true);
+ IF result->>'rules_setting_id' IS DISTINCT FROM current_setting('app.test_do_not_classify_policy') THEN
+   RAISE EXCEPTION 'Alternative policy was not selected.';
+ END IF;
+ IF result->>'classification' IS DISTINCT FROM 'unclassified'
+   OR result->'metrics'->>'reason_code' IS DISTINCT FROM 'missing_punch_unclassified' THEN
+   RAISE EXCEPTION 'The approved do-not-classify policy must remain blocked with its own audit outcome: %',result;
+ END IF;
+ PERFORM set_config('app.test_unclassified_run',result->>'id',true);
+END $alternative_rule$;
+
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002',true);
+DO $no_payroll_from_incomplete$
+BEGIN
+ BEGIN
+  INSERT INTO public.attendance_calculation_decisions(calculation_run_id,decision)
+  VALUES(current_setting('app.test_unclassified_run')::uuid,'approved');
+  RAISE EXCEPTION 'Unclassified biometric evidence could be approved for Payroll.';
+ EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM NOT LIKE 'A calculation requiring configuration or review%' THEN RAISE; END IF;
+ END;
+END $no_payroll_from_incomplete$;
 ROLLBACK;

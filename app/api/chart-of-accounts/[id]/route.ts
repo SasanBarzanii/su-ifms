@@ -122,22 +122,9 @@ export async function GET(
 
     if (canViewAudit) {
       const { data: auditData, error: auditError } = await supabase
-        .from("audit_logs")
-        .select(`
-          id,
-          user_id,
-          action,
-          description,
-          old_values,
-          new_values,
-          created_at
-        `)
-        .eq("module", "accounting")
-        .eq("table_name", "chart_of_accounts")
-        .eq("record_id", id)
-        .order("created_at", { ascending: false })
-        .limit(50);
+        .rpc("audit_record_snapshots", { p_kind: "account", p_record_id: id });
 
+      if (auditError?.code === "42501") return NextResponse.json({ error: "You do not have permission to view account audit history." }, { status: 403 });
       if (auditError) {
         console.error("Account audit history query error:");
 
