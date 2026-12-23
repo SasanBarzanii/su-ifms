@@ -1,5 +1,6 @@
 "use client";
 
+import {grantPaymentPayload} from "@/src/lib/student-grant-payment";
 import StudentRegisterPager from "@/components/student-register-pager";
 import StudentGrantRecoveriesPanel from "@/components/student-grant-recoveries-panel";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
@@ -18,10 +19,10 @@ type Award = {
  student_grant_programs:{name:string;name_ku:string|null;name_ar:string|null;program_code:string;administration_mode:string;funding_source:string;payment_frequency:string}|null;
  students:{student_number:string;full_name:string;full_name_ku:string|null;full_name_ar:string|null}|null;
 };
-type Disbursement = {id:string;award_id:string;period_start:string|null;period_end:string|null;amount:string;currency:string;payment_date:string;payer_type:string;payment_reference:string;source_reference:string};
+type Disbursement = {id:string;award_id:string;period_start:string|null;period_end:string|null;amount:string;currency:string;payment_date:string;payer_type:string;payment_reference:string;source_reference:string;recorded_before_payment_date?:boolean;evidence_reviewed_at?:string|null;evidence_review_reference?:string|null};
 type PolicyOption = {value:string;label_en?:string;label_ku?:string;label_ar?:string;requires_period?:boolean;funding_responsibility?:"university_funds"|"third_party_funds";entitlement_periods?:{start_date:string;end_date:string}[]};
 type PolicyOptions = {allow_third_party_record_void?:boolean;grant_types?:PolicyOption[];funding_sources?:PolicyOption[];administration_modes?:PolicyOption[];payment_frequencies?:PolicyOption[];currencies?:PolicyOption[];payer_types?:PolicyOption[];payment_channels?:PolicyOption[];payer_compatibility?:Record<string,string[]>};
-type Props = {language:string;canView:boolean;canManagePrograms:boolean;canAward:boolean;canRecordDisbursements:boolean;canApproveAwards?:boolean;canRequestRecovery?:boolean;canApproveRecovery?:boolean;canConfirmRecovery?:boolean;canJournalRecovery?:boolean};
+type Props = {language:string;canView:boolean;canManagePrograms:boolean;canAward:boolean;canRecordDisbursements:boolean;canApproveAwards?:boolean;canApprovePaymentEvidence?:boolean;canRequestRecovery?:boolean;canApproveRecovery?:boolean;canConfirmRecovery?:boolean;canJournalRecovery?:boolean};
 type Register="program"|"award"|"payment";
 type RegisterState=Record<Register,{page:number;query:string}>;
 const initialRegisters: RegisterState={program:{page:1,query:""},award:{page:1,query:""},payment:{page:1,query:""}};
@@ -29,6 +30,11 @@ const intakeCopy={
  EN:{submit:"Submit award for review",external:"External approval reference",pending:"Awaiting independent review",rejected:"Rejected",review:"Review award",approve:"Approve",reject:"Reject",evidence:"Decision evidence reference",status:"Award status",all:"All statuses",search:"Search",studentSearch:"Search student name or number",programmeSearch:"Programme code, name or funder",awardSearch:"Approval or eligibility reference",paymentSearch:"Payment or evidence reference",decisionDenied:"A separate authorized reviewer must decide this award.",decisionBlocked:"The award could not be decided. Verify its current status, evidence and approved policy.",overlap:"This submission conflicts with an existing award or evidence reference for the same student and programme. Review that award first.",legacy:"Overlapping older awards require review before another payment.",funding:"Configure and approve a funding responsibility for this payer in Institutional Configuration.",recoveryHint:"To recover an older payment, search for it or navigate to its page, then select it in Grant payment recoveries."},
  KU:{submit:"ناردنی بەخشین بۆ پێداچوونەوە",external:"ژمارەی پەسەندکردنی دەرەکی",pending:"چاوەڕوانی پێداچوونەوەی سەربەخۆ",rejected:"ڕەتکراوە",review:"پێداچوونەوە بە بەخشین",approve:"پەسەندکردن",reject:"ڕەتکردنەوە",evidence:"ژمارەی بەڵگەی بڕیار",status:"دۆخی بەخشین",all:"هەموو دۆخەکان",search:"گەڕان",studentSearch:"گەڕان بە ناو یان ژمارەی خوێندکار",programmeSearch:"کۆد، ناو یان دابینکەری بەرنامە",awardSearch:"ژمارەی پەسەندکردن یان شایستەیی",paymentSearch:"ژمارەی پارەدان یان بەڵگە",decisionDenied:"پێداچوونەوە دەبێت لەلایەن کەسێکی دیکەی ڕێگەپێدراو بکرێت.",decisionBlocked:"بڕیار تۆمار نەکرا. دۆخ، بەڵگە و سیاسەتی پەسەندکراو بپشکنە.",overlap:"ئەم داواکارییە لەگەڵ بەخشین یان بەڵگەیەکی پێشوو بۆ هەمان خوێندکار و بەرنامە ناکۆکە. سەرەتا ئەو بەخشینە بپشکنە.",legacy:"پێش پارەدانێکی تر بەخشینە تێکەڵبووە کۆنەکان بپشکنە.",funding:"لە ڕێکخستنی دامەزراوەیی بەرپرسیارێتی دابینکردنی پارە بۆ ئەم پارەدەرە پەسەند بکە.",recoveryHint:"بۆ گەڕاندنەوەی پارەدانی کۆن، بیگەڕێ یان بچۆ لاپەڕەکەی و لە بەشی گەڕاندنەوە هەڵیبژێرە."},
  AR:{submit:"إرسال المنحة للمراجعة",external:"مرجع الموافقة الخارجية",pending:"بانتظار مراجعة مستقلة",rejected:"مرفوضة",review:"مراجعة المنحة",approve:"اعتماد",reject:"رفض",evidence:"مرجع دليل القرار",status:"حالة المنحة",all:"جميع الحالات",search:"بحث",studentSearch:"البحث باسم الطالب أو رقمه",programmeSearch:"رمز البرنامج أو اسمه أو مموله",awardSearch:"مرجع الموافقة أو الأهلية",paymentSearch:"مرجع الدفعة أو الدليل",decisionDenied:"يجب أن يتخذ القرار مراجع آخر مخوّل.",decisionBlocked:"تعذر اتخاذ القرار. راجع الحالة والدليل والسياسة المعتمدة.",overlap:"يتعارض الطلب مع منحة أو مرجع موجود للطالب والبرنامج نفسيهما. راجع المنحة الموجودة أولاً.",legacy:"تجب مراجعة المنح السابقة المتداخلة قبل تسجيل دفعة أخرى.",funding:"اعتمد مسؤولية التمويل لهذه الجهة الدافعة في الإعدادات المؤسسية.",recoveryHint:"لاسترداد دفعة قديمة، ابحث عنها أو انتقل إلى صفحتها ثم اخترها في سجل الاسترداد."},
+} as const;
+const paymentEvidenceCopy={
+ EN:{future:"Actual payment evidence cannot use a future date (UTC).",held:"Historical evidence recorded before the payment date needs independent review before accounting or further payments for this award.",conflict:"This payment reference is already used for different evidence on this award. Review the existing record before retrying.",retry:"Another payment is being processed. Retry the same evidence and reference; an exact retry will not create another payment.",review:"Review payment evidence",verify:"Confirm actual payment evidence",verified:"Historical evidence verified",reference:"Independent verification reference",forbidden:"A separate authorized reviewer must verify this payment evidence.",unavailable:"This evidence cannot be verified yet or has already been reviewed. Check the recorded date and original evidence.",cancel:"Cancel"},
+ KU:{future:"بەڵگەی پارەدانی ڕاستەقینە نابێت بەرواری داهاتوو بەکاربهێنێت (UTC).",held:"بەڵگەی پێشوو کە پێش بەرواری پارەدان تۆمارکراوە، پێویستی بە پێداچوونەوەی سەربەخۆ هەیە پێش ژمێریاری یان پارەدانی تر بۆ ئەم بەخشینە.",conflict:"ئەم ژمارەی پارەدانە بۆ بەڵگەیەکی جیاواز بەکار هاتووە. سەرەتا تۆمارەکە بپشکنە.",retry:"پارەدانێکی تر جێبەجێ دەکرێت. بە هەمان بەڵگە و ژمارە دووبارە هەوڵ بدە؛ پارەدان دووبارە تۆمار ناکرێت.",review:"پێداچوونەوە بە بەڵگەی پارەدان",verify:"پشتڕاستکردنەوەی بەڵگەی پارەدانی ڕاستەقینە",verified:"بەڵگەی پێشوو پشتڕاست کرایەوە",reference:"ژمارەی بەڵگەی پشتڕاستکردنەوەی سەربەخۆ",forbidden:"پێویستە کەسێکی دیکەی ڕێگەپێدراو بەڵگەکە پشتڕاست بکاتەوە.",unavailable:"ئێستا ناتوانرێت بەڵگەکە پشتڕاست بکرێتەوە یان پێشتر پێداچوونەوەی بۆ کراوە. بەروار و بەڵگە بپشکنە.",cancel:"هەڵوەشاندنەوە"},
+ AR:{future:"لا يجوز أن يحمل دليل الدفع الفعلي تاريخاً مستقبلياً (UTC).",held:"دليل تاريخي سُجّل قبل تاريخ الدفع، ويلزم التحقق المستقل منه قبل المحاسبة أو دفع مبالغ أخرى لهذه المنحة.",conflict:"مرجع الدفع مستخدم بالفعل لدليل مختلف في هذه المنحة. راجع السجل الأصلي قبل إعادة المحاولة.",retry:"هناك دفعة أخرى قيد المعالجة. أعد المحاولة بنفس الدليل والمرجع؛ لن تُسجّل دفعة مكررة.",review:"مراجعة دليل الدفع",verify:"تأكيد دليل الدفع الفعلي",verified:"تم التحقق من الدليل التاريخي",reference:"مرجع التحقق المستقل",forbidden:"يجب أن يتحقق مراجع آخر مخوّل من دليل هذه الدفعة.",unavailable:"لا يمكن التحقق من هذا الدليل بعد أو سبق التحقق منه. راجع التاريخ المسجل والدليل الأصلي.",cancel:"إلغاء"},
 } as const;
 const today=()=>new Date().toISOString().slice(0,10);
 const copy={
@@ -39,15 +45,21 @@ const copy={
 export default function StudentGrantsPanel(p:Props){
  const t=copy[p.language as keyof typeof copy]??copy.EN;
  const review=intakeCopy[p.language as keyof typeof intakeCopy]??intakeCopy.EN;
+ const paymentEvidence=paymentEvidenceCopy[p.language as keyof typeof paymentEvidenceCopy]??paymentEvidenceCopy.EN;
  const errorByCode=useCallback((e:unknown)=>{
   const code=e instanceof Error?e.message:"";
   const messages:Record<string,string>={
    GRANT_AWARD_REFERENCE_CONFLICT:review.overlap,GRANT_AWARD_LEGACY_DUPLICATES_REQUIRE_REVIEW:review.legacy,
    GRANT_PAYER_FUNDING_REQUIRED:review.funding,GRANT_AWARD_DECISION_FORBIDDEN:review.decisionDenied,
    GRANT_AWARD_DECISION_UNAVAILABLE:review.decisionBlocked,GRANT_AWARD_DECISION_INVALID:review.decisionBlocked,
+   GRANT_PAYMENT_FUTURE_DATE:paymentEvidence.future, GRANT_PAYMENT_EVIDENCE_REVIEW_REQUIRED:paymentEvidence.held,
+   GRANT_PAYMENT_REFERENCE_CONFLICT:paymentEvidence.conflict, GRANT_PAYMENT_RETRY:paymentEvidence.retry,
+   GRANT_PAYMENT_EVIDENCE_REVIEW_FORBIDDEN:paymentEvidence.forbidden,
+   GRANT_PAYMENT_EVIDENCE_REVIEW_UNAVAILABLE:paymentEvidence.unavailable,
+   GRANT_PAYMENT_EVIDENCE_REVIEW_INVALID:paymentEvidence.unavailable,
   };
   return messages[code]??studentFinanceError(e,p.language,t.error);
- },[p.language,t.error,review]);
+ },[p.language,t.error,review,paymentEvidence]);
  const dir=studentFinanceDirection(p.language);
  const noEnrollmentLink=studentFinanceText(["No linked enrollment","هیچ ناونوسینێک بەستراو نییە","لا يوجد تسجيل مرتبط"],p.language);
  const [programs,setPrograms]=useState<Program[]>([]),[awards,setAwards]=useState<Award[]>([]),[payments,setPayments]=useState<Disbursement[]>([]),[students,setStudents]=useState<Student[]>([]);
@@ -57,6 +69,7 @@ export default function StudentGrantsPanel(p:Props){
  const [searchInput,setSearchInput]=useState<Record<Register,string>>({program:"",award:"",payment:""});
  const [awardStatus,setAwardStatus]=useState("");
  const [decision,setDecision]=useState<{id:string;evidence:string}|null>(null);
+ const [evidenceReview,setEvidenceReview]=useState<{id:string;evidence:string}|null>(null);
  const [studentQuery,setStudentQuery]=useState(""),[studentTerm,setStudentTerm]=useState("");
  const [studentPage,setStudentPage]=useState(1),[studentCount,setStudentCount]=useState(0);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
@@ -91,20 +104,21 @@ export default function StudentGrantsPanel(p:Props){
   void Promise.resolve().then(loadStudents);return ()=>ctrl.abort();
  },[errorByCode,p.canAward,showAward,studentPage,studentTerm,t.error]);
  async function loadPolicyOptionsForDate(policyDate:string,target:"program"|"award"|"payment"):Promise<boolean>{try{const r=await fetch("/api/student-grants/policy-options?date="+encodeURIComponent(policyDate),{cache:"no-store"}),d=await r.json();if(!r.ok)throw new Error(d.error||t.error);const next=d.policyOptions??{};if(target==="program")setProgramPolicyOptions(next);else if(target==="award")setAwardPolicyOptions(next);else setPaymentPolicyOptions(next);return true;}catch(e){setError(studentFinanceError(e,p.language,t.error));return false;}}
- async function openPayment(a:Award){if(paymentAward===a.id){setPaymentAward("");return;}setBusy(true);try{if(!(await loadPolicyOptionsForDate(paymentForm.payment_date,"payment")))return;setPaymentForm({...paymentForm,currency:a.currency,amount:"",payer_type:"",payment_channel:"",period_start:"",period_end:""});setPaymentAward(a.id);}finally{setBusy(false);}}
+ async function openPayment(a:Award){if(paymentAward===a.id){setPaymentAward("");return;}setBusy(true);try{if(!(await loadPolicyOptionsForDate(paymentForm.payment_date,"payment")))return;setPaymentForm({...paymentForm,currency:a.currency,amount:"",payer_type:"",payment_channel:"",period_start:"",period_end:"",payment_reference:"",source_reference:""});setPaymentAward(a.id);}finally{setBusy(false);}}
  async function send(url:string,method:string,body:unknown){
   setBusy(true);setError("");setNotice("");
-  try{const r=await fetch(url,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw new Error(d.error||t.error);setNotice(t.success);setShowProgram(false);setShowAward(false);setPaymentAward("");setDecision(null);await load();}
+  try{const r=await fetch(url,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw new Error(d.error||t.error);setNotice(t.success);setShowProgram(false);setShowAward(false);setPaymentAward("");setDecision(null);setEvidenceReview(null);await load();}
   catch(e){setError(errorByCode(e));}finally{setBusy(false);}
  }
  function createProgram(e:FormEvent){e.preventDefault();void send("/api/student-grants","POST",{...programForm,default_amount:programForm.default_amount||null,academic_year:programForm.academic_year||null,effective_to:programForm.effective_to||null});}
  function createAward(e:FormEvent){e.preventDefault();void send("/api/student-grants/awards","POST",{...awardForm,award_amount:awardForm.award_amount,end_date:awardForm.end_date||null});}
- function recordPayment(e:FormEvent){e.preventDefault();void send("/api/student-grants/disbursements","POST",{...paymentForm,amount:paymentForm.amount,period_end:paymentForm.period_end||null,period_start:paymentForm.period_start||null});}
+ function recordPayment(e:FormEvent){e.preventDefault();if(!paymentAward||paymentForm.payment_date>today())return;void send("/api/student-grants/disbursements","POST",grantPaymentPayload(paymentAward,paymentForm));}
+ function confirmPaymentEvidence(e:FormEvent){e.preventDefault();if(evidenceReview?.evidence.trim())void send("/api/student-grants/disbursements/"+evidenceReview.id+"/evidence-review","PATCH",{evidence:evidenceReview.evidence});}
  function decide(status:"approved"|"rejected"){
   if(decision?.evidence.trim())void send("/api/student-grants/awards/"+decision.id,"PATCH",{decision:status,evidence:decision.evidence});
  }
- function moveRegister(key:Register,page:number){setPaymentAward("");setDecision(null);setRegisters(current=>({...current,[key]:{...current[key],page}}));}
- function filterRegister(key:Register){setPaymentAward("");setDecision(null);setRegisters(current=>({...current,[key]:{query:searchInput[key],page:1}}));}
+ function moveRegister(key:Register,page:number){setPaymentAward("");setDecision(null);setEvidenceReview(null);setRegisters(current=>({...current,[key]:{...current[key],page}}));}
+ function filterRegister(key:Register){setPaymentAward("");setDecision(null);setEvidenceReview(null);setRegisters(current=>({...current,[key]:{query:searchInput[key],page:1}}));}
  const registerSearch=(key:Register,label:string)=><form role="search" className="flex flex-wrap gap-2 border-b p-3" onSubmit={event=>{event.preventDefault();filterRegister(key);}}>
   <input type="search" aria-label={label} placeholder={label} className="min-w-[13rem] flex-1 rounded border px-2 py-1 text-sm" value={searchInput[key]} onChange={event=>setSearchInput({...searchInput,[key]:event.target.value})}/>
   {key==="award"&&<select aria-label={review.status} className="rounded border px-2 py-1 text-sm" value={awardStatus} onChange={event=>{setAwardStatus(event.target.value);moveRegister("award",1);}}>
@@ -132,8 +146,8 @@ export default function StudentGrantsPanel(p:Props){
   ? paymentPolicyOptions.payer_compatibility?.[(selectedPaymentAward.student_grant_programs.administration_mode+"|"+selectedPaymentAward.student_grant_programs.funding_source)]??[]
   : [];
  const configuredPayers=optionList("payer_types","payment").filter(([value])=>allowedPayersForSelectedAward.includes(value)&&paymentPolicyOptions.payer_types?.some(x=>x.value===value&&(x.funding_responsibility==="university_funds"||x.funding_responsibility==="third_party_funds")));
- const paymentFormPolicyReady=paymentPolicyReady&&!!paymentAward&&!!paymentPolicyOptions.currencies?.some(x=>x.value===paymentForm.currency)&&configuredPayers.some(([value])=>value===paymentForm.payer_type)&&typeof selectedFrequency?.requires_period==="boolean"&&(!paymentNeedsPeriod||approvedPeriods.some(([value])=>value===paymentForm.period_start+"|"+paymentForm.period_end));
- const field=(label:string,value:string,onChange:(v:string)=>void,type="text",required=true)=><label className="block text-xs font-medium text-slate-600">{label}<input required={required} type={type} step={type==="number"?"0.01":undefined} value={value} onChange={e=>onChange(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"/></label>;
+ const paymentFormPolicyReady=paymentPolicyReady&&!!paymentAward&&!!paymentForm.payment_date&&paymentForm.payment_date<=today()&&!!paymentPolicyOptions.currencies?.some(x=>x.value===paymentForm.currency)&&configuredPayers.some(([value])=>value===paymentForm.payer_type)&&typeof selectedFrequency?.requires_period==="boolean"&&(!paymentNeedsPeriod||approvedPeriods.some(([value])=>value===paymentForm.period_start+"|"+paymentForm.period_end));
+ const field=(label:string,value:string,onChange:(v:string)=>void,type="text",required=true,max?:string)=><label className="block text-xs font-medium text-slate-600">{label}<input required={required} type={type} max={max} step={type==="number"?"0.01":undefined} value={value} onChange={e=>onChange(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"/></label>;
  const select=(label:string,value:string,onChange:(v:string)=>void,options:[string,string][],required=true) => <label className="block text-xs font-medium text-slate-600">{label}<select required={required} value={value} onChange={e=>onChange(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900">{required&&<option value="">{options.length?t.chooseOption:t.policyRequired}</option>}{options.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>;
  if(!p.canView)return <div dir={dir} className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">{t.noPermission}</div>;
  if(loading)return <div dir={dir} className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">{t.loading}</div>;
@@ -202,7 +216,7 @@ export default function StudentGrantsPanel(p:Props){
    {paymentAward&&<form onSubmit={recordPayment} className="grid gap-3 border-t bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-3">
     {field(t.amount,paymentForm.amount,v=>setPaymentForm({...paymentForm,amount:v}),"number")}
     <p className="self-center text-sm text-slate-600">{t.currency}: <strong>{paymentForm.currency||"—"}</strong></p>
-    {field(t.paymentDate,paymentForm.payment_date,v=>{setPaymentForm({...paymentForm,payment_date:v,period_start:"",period_end:""});void loadPolicyOptionsForDate(v,"payment");},"date")}
+    {field(t.paymentDate,paymentForm.payment_date,v=>{setPaymentForm({...paymentForm,payment_date:v,period_start:"",period_end:""});void loadPolicyOptionsForDate(v,"payment");},"date",true,today())}
     {paymentNeedsPeriod&&select(t.period,paymentForm.period_start?paymentForm.period_start+"|"+paymentForm.period_end:"",v=>{const [period_start="",period_end=""]=v.split("|");setPaymentForm({...paymentForm,period_start,period_end});},approvedPeriods)}
     {select(t.payer,paymentForm.payer_type,v=>setPaymentForm({...paymentForm,payer_type:v}),configuredPayers)}
     {select(t.channel,paymentForm.payment_channel,v=>setPaymentForm({...paymentForm,payment_channel:v}),optionList("payment_channels","payment"))}
@@ -211,7 +225,12 @@ export default function StudentGrantsPanel(p:Props){
     <div className="sm:col-span-2 lg:col-span-3"><button disabled={busy||!paymentFormPolicyReady} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.savePayment}</button></div>
    </form>}
   </section>
-  <section className="rounded-xl border border-slate-200 bg-white"><h4 className="border-b p-4 font-bold text-[#10294b]">{t.payments}</h4>{registerSearch("payment",review.paymentSearch)}{payments.length===0?<p className="p-5 text-sm text-slate-500">{t.emptyPayments}</p>:<div className="overflow-x-auto"><table className="w-full min-w-[650px] text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3 text-start">{t.paymentDate}</th><th className="p-3 text-start">{t.paymentRef}</th><th className="p-3 text-start">{t.period}</th><th className="p-3 text-end">{t.amount}</th><th className="p-3 text-start">{t.payer}</th><th className="p-3 text-start">{t.evidence}</th></tr></thead><tbody className="divide-y">{payments.map(x=><tr key={x.id}><td className="p-3">{x.payment_date}</td><td className="p-3">{x.payment_reference}</td><td className="p-3">{x.period_start?x.period_start+" – "+x.period_end:"—"}</td><td className="p-3 text-end tabular-nums"><bdi>{x.amount} {x.currency}</bdi></td><td className="p-3">{policyDisplay("payer_types",x.payer_type)}</td><td className="p-3">{x.source_reference}</td></tr>)}</tbody></table></div>}{pager("payment")}</section>
+  <section className="rounded-xl border border-slate-200 bg-white"><h4 className="border-b p-4 font-bold text-[#10294b]">{t.payments}</h4>{registerSearch("payment",review.paymentSearch)}{payments.length===0?<p className="p-5 text-sm text-slate-500">{t.emptyPayments}</p>:<div className="overflow-x-auto"><table className="w-full min-w-[650px] text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3 text-start">{t.paymentDate}</th><th className="p-3 text-start">{t.paymentRef}</th><th className="p-3 text-start">{t.period}</th><th className="p-3 text-end">{t.amount}</th><th className="p-3 text-start">{t.payer}</th><th className="p-3 text-start">{t.evidence}</th></tr></thead><tbody className="divide-y">{payments.map(x=><tr key={x.id}><td className="p-3">{x.payment_date}</td><td className="p-3">{x.payment_reference}</td><td className="p-3">{x.period_start?x.period_start+" – "+x.period_end:"—"}</td><td className="p-3 text-end tabular-nums"><bdi>{x.amount} {x.currency}</bdi></td><td className="p-3">{policyDisplay("payer_types",x.payer_type)}</td><td className="p-3">{x.source_reference}{x.recorded_before_payment_date&&<div className={x.evidence_reviewed_at?"mt-1 text-xs text-green-700":"mt-1 text-xs text-amber-800"}>{x.evidence_reviewed_at?<>{paymentEvidence.verified}<div>{x.evidence_review_reference}</div></>:<>{paymentEvidence.held}{p.canApprovePaymentEvidence&&x.payment_date<=today()&&<button disabled={busy} onClick={()=>setEvidenceReview({id:x.id,evidence:""})} className="mt-1 block rounded border px-2 py-1">{paymentEvidence.review}</button>}</>}</div>}</td></tr>)}</tbody></table></div>}{pager("payment")}
+  {evidenceReview&&<form onSubmit={confirmPaymentEvidence} className="flex flex-wrap items-end gap-2 border-t bg-slate-50 p-4">
+   {field(paymentEvidence.reference,evidenceReview.evidence,value=>setEvidenceReview({...evidenceReview,evidence:value}))}
+   <button disabled={busy||!evidenceReview.evidence.trim()} className="rounded border px-2 py-2 text-sm">{paymentEvidence.verify}</button>
+   <button type="button" onClick={()=>setEvidenceReview(null)} className="rounded border px-2 py-2 text-sm">{paymentEvidence.cancel}</button>
+  </form>}</section>
   <p className="text-sm text-slate-600">{review.recoveryHint}</p>
   <StudentGrantRecoveriesPanel allowRecordVoid={programPolicyOptions.allow_third_party_record_void===true} language={p.language} payments={payments} access={{request:p.canRequestRecovery,approve:p.canApproveRecovery,reject:p.canApproveRecovery,confirm:p.canConfirmRecovery,journal:p.canJournalRecovery}} />
  </div>;

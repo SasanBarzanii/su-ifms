@@ -34,10 +34,10 @@ const EMPTY_FILTERS: Filters = {
 const COPY = {
   EN: {
     administration: "Administration Audit", search: "Search audit events", copyId: "Copy ID", copied: "ID copied", copyUnavailable: "Select the ID to copy it.", eventId: "Event ID",
-    title: "Audit & Compliance", subtitle: "Read-only register of recorded system events.",
+    title: "Audit & Compliance", subtitle: "Read-only register of recorded system events. Displayed times and date filters use Coordinated Universal Time (UTC).",
     refresh: "Refresh", filter: "Apply filters", clear: "Clear", allModules: "All modules", module: "Module",
     action: "Action", table: "Table", record: "Record ID", actor: "Actor user ID",
-    from: "From date", to: "To date", time: "Recorded at", description: "Description",
+    from: "From date (UTC)", to: "To date (UTC)", time: "Recorded at (UTC)", description: "Description",
     noRows: "No audit records match these filters.", loading: "Loading audit records…",
     error: "Unable to load audit records.", previous: "Previous", next: "Next",
     page: "Page", of: "of", total: "records", noActor: "System / unavailable",
@@ -45,10 +45,10 @@ const COPY = {
   },
   KU: {
     administration: "مێژووی چاودێری بەڕێوەبردن", search: "گەڕان لە ڕووداوەکانی چاودێری", copyId: "کۆپیکردنی ناسنامە", copied: "ناسنامە کۆپی کرا", copyUnavailable: "ناسنامەکە دیاری بکە بۆ کۆپیکردن.", eventId: "ناسنامەی ڕووداو",
-    title: "چاودێری و پابەندبوون", subtitle: "تۆماری تەنها-خوێندنەوەی ڕووداوە تۆمارکراوەکانی سیستەم.",
+    title: "چاودێری و پابەندبوون", subtitle: "تۆماری تەنها-خوێندنەوەی ڕووداوە تۆمارکراوەکانی سیستەم. کاتی پیشاندراو و فلتەری بەروار بە کاتی جیهانی (UTC) ـن.",
     refresh: "نوێکردنەوە", filter: "جێبەجێکردنی فلتەر", clear: "پاککردنەوە", allModules: "هەموو مۆدیولەکان", module: "مۆدیول",
     action: "کردار", table: "خشتە", record: "ناسنامەی تۆمار", actor: "ناسنامەی بەکارهێنەر",
-    from: "لە بەرواری", to: "تا بەرواری", time: "کاتی تۆمارکردن", description: "وەسف",
+    from: "لە بەرواری (UTC)", to: "تا بەرواری (UTC)", time: "کاتی تۆمارکردن (UTC)", description: "وەسف",
     noRows: "هیچ تۆمارێکی چاودێری بەم فلتەرانە نەدۆزرایەوە.", loading: "تۆمارەکانی چاودێری بار دەکرێن…",
     error: "نەتوانرا تۆمارەکانی چاودێری بار بکرێن.", previous: "پێشوو", next: "دواتر",
     page: "لاپەڕە", of: "لە", total: "تۆمار", noActor: "سیستەم / بەردەست نییە",
@@ -56,10 +56,10 @@ const COPY = {
   },
   AR: {
     administration: "سجل تدقيق الإدارة", search: "البحث في أحداث التدقيق", copyId: "نسخ المعرّف", copied: "نُسخ المعرّف", copyUnavailable: "حدد المعرّف لنسخه.", eventId: "معرّف الحدث",
-    title: "التدقيق والامتثال", subtitle: "سجل للقراءة فقط بأحداث النظام المسجلة.",
+    title: "التدقيق والامتثال", subtitle: "سجل للقراءة فقط بأحداث النظام المسجلة. تستخدم الأوقات المعروضة ومرشحات التاريخ التوقيت العالمي المنسق (UTC).",
     refresh: "تحديث", filter: "تطبيق المرشحات", clear: "مسح", allModules: "جميع الوحدات", module: "الوحدة",
     action: "الإجراء", table: "الجدول", record: "معرّف السجل", actor: "معرّف المستخدم",
-    from: "من تاريخ", to: "إلى تاريخ", time: "وقت التسجيل", description: "الوصف",
+    from: "من تاريخ (UTC)", to: "إلى تاريخ (UTC)", time: "وقت التسجيل (UTC)", description: "الوصف",
     noRows: "لا توجد سجلات تدقيق تطابق هذه المرشحات.", loading: "جارٍ تحميل سجلات التدقيق…",
     error: "تعذر تحميل سجلات التدقيق.", previous: "السابق", next: "التالي",
     page: "صفحة", of: "من", total: "سجلات", noActor: "النظام / غير متاح",
@@ -203,7 +203,7 @@ export default function AuditCompliancePanel({ language = "EN", scope = "all", e
           </thead>
           <tbody className="divide-y divide-slate-100">
             {(records ?? []).map((record) => <tr key={record.id}>
-              <td className="whitespace-nowrap p-3 text-slate-500"><time dateTime={record.created_at}>{workspaceTimestamp(record.created_at, lang)}</time></td>
+              <td className="whitespace-nowrap p-3 text-slate-500"><time dateTime={record.created_at}>{workspaceTimestamp(record.created_at, lang, "UTC")}</time></td>
               <td className="p-3 font-medium">{auditModuleLabel(record.module, lang)}</td>
               <td className="p-3"><bdi title={record.action}>{auditActionLabel(record.action, lang)}</bdi></td>
               <td className="p-3">{record.table_name ? <bdi title={record.table_name}>{auditTableLabel(record.table_name, lang)}</bdi> : "—"}</td>

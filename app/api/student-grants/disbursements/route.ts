@@ -37,7 +37,10 @@ export async function POST(request: Request) {
       if (error.message === "GRANT_ENTITLEMENT_HISTORY_REQUIRES_REVIEW") return NextResponse.json({ error: "This period conflicts with recorded payments. Review the award history before recording another payment." }, { status: 409 });
       if (error.message === "GRANT_AWARD_LEGACY_DUPLICATES_REQUIRE_REVIEW") return NextResponse.json({error:"GRANT_AWARD_LEGACY_DUPLICATES_REQUIRE_REVIEW"},{status:409});
       if (error.message === "GRANT_PAYER_FUNDING_REQUIRED") return NextResponse.json({error:"GRANT_PAYER_FUNDING_REQUIRED"},{status:409});
-      if (error.code === "23505") return NextResponse.json({ error: "That payment reference is already recorded for this award." }, { status: 409 });
+      if (error.message === "GRANT_PAYMENT_FUTURE_DATE") return NextResponse.json({error:error.message},{status:400});
+      if (error.message === "GRANT_PAYMENT_EVIDENCE_REVIEW_REQUIRED") return NextResponse.json({error:error.message},{status:409});
+      if (error.code === "40001") return NextResponse.json({error:"GRANT_PAYMENT_RETRY"},{status:409});
+      if (error.code === "23505") return NextResponse.json({error:"GRANT_PAYMENT_REFERENCE_CONFLICT"},{status:409});
       if (error.code === "42501") return NextResponse.json({ error: "You are not authorized to record this payment." }, { status: 403 });
       if (error.code === "P0001") return NextResponse.json({ error: "Student Grants payment options or payer rules are not configured for this programme." }, { status: 409 });
       console.error("Student grant disbursement RPC failed.");

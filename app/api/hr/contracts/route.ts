@@ -3,17 +3,26 @@ import {createClient} from "@/src/lib/supabase-server";
 import {requirePermission} from "@/src/lib/authorization";
 const dateOk=(v:unknown)=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
 const txt=(v:unknown,n:number,req=false)=>typeof v==="string"&&v.length<=n&&(!req||v.trim().length>0);
-export async function GET() {
+export async function GET(request?:Request) {
   try {
     if (!(await requirePermission("hr", "view"))) {
       return NextResponse.json({ error: "You do not have permission to view employment contracts." }, { status: 403 });
     }
+    const params=request?new URL(request.url).searchParams:new URLSearchParams();
+    const rawPage=params.get("page")??"1",employee=params.get("employee");
+    if(!/^[1-9]\d{0,4}$/.test(rawPage)||Number(rawPage)>20000||
+      (employee!==null&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(employee))){
+      return NextResponse.json({error:"Invalid contract history filters."},{status:400});
+    }
+    const page=Number(rawPage),pageSize=50,offset=(page-1)*pageSize;
     const supabase = await createClient();
-    const { data, error } = await supabase.from("hr_employment_contracts")
-      .select("id,employee_id,contract_type,contract_reference,start_date,end_date,contract_status,created_at")
-      .order("start_date", { ascending: false }).limit(1000);
+    let query=supabase.from("hr_employment_contracts")
+      .select("id,employee_id,contract_type,contract_reference,start_date,end_date,contract_status,created_at,employee:hr_employees(employee_number,full_name,full_name_ku,full_name_ar)")
+      .order("start_date", { ascending: false }).order("id",{ascending:false}).range(offset,offset+pageSize);
+    if(employee)query=query.eq("employee_id",employee);
+    const {data,error}=await query;
     if (error) throw error;
-    let contracts = (data ?? []).map((row) => ({ ...row, notes: null as string | null }));
+    let contracts = (data ?? []).slice(0,pageSize).map((row) => ({ ...row, notes: null as string | null }));
     if (contracts.length && await requirePermission("hr", "view_sensitive")) {
       const { data: metadata, error: metadataError } = await supabase.rpc("hr_contract_restricted_metadata", {
         p_ids: contracts.map((row) => row.id),
@@ -24,7 +33,7 @@ export async function GET() {
       );
       contracts = contracts.map((row) => ({ ...row, ...byId.get(row.id) }));
     }
-    return NextResponse.json({ success: true, contracts }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ success: true, contracts, page, has_more:(data?.length??0)>pageSize }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     console.error("HR contract register query failed.");
     return NextResponse.json({ error: "Unable to retrieve contracts." }, { status: 500 });

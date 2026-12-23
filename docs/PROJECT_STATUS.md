@@ -4,6 +4,10 @@
 
 **Snapshot:** 22 December 2026. Source baseline: [main e8d95e8](https://github.com/SasanBarzanii/su-ifms/commit/e8d95e8dc8c5880e15fef644fe3079a00af64f47). This is a dated reconciliation of the owner-supplied progress, current repository inventory and earlier read-only development database inspection in the same session. It is not a complete independent workflow audit.
 
+## Post-acceptance integrity follow-up
+
+See [the post-acceptance corrections](operations/post-acceptance-integrity.md) for the owner-authorized remedies to the independent end-to-end retest at main `5c3a673a`, including transaction consistency, factual receipt evidence, supported policy values, attendance and searchable registers. Verify final CI and development rollout separately; no production rollout is authorized.
+
 ## Whole-system acceptance remediation
 
 See [the acceptance remediation checkpoint](operations/acceptance-remediation.md) for the fixes following whole-system testing at merged baseline `5c08cd4`. It records the independently approved manual/biometric modes and the separate board/device decision, financial controls, authorization and administrative improvements, and the remaining release gates. Verify the exact candidate and deployment separately; no production rollout is authorized.

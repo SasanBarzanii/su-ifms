@@ -11,6 +11,14 @@ export async function GET(request:Request){
   const s=await createClient();
   const {data,error}=await s.rpc("attendance_resolved_schedule",{p_employee_id:employee_id,p_attendance_date:date});
   if(error){if(error.code==="42501")return NextResponse.json({error:"You are not authorized to resolve this schedule."},{status:403});throw error;}
-  return NextResponse.json({success:true,resolution:data},{headers:{"Cache-Control":"no-store"}});
+  // A directly resolved historical schedule may be outside any register page.
+  // Fetch its label by exact ID; never select a schedule from a bounded list.
+  let schedule=null;
+  if(data?.status==="assigned"&&uuid(data.schedule_id)){
+   const result=await s.from("attendance_work_schedules").select("id,schedule_code,version,name,name_ku,name_ar,time_zone").eq("id",data.schedule_id).maybeSingle();
+   if(result.error)throw result.error;
+   schedule=result.data;
+  }
+  return NextResponse.json({success:true,resolution:data,schedule},{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Attendance schedule resolution failed.");return NextResponse.json({error:"Unable to resolve the employee schedule."},{status:500});}
 }

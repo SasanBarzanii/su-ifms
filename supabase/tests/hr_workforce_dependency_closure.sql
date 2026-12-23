@@ -63,6 +63,12 @@ INSERT INTO public.hr_employment_contracts(id,employee_id,contract_type,contract
  VALUES ('eeeeeeee-7300-4000-8000-000000000101','eeeeeeee-7300-4000-8000-000000000100','test-contract','SYN-CONTRACT','2026-09-01','test-active');
 INSERT INTO public.hr_organisational_units(id,unit_code,unit_type,name,effective_from)
  VALUES ('eeeeeeee-7300-4000-8000-000000000102','SYN-UNIT','test-unit','Synthetic Unit','2026-09-01');
+DO $$ DECLARE picker jsonb; BEGIN
+ picker:=public.attendance_calendar_group_picker('department','SYN-UNIT',0,40,'2026-09-01',NULL,'eeeeeeee-7300-4000-8000-000000000102');
+ IF picker->'selected'->>'id' IS DISTINCT FROM 'eeeeeeee-7300-4000-8000-000000000102' OR jsonb_array_length(picker->'rows')<>1 THEN RAISE EXCEPTION 'Active department missing from picker: %',picker; END IF;
+ picker:=public.attendance_calendar_group_picker('department','SYN-UNIT',0,40,'2026-08-31',NULL,'eeeeeeee-7300-4000-8000-000000000102');
+ IF picker->'selected'<>'null'::jsonb OR jsonb_array_length(picker->'rows')<>0 THEN RAISE EXCEPTION 'Future department incorrectly selectable: %',picker; END IF;
+END $$;
 INSERT INTO public.hr_employee_assignments(employee_id,organisational_unit_id,assignment_type,effective_from)
  VALUES ('eeeeeeee-7300-4000-8000-000000000100','eeeeeeee-7300-4000-8000-000000000102','test-assignment','2026-09-01');
 DO $workforce_constraints$
@@ -162,6 +168,10 @@ INSERT INTO public.attendance_calculation_decisions(calculation_run_id,decision)
 INSERT INTO public.attendance_financial_classification_value_decisions(classification_value_id,decision)
  VALUES ('eeeeeeee-7300-4000-8000-000000000107','approved');
 SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
+DO $$ DECLARE picker jsonb; BEGIN
+ picker:=public.attendance_financial_device_picker('classification','Synthetic financial',0,40,'eeeeeeee-7300-4000-8000-000000000107');
+ IF picker->'selected'->>'id' IS DISTINCT FROM 'eeeeeeee-7300-4000-8000-000000000107' OR jsonb_array_length(picker->'rows')<>1 THEN RAISE EXCEPTION 'Approved financial classification missing from picker: %',picker; END IF;
+END $$;
 INSERT INTO public.attendance_employee_financial_classifications(id,employee_id,classification_value_id,effective_from)
  VALUES ('eeeeeeee-7300-4000-8000-000000000108','eeeeeeee-7300-4000-8000-000000000100','eeeeeeee-7300-4000-8000-000000000107','2026-09-01');
 INSERT INTO public.attendance_financial_policy_versions(id,policy_code,classification_value_id,name,effective_from,rules)
@@ -190,6 +200,11 @@ SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002'
 INSERT INTO public.attendance_financial_impact_period_decisions(period_id,decision)
  VALUES ((current_setting('app.test_attendance_period')::jsonb->>'id')::uuid,'approved');
 SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
+DO $$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.attendance_handoff_eligible_page(0,51) q WHERE q->>'id'=current_setting('app.test_attendance_period')::jsonb->>'id') THEN
+  RAISE EXCEPTION 'Approved eligible period must appear in authoritative handoff page.';
+ END IF;
+END $$;
 SELECT set_config('app.test_attendance_handoff',public.attendance_prepare_payroll_handoff(
  ARRAY[(current_setting('app.test_attendance_period')::jsonb->>'id')::uuid],'eeeeeeee-7300-4000-8000-000000000110'
 )::text,true);
@@ -198,6 +213,9 @@ DECLARE
  period uuid:=(current_setting('app.test_attendance_period')::jsonb->>'id')::uuid;
  batch uuid:=(current_setting('app.test_attendance_handoff')::jsonb->>'batch_id')::uuid;
 BEGIN
+ IF EXISTS(SELECT 1 FROM public.attendance_handoff_eligible_page(0,51) q WHERE q->>'id'=period::text) THEN
+  RAISE EXCEPTION 'Exported period must disappear from authoritative handoff page.';
+ END IF;
  IF (current_setting('app.test_attendance_impact')::jsonb->0->>'amount')::numeric IS DISTINCT FROM 2.35::numeric THEN
   RAISE EXCEPTION 'Calculation response must return the persisted rounded amount.';
  END IF;
@@ -235,6 +253,10 @@ SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002'
 INSERT INTO public.attendance_operating_mode_decisions(assignment_id,decision) VALUES('eeeeeeee-7300-4000-8000-000000000121','approved');
 INSERT INTO public.attendance_biometric_device_decisions(device_id,decision) VALUES('eeeeeeee-7300-4000-8000-000000000122','approved');
 SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
+DO $$ DECLARE picker jsonb; BEGIN
+ picker:=public.attendance_financial_device_picker('device','SYN-BIO',0,40,'eeeeeeee-7300-4000-8000-000000000122');
+ IF picker->'selected'->>'adapter_key' IS DISTINCT FROM 'file_import' OR jsonb_array_length(picker->'rows')<>1 THEN RAISE EXCEPTION 'Approved biometric device missing from picker: %',picker; END IF;
+END $$;
 INSERT INTO public.attendance_biometric_employee_mappings(id,device_id,device_user_key,employee_id,effective_from)
  VALUES('eeeeeeee-7300-4000-8000-000000000123','eeeeeeee-7300-4000-8000-000000000122','SYN-STAFF','eeeeeeee-7300-4000-8000-000000000100','2026-09-02');
 SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002',true);
@@ -260,6 +282,7 @@ BEGIN
  IF (result->>'stored_count')::int IS DISTINCT FROM 0 OR (result->>'duplicate_count')::int IS DISTINCT FROM 7 THEN
   RAISE EXCEPTION 'Duplicate biometric import failed %',result;
  END IF;
+ IF (SELECT count(*) FROM public.attendance_device_latest_sync(ARRAY[device]))<>1 THEN RAISE EXCEPTION 'Device history latest sync missing'; END IF;
 END $ingest$;
 SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002',true);
 INSERT INTO public.attendance_biometric_event_decisions(event_id,decision)

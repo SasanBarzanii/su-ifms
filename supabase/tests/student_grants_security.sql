@@ -188,6 +188,37 @@ BEGIN
  SELECT count(*) INTO v_count FROM public.student_grant_disbursements WHERE award_id=v_award;
  IF v_count<>1 OR v_payment IS NULL THEN RAISE EXCEPTION 'Disbursement record was not saved'; END IF;
 
+ -- Retrying the actual evidence after the approved period is completely used
+ -- must still return the same payment, not a generic cap error or another row.
+ IF public.record_student_grant_disbursement(v_award,DATE '2026-09-01',DATE '2026-09-30',
+   75000,'TST',DATE '2026-09-30','synthetic_payer','synthetic_channel',' payment-test-01 ','Bank statement reference BANK-TEST-01')<>v_payment THEN
+  RAISE EXCEPTION 'A full-period exact payment retry did not return its original id.';
+ END IF;
+ BEGIN
+  PERFORM public.record_student_grant_disbursement(v_award,DATE '2026-09-01',DATE '2026-09-30',
+   74999,'TST',DATE '2026-09-30','synthetic_payer','synthetic_channel','PAYMENT-TEST-01','Bank statement reference BANK-TEST-01');
+  RAISE EXCEPTION 'A conflicting payment reference silently reused financial evidence.';
+ EXCEPTION WHEN unique_violation THEN IF SQLERRM<>'GRANT_PAYMENT_REFERENCE_CONFLICT' THEN RAISE; END IF; END;
+
+ BEGIN
+  PERFORM public.record_student_grant_disbursement(v_award,DATE '2026-10-01',DATE '2026-10-31',
+   1,'TST',(now() AT TIME ZONE 'UTC')::date+1,'synthetic_treasury','synthetic_channel','FUTURE-PAYMENT-TEST','Future evidence');
+  RAISE EXCEPTION 'Future-dated factual payment evidence was accepted.';
+ EXCEPTION WHEN SQLSTATE '22023' THEN IF SQLERRM<>'GRANT_PAYMENT_FUTURE_DATE' THEN RAISE; END IF; END;
+
+ DECLARE invalid_amount numeric;
+ BEGIN
+  FOREACH invalid_amount IN ARRAY ARRAY[10.005::numeric,'NaN'::numeric,'Infinity'::numeric,10000000000000000::numeric] LOOP
+   BEGIN
+    PERFORM public.create_student_grant_program('TEST-PROGRAM-PRECISION','Synthetic invalid default amount',NULL,NULL,
+      'synthetic_grant','synthetic_funder','Synthetic funder','synthetic_admin',NULL,'synthetic_periodic',
+      invalid_amount,'TST',DATE '2026-09-01',NULL,'Synthetic source reference');
+    RAISE EXCEPTION 'Invalid programme default amount was accepted: %',invalid_amount;
+   EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
+  END LOOP;
+ END;
+
+
  v_rejected:=false;
  BEGIN
   PERFORM public.record_student_grant_disbursement(v_award,DATE '2026-10-01',DATE '2026-10-31',
@@ -211,8 +242,8 @@ BEGIN
 
  v_rejected:=false;
  BEGIN
-  PERFORM public.record_student_grant_disbursement(v_award,DATE '2030-01-01',DATE '2030-01-31',
-   1,'TST',DATE '2030-01-31','synthetic_payer','synthetic_channel','PAYMENT-TEST-OUTSIDE-POLICY','Bank statement reference BANK-TEST-OUTSIDE-POLICY');
+  PERFORM public.record_student_grant_disbursement(v_award,DATE '2025-12-01',DATE '2025-12-31',
+   1,'TST',DATE '2025-12-31','synthetic_payer','synthetic_channel','PAYMENT-TEST-OUTSIDE-POLICY','Bank statement reference BANK-TEST-OUTSIDE-POLICY');
  EXCEPTION WHEN SQLSTATE 'P0001' THEN v_rejected:=true; END;
  IF NOT v_rejected THEN RAISE EXCEPTION 'A grant payment was accepted outside the effective policy date range'; END IF;
 
@@ -370,6 +401,152 @@ BEGIN
 END;
 $grant_recovery_journal$;
 
+-- A pre-remediation premature payment date is not erased or allowed to become
+-- factual automatically just because its future date has now passed. Generate a
+-- synthetic normal draft first, then back-date recorded_at as a legacy fixture.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
+DO $grant_old_evidence_fixture$
+DECLARE award_id uuid; payment_id uuid; journal_id uuid;
+BEGIN
+ SELECT id INTO STRICT award_id FROM public.student_grant_awards WHERE approval_reference='Approval reference APPROVAL-TEST-01';
+ payment_id:=public.record_student_grant_disbursement(award_id,DATE '2026-10-01',DATE '2026-10-31',11.23,'TST',
+  DATE '2026-10-31','synthetic_treasury','synthetic_channel','LEGACY-PRE-RECORDED','Synthetic bank reference');
+ journal_id:=public.generate_source_journal('grant_disbursement',payment_id,DATE '2026-10-31');
+ UPDATE public.journal_entries SET status='submitted' WHERE id=journal_id;
+ PERFORM set_config('test.grant_legacy_payment',payment_id::text,true);
+ PERFORM set_config('test.grant_legacy_journal',journal_id::text,true);
+END;
+$grant_old_evidence_fixture$;
+RESET ROLE;
+UPDATE public.student_grant_disbursements SET recorded_at='2026-10-30 12:00:00+00'
+ WHERE id=current_setting('test.grant_legacy_payment')::uuid;
+
+DO $grant_held_report$
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.student_grant_disbursements WHERE id=current_setting('test.grant_legacy_payment')::uuid
+     AND recorded_before_payment_date AND evidence_reviewed_at IS NULL AND amount=11.23 AND payment_date=DATE '2026-10-31')
+  OR EXISTS(SELECT 1 FROM private.grant_journal_events WHERE event_id=current_setting('test.grant_legacy_payment')::uuid)
+  OR EXISTS(SELECT 1 FROM private.operational_report_rows(18,DATE '2026-10-01',DATE '2026-10-31',2026,NULL) r
+    WHERE r.data->>'payment_reference'='LEGACY-PRE-RECORDED') THEN
+  RAISE EXCEPTION 'Premature historical grant evidence leaked into actual accounting/disbursement reporting or was lost.';
+ END IF;
+END;
+$grant_held_report$;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
+DO $grant_review_and_source$
+DECLARE held uuid:=current_setting('test.grant_legacy_payment')::uuid;
+ journal uuid:=current_setting('test.grant_legacy_journal')::uuid;
+ aid uuid; checker text:='bbbbbbbb-6000-4000-8000-000000000004';
+BEGIN
+ SELECT award_id INTO aid FROM public.student_grant_disbursements WHERE id=held;
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.reconcile_source_journals('grant_disbursement',
+    DATE '2026-10-01',DATE '2026-10-31',0)) r WHERE r->>'event_id'=held::text
+    AND r->>'status'='evidence_review' AND r->>'journal_id'=journal::text) THEN
+  RAISE EXCEPTION 'Held historical source with its existing journal is missing from reconciliation.';
+ END IF;
+ BEGIN
+  PERFORM public.generate_source_journal('grant_disbursement',held,DATE '2026-10-31');
+  RAISE EXCEPTION 'A held historical source could regenerate or replay its accounting journal.';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'source_evidence_review_required' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.record_student_grant_disbursement(aid,DATE '2026-10-01',DATE '2026-10-31',
+   1,'TST',DATE '2026-10-31','synthetic_treasury','synthetic_channel','HELD-FOLLOWUP','Synthetic evidence');
+  RAISE EXCEPTION 'A held historical payment did not block further award payments.';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'GRANT_PAYMENT_EVIDENCE_REVIEW_REQUIRED' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.transition_student_grant_recovery('request',held,1,'Synthetic premature cash recovery','HELD-RECOVERY');
+  RAISE EXCEPTION 'A held original payment was used for cash recovery.';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'GRANT_PAYMENT_EVIDENCE_REVIEW_REQUIRED' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.approve_student_grant_payment_evidence(held,'Self-verification must fail.');
+  RAISE EXCEPTION 'Original payment recorder verified own evidence.';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
+ BEGIN
+  PERFORM public.approve_student_grant_payment_evidence(held,'Unprivileged verification must fail.');
+  RAISE EXCEPTION 'A viewer verified payment evidence without the explicit permission.';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claim.sub',checker,true);
+ BEGIN
+  UPDATE public.journal_entries SET status='posted' WHERE id=journal;
+  RAISE EXCEPTION 'A historical held draft was posted before independent evidence review.';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'GRANT_PAYMENT_EVIDENCE_REVIEW_REQUIRED' THEN RAISE; END IF; END;
+ IF public.approve_student_grant_payment_evidence(held,'Synthetic independent actual bank evidence')<>held
+    OR public.approve_student_grant_payment_evidence(held,'Synthetic independent actual bank evidence')<>held THEN
+  RAISE EXCEPTION 'Evidence verification and exact retry must return one original ID.';
+ END IF;
+ BEGIN
+  PERFORM public.approve_student_grant_payment_evidence(held,'Conflicting second decision');
+  RAISE EXCEPTION 'Approved payment evidence was overwritten.';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.reconcile_source_journals('grant_disbursement',
+    DATE '2026-10-01',DATE '2026-10-31',0)) r WHERE r->>'event_id'=held::text
+    AND r->>'status'='submitted' AND r->>'journal_id'=journal::text) THEN
+  RAISE EXCEPTION 'Verified historical source did not reconcile to its existing submitted journal.';
+ END IF;
+ UPDATE public.journal_entries SET status='posted' WHERE id=journal;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
+ IF public.generate_source_journal('grant_disbursement',held,DATE '2026-10-31')<>journal THEN
+  RAISE EXCEPTION 'Independent review led to a duplicate journal.';
+ END IF;
+ PERFORM public.record_student_grant_disbursement(aid,DATE '2026-10-01',DATE '2026-10-31',
+  1,'TST',DATE '2026-10-31','synthetic_treasury','synthetic_channel','HELD-FOLLOWUP','Synthetic evidence');
+END;
+$grant_review_and_source$;
+RESET ROLE;
+DO $grant_verified_report$
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.student_grant_disbursements d WHERE id=current_setting('test.grant_legacy_payment')::uuid
+    AND amount=11.23 AND payment_date=DATE '2026-10-31' AND recorded_before_payment_date
+    AND evidence_review_reference='Synthetic independent actual bank evidence')
+  OR NOT EXISTS(SELECT 1 FROM private.grant_journal_events WHERE event_id=current_setting('test.grant_legacy_payment')::uuid)
+  OR NOT EXISTS(SELECT 1 FROM private.operational_report_rows(18,DATE '2026-10-01',DATE '2026-10-31',2026,NULL) r
+    WHERE r.data->>'payment_reference'='LEGACY-PRE-RECORDED' AND r.data->>'amount'='11.23')
+  OR (SELECT count(*) FROM public.audit_logs WHERE action='GRANT_PAYMENT_EVIDENCE_APPROVED'
+     AND record_id=current_setting('test.grant_legacy_payment')::uuid)<>1 THEN
+  RAISE EXCEPTION 'Verified legacy payment was not included exactly once, or original evidence changed.';
+ END IF;
+END;
+$grant_verified_report$;
+
+-- If a legacy date is still in the future, even the authorized independent
+-- reviewer cannot certify it early or put it into an actual funding report.
+WITH inserted AS (
+ INSERT INTO public.student_grant_disbursements(award_id,period_start,period_end,amount,currency,payment_date,payer_type,
+  payment_channel,payment_reference,source_reference,recorded_by,entitlement_period_id,disbursement_policy_id,funding_responsibility)
+ SELECT award_id,period_start,period_end,1,currency,(now() AT TIME ZONE 'UTC')::date+1,payer_type,
+  payment_channel,'LEGACY-STILL-FUTURE','Synthetic unresolved future evidence',recorded_by,entitlement_period_id,
+  disbursement_policy_id,funding_responsibility FROM public.student_grant_disbursements
+ WHERE id=current_setting('test.grant_legacy_payment')::uuid RETURNING id
+) SELECT set_config('test.grant_future_legacy_payment',id::text,true) FROM inserted;
+DO $grant_future_legacy_report$
+BEGIN
+ IF EXISTS(SELECT 1 FROM private.grant_journal_events WHERE event_id=current_setting('test.grant_future_legacy_payment')::uuid)
+  OR EXISTS(SELECT 1 FROM private.operational_report_rows(18,(now() AT TIME ZONE 'UTC')::date+1,
+         (now() AT TIME ZONE 'UTC')::date+1,2026,NULL) r WHERE r.data->>'payment_reference'='LEGACY-STILL-FUTURE') THEN
+  RAISE EXCEPTION 'A still-future historical date appeared as an actual financial source.';
+ END IF;
+END;
+$grant_future_legacy_report$;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000004',true);
+DO $grant_future_legacy_review$
+DECLARE held uuid:=current_setting('test.grant_future_legacy_payment')::uuid;
+BEGIN
+ BEGIN
+  PERFORM public.approve_student_grant_payment_evidence(held,'Synthetic evidence before date must fail');
+  RAISE EXCEPTION 'Future original evidence was verified before the payment date.';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'GRANT_PAYMENT_FUTURE_DATE' THEN RAISE; END IF; END;
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.reconcile_source_journals('grant_disbursement',
+   (now() AT TIME ZONE 'UTC')::date+1,(now() AT TIME ZONE 'UTC')::date+1,0)) r
+   WHERE r->>'event_id'=held::text AND r->>'status'='evidence_review' AND r->>'journal_id' IS NULL) THEN
+  RAISE EXCEPTION 'Unlinked future evidence was omitted from the reconciliation queue.';
+ END IF;
+END;
+$grant_future_legacy_review$;
+RESET ROLE;
 
 DO $grant_audit$
 DECLARE v_events integer;

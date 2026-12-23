@@ -179,6 +179,10 @@ try {
   const testNames = [
     "audit_logs_privilege_hardening.sql",
     "core_permission_catalog.sql",
+    "journal_register_pagination.sql",
+    "financial_operation_transaction_fences.sql",
+    "institutional_policy_typed_values.sql",
+    "hr_leave_history_pages.sql",
     "audit_register_scope_and_snapshots.sql",
     "organizational_identity_foundation.sql",
     "planned_budget_read_security.sql",
@@ -222,6 +226,12 @@ try {
     psql(dbContainer, readFileSync(path.join(tempTests, name), "utf8"));
     console.log("SQL_PASS " + name);
   }
+
+  const financialConcurrency = run(process.execPath, [path.join(repoRoot, "scripts", "financial-operation-concurrency-check.mjs"), dbContainer, project], {
+    label: "Concurrent financial operation PostgreSQL regression",
+    safeFailureDetails: true,
+  });
+  process.stdout.write(financialConcurrency.output);
 
   const concurrency = run(process.execPath, [path.join(repoRoot, "scripts", "r1-concurrency-check.mjs"), dbContainer, project], {
     label: "Concurrent R1 PostgreSQL regression",

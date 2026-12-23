@@ -25,14 +25,17 @@ describe("Procurement suppliers API", () => {
 
   it("lists a limited set of supplier fields", async () => {
     const rows = [{ id: "supplier", supplier_code: "S1", supplier_name: "Supplier", is_active: true }];
-    const query = { select: vi.fn(), order: vi.fn(), limit: vi.fn() };
+    const query = { select: vi.fn(), order: vi.fn(), range: vi.fn(), eq:vi.fn(), or:vi.fn(), gte:vi.fn(), lte:vi.fn() };
     query.select.mockReturnValue(query); query.order.mockReturnValue(query);
-    query.limit.mockResolvedValue({ data: rows, error: null });
+    query.range.mockResolvedValue({ data: rows, error: null, count: 601 });query.eq.mockReturnValue(query);query.or.mockReturnValue(query);query.gte.mockReturnValue(query);query.lte.mockReturnValue(query);
     createClientMock.mockResolvedValue({ from: vi.fn().mockReturnValue(query) });
-    const response = await GET();
+    const response = await GET(new Request("http://localhost?state=active&q=Supplier&page=13"));
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ success: true, suppliers: rows });
-    expect(query.select).toHaveBeenCalledWith("id, supplier_code, supplier_name, is_active");
+    expect(query.range).toHaveBeenCalledWith(600,649);
+    expect(query.or).toHaveBeenCalled();
+    expect(query.eq).toHaveBeenCalled();
+    await expect(response.json()).resolves.toEqual({ success: true, suppliers: rows, pagination:{page:13,page_size:50,total:601,has_more:false} });
+    expect(query.select).toHaveBeenCalledWith("id, supplier_code, supplier_name, is_active", {count:"exact"});
     expect(query.order).toHaveBeenNthCalledWith(1, "supplier_name", { ascending: true });
     expect(query.order).toHaveBeenNthCalledWith(2, "supplier_code", { ascending: true });
   });

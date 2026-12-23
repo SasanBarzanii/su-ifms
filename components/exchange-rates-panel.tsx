@@ -1,7 +1,9 @@
 "use client";
 
 import { useAccountingUi } from "@/components/accounting-ui-language";
-import { useEffect, useState, type FormEvent } from "react";
+import OperationalRegistryPager from "@/components/operational-registry-pager";
+import type {RegistryMeta} from "@/src/lib/operational-registry";
+import { useCallback,useEffect,useRef, useState, type FormEvent } from "react";
 import { filterExchangeRateRegisterRows } from "@/src/lib/procurement-register";
 
 type Currency = { currency_code: string; currency_name: string };
@@ -14,6 +16,7 @@ type ExchangeRatesRegisterProps = {
   error: string;
   canManage: boolean;
   onCreate: (event: FormEvent<HTMLFormElement>) => void;
+  pagination?:RegistryMeta; onPage?:(page:number)=>void; onFilter?:(q:string,currency:string,from:string,to:string)=>void;
 };
 
 export function ExchangeRatesRegister({
@@ -22,16 +25,17 @@ export function ExchangeRatesRegister({
   loading,
   error,
   canManage,
-  onCreate,
+  onCreate,pagination,onPage,onFilter,
 }: ExchangeRatesRegisterProps) {
-  const { t } = useAccountingUi();
+  const { t,language } = useAccountingUi();
   const [search, setSearch] = useState("");
   const [currencyFilter, setCurrencyFilter] = useState("all");
   const [effectiveFrom, setEffectiveFrom] = useState("");
   const [effectiveTo, setEffectiveTo] = useState("");
   const [fromCurrency,setFromCurrency]=useState("");
   const [targetCurrency,setTargetCurrency]=useState("");
-  const visibleRates = filterExchangeRateRegisterRows(rates, {
+  useEffect(()=>{if(onFilter){const timer=setTimeout(()=>onFilter(search,currencyFilter,effectiveFrom,effectiveTo),250);return()=>clearTimeout(timer)}},[search,currencyFilter,effectiveFrom,effectiveTo,onFilter]);
+  const visibleRates = onFilter?rates:filterExchangeRateRegisterRows(rates, {
     search, currency: currencyFilter, effectiveFrom, effectiveTo,
   });
 
@@ -83,7 +87,7 @@ export function ExchangeRatesRegister({
         </form>
       )}
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        <label className="text-xs text-slate-600">{t("Search loaded source records")}
+        <label className="text-xs text-slate-600">{t("Search exchange-rate records")}
           <input aria-label={t("Search exchange-rate records")} value={search} onChange={(event) => setSearch(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" />
         </label>
         <label className="text-xs text-slate-600">{t("Currency")}
@@ -94,7 +98,7 @@ export function ExchangeRatesRegister({
         <label className="text-xs text-slate-600">{t("Effective date from")}<input aria-label={t("Effective date from")} type="date" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
         <label className="text-xs text-slate-600">{t("Effective date to")}<input aria-label={t("Effective date to")} type="date" value={effectiveTo} onChange={(event) => setEffectiveTo(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
       </div>
-      <p className="text-xs text-slate-500">{t("Filtered source records among the latest records returned (up to 500):")} {visibleRates.length}{t(". Rates remain source records and are not automatically selected.")}</p>
+      <p className="text-xs text-slate-500">{t("Rows on this page:")} {visibleRates.length}{t(". Rates remain source records and are not automatically selected.")}</p>
       {loading ? (
         <p className="text-sm text-slate-500">{t("Loading exchange-rate records…")}</p>
       ) : rates.length === 0 ? (
@@ -135,6 +139,7 @@ export function ExchangeRatesRegister({
           </table>
         </div>
       )}
+      {onPage&&<OperationalRegistryPager meta={pagination} onPage={onPage} loading={loading} language={language}/>}
     </section>
   );
 }
@@ -146,30 +151,35 @@ export default function ExchangeRatesPanel({
 }) {
   const { t } = useAccountingUi();
   const [currencies, setCurrencies] = useState<Currency[]>([]);
+  const [pagination,setPagination]=useState<RegistryMeta>();
+  const [query,setQuery]=useState({q:"",currency:"all",from:"",to:"",page:"1"});
+  const filter=useCallback((q:string,currency:string,from:string,to:string)=>setQuery(x=>x.q===q&&x.currency===currency&&x.from===from&&x.to===to?x:{q,currency,from,to,page:"1"}),[]);
   const [rates, setRates] = useState<ExchangeRate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  async function loadRates() {
+  const requestId=useRef(0);
+  const loadRates=useCallback(async()=> {
+    const id=++requestId.current;
     setLoading(true);
     setError("");
     try {
-      const response = await fetch("/api/exchange-rates", { cache: "no-store" });
+      const response = await fetch("/api/exchange-rates?"+new URLSearchParams(query), { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load exchange-rate records.");
-      setCurrencies(data.currencies ?? []);
-      setRates(data.exchange_rates ?? []);
+      if(id!==requestId.current)return;setCurrencies(data.currencies ?? []);
+      setRates(data.exchange_rates ?? []);setPagination(data.pagination);
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Unable to load exchange-rate records.");
+      if(id===requestId.current)setError(loadError instanceof Error ? loadError.message : "Unable to load exchange-rate records.");
     } finally {
-      setLoading(false);
+      if(id===requestId.current)setLoading(false);
     }
-  }
+  },[query]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => void loadRates(), 0);
     return () => window.clearTimeout(timeoutId);
-  }, []);
+  }, [loadRates]);
 
   async function createRate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -194,7 +204,7 @@ export default function ExchangeRatesPanel({
   return (
     <ExchangeRatesRegister
       currencies={currencies}
-      rates={rates}
+      rates={rates} pagination={pagination} onFilter={filter} onPage={n=>setQuery(x=>({...x,page:String(n)}))}
       loading={loading}
       error={t(error)}
       canManage={canManage}

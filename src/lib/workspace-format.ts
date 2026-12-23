@@ -8,11 +8,11 @@ export function workspaceDate(value: string, language: string) {
   }).format(date);
 }
 
-export function workspaceTimestamp(value: string, language: string) {
+export function workspaceTimestamp(value: string, language: string, timeZone?: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
   return new Intl.DateTimeFormat(workspaceLocale(language), {
-    day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short", calendar: "gregory",
+    day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short", timeZone, calendar: "gregory",
   }).format(date);
 }
 

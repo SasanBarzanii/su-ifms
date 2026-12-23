@@ -31,6 +31,9 @@ export function tuitionReportTerm(value:unknown,language:string){
   reversed:["Reversed","پێچەوانەکراوە","معكوس"],
   refunded:["Refunded","گەڕێنراوەتەوە","مسترد"],
   partially_refunded:["Partially refunded","بەشێکی گەڕێنراوەتەوە","مسترد جزئياً"],
+  refund_pending_settlement:["Refund awaiting settlement","گەڕاندنەوە چاوەڕێی یەکلاکردنەوەیە","استرداد بانتظار التسوية"],
+  reversal_pending_settlement:["Reversal awaiting settlement","پێچەوانەکردنەوە چاوەڕێی یەکلاکردنەوەیە","عكس بانتظار التسوية"],
+  partially_refunded_pending_settlement:["Partially refunded; further refund awaiting settlement","بەشێکی گەڕێنراوەتەوە؛ گەڕاندنەوەی زیاتر چاوەڕێی یەکلاکردنەوەیە","مسترد جزئياً؛ استرداد إضافي بانتظار التسوية"],
  };
  return terms[value]?studentFinanceText(terms[value],language):studentFinanceWorkflowLabel(value,language);
 }
@@ -42,6 +45,6 @@ export function tuitionReportScope(report:number,language:string){
  if(report===17||report===18)return studentFinanceText(
   ["Collections include effective refunds and reversals on their accounting event dates.","کۆکراوەکان گەڕاندنەوە و پێچەوانەکردنەوە جێبەجێکراوەکان بە پێی بەرواری تۆماری ژمێریاری دەگرنەوە.","تشمل التحصيلات المبالغ المستردة والعمليات المعكوسة في تواريخ أحداثها المحاسبية."],language);
  if(report===23)return studentFinanceText(
-  ["Receipts are grouped by original payment date. Net amounts reflect effective corrections.","پسووڵەکان بە پێی بەرواری پارەدانی سەرەتایی گرووپ کراون. بڕی پاک ڕاستکردنەوە جێبەجێکراوەکان دەگرێتەوە.","تُجمّع الإيصالات حسب تاريخ الدفع الأصلي، وتعكس المبالغ الصافية التصحيحات النافذة."],language);
+  ["Receipts are grouped by original payment date. Net amounts reflect effective corrections. Unverified future-dated evidence remains visible but is excluded from financial totals.","پسووڵەکان بە پێی بەرواری پارەدانی سەرەتایی گرووپ کراون. بڕی پاک ڕاستکردنەوە جێبەجێکراوەکان دەگرێتەوە. بەڵگەی بەرواری داهاتووی پشتڕاستنەکراوە دیارە، بەڵام لە کۆی دارایی ناژمێردرێت.","تُجمّع الإيصالات حسب تاريخ الدفع الأصلي، وتعكس المبالغ الصافية التصحيحات النافذة. تظهر المستندات المستقبلية غير المتحقق منها، لكنها تُستبعد من الإجماليات المالية."],language);
  return "";
 }

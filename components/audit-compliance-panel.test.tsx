@@ -2,6 +2,7 @@ import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import AuditCompliancePanel, {AuditRecordIdentifier} from "./audit-compliance-panel";
+import { workspaceTimestamp } from "@/src/lib/workspace-format";
 import { auditActionLabel, auditDescriptionLabel } from "@/src/lib/audit-display";
 
 type Props = ComponentProps<typeof AuditCompliancePanel>;
@@ -62,4 +63,16 @@ it("shows complete, selectable audit IDs in RTL",()=>{
  expect(html).toContain(id);
  expect(html).toContain('dir="ltr"');
  expect(html).toContain('aria-label="نسخ: معرّف السجل"');
+});
+
+it("uses one explicitly labelled UTC date basis in all languages", () => {
+  for (const language of ["EN", "KU", "AR"]) {
+    const html=render({language});
+    // The From/To controls, timestamp heading and explanation all disclose UTC.
+    expect(html.match(/UTC/g)?.length).toBeGreaterThanOrEqual(4);
+    // A Baghdad date after midnight remains the prior UTC audit date.
+    expect(workspaceTimestamp("2026-12-23T00:30:00+03:00",language,"UTC"))
+      .toBe(workspaceTimestamp("2026-12-22T21:30:00Z",language,"UTC"));
+  }
+  expect(workspaceTimestamp("2026-12-23T00:30:00+03:00","EN","UTC")).toMatch(/22 December 2026.*21:30:00/);
 });

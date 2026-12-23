@@ -1,20 +1,25 @@
+import { registryPage, registrySearch, registryMeta } from "@/src/lib/operational-registry";
 import { NextResponse } from "next/server";
 import { createClient } from "@/src/lib/supabase-server";
 import { getUserAuthorization, requirePermission } from "@/src/lib/authorization";
 import { validateExpenseInsert } from "@/src/lib/expense-validation";
 
-export async function GET() {
+export async function GET(request?:Request) {
  try {
   const authorization=await getUserAuthorization();
   if(!authorization?.permissions.includes("expenses.view"))return NextResponse.json({error:"You do not have permission to view expenses."},{status:403});
+  const paging=registryPage(request);if(!paging)return NextResponse.json({error:"Invalid page."},{status:400});
+  const search=registrySearch(paging.params);
   const supabase=await createClient();
-  const {data,error}=await supabase.from("expense_records").select("id,reference_number,expense_type,category,description,expense_date,due_date,amount:amount::text,currency_code,net_amount:net_amount::text,tax_and_fees:tax_and_fees::text,supplier_id,purchase_order_id,supplier_invoice_number,claimant_user_id,supporting_reference,status,rejection_reason,created_by,created_at,submitted_by,submitted_at,approved_by,approved_at,suppliers(supplier_code,supplier_name),expense_payments(id,amount:amount::text,currency_code,payment_date,payment_method,payment_reference,recorded_at,recorded_by,expense_payment_decisions(decision,reference))").order("created_at",{ascending:false}).limit(500);
+  let query=supabase.from("expense_records").select("id,reference_number,expense_type,category,description,expense_date,due_date,amount:amount::text,currency_code,net_amount:net_amount::text,tax_and_fees:tax_and_fees::text,supplier_id,purchase_order_id,supplier_invoice_number,claimant_user_id,supporting_reference,status,rejection_reason,created_by,created_at,submitted_by,submitted_at,approved_by,approved_at,suppliers(supplier_code,supplier_name),expense_payments(id,amount:amount::text,currency_code,payment_date,payment_method,payment_reference,recorded_at,recorded_by,expense_payment_decisions(decision,reference))",{count:"exact"}).order("created_at",{ascending:false}).order("id",{ascending:true});
+  const status=paging.params.get("status");if(status&&!["all","draft","submitted","approved","rejected","cancelled"].includes(status))return NextResponse.json({error:"Invalid registry filters."},{status:400});if(status&&status!=="all")query=query.eq("status",status);if(search)query=query.or(`reference_number.ilike.%${search}%,description.ilike.%${search}%,supplier_invoice_number.ilike.%${search}%`);
+  const {data,error,count}=await query.range(paging.offset,paging.end);
   if(error){console.error("Expense register query failed.");return NextResponse.json({error:"Unable to retrieve expense records."},{status:500});}
   const expenses=(data??[]).map(row=>{const payments=(row.expense_payments??[]).map(({recorded_by,expense_payment_decisions,...payment})=>{
    const decision=Array.isArray(expense_payment_decisions)?expense_payment_decisions[0]:expense_payment_decisions;
    return {...payment,settlement:decision??null,can_decide:!decision&&authorization.permissions.includes("expenses.confirm_payment")&&recorded_by!==authorization.userId};
   });return{...row,expense_payments:payments};});
-  return NextResponse.json({success:true,expenses});
+  return NextResponse.json({success:true,expenses,pagination:registryMeta(paging.page,count,expenses.length)});
  }catch{return NextResponse.json({error:"Unable to load expense records."},{status:500});}
 }
 export async function POST(request:Request){

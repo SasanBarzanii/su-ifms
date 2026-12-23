@@ -1,5 +1,6 @@
 "use client";
 import {useCallback,useEffect,useState} from "react";
+import { tuitionReceiptStatus } from "@/src/lib/tuition-receipt-print";
 import { studentFinanceWorkflowLabel } from "@/src/lib/student-finance-ui";
 
 import { correctionMessages as words } from "./tuition-payment-correction-messages";
@@ -15,6 +16,8 @@ export default function TuitionPaymentCorrectionsPanel({language,receipts,policy
  const load=useCallback(async()=>{try{setError("");const r=await fetch("/api/tuition",{cache:"no-store"});if(!r.ok){setError(r.status===403?t.denied:r.status===409?t.conflict:t.loadError);return;}const d=await r.json();setRequests(d.paymentCorrectionRequests??[]);}catch{setError(t.loadError);}},[t]);
  useEffect(()=>{const timer=window.setTimeout(()=>{void load();},0);return()=>window.clearTimeout(timer);},[load]);
  const requestTypes=options?.request_types??[];
+ const selectedReceipt=receipts.find(x=>x.receipt_id===selected);
+ const availableTypes=selectedReceipt?.receipt_status==="future_dated"?requestTypes.filter(x=>x==="receipt_void"):requestTypes;
  const reasons=type==="refund"?(options?.refund_reasons??[]):type==="payment_reversal"?(options?.reversal_reasons??[]):type==="receipt_void"?(options?.receipt_void_reasons??[]):[];
  const ready=Boolean(policySettingId)&&typeof options?.require_policy_reference==="boolean"&&typeof options?.require_supporting_document==="boolean"&&requestTypes.length>0&&requestTypes.every(x=>["refund","payment_reversal","receipt_void"].includes(x))&&
  (!requestTypes.includes("refund")||(Boolean(options?.refund_methods?.length)&&Boolean(options?.refund_reasons?.length)&&["allow_partial_refunds","allow_multiple_refunds","require_settlement_evidence","allow_refund_after_period_close"].every(k=>typeof options?.[k as keyof Options]==="boolean")&&["approval","settlement_confirmation"].includes(options?.refund_effective_stage??"")))&&
@@ -22,7 +25,7 @@ export default function TuitionPaymentCorrectionsPanel({language,receipts,policy
  (!requestTypes.includes("receipt_void")||(Boolean(options?.receipt_void_reasons?.length)&&typeof options?.allow_receipt_void_after_period_close==="boolean"));
  const labelType=(x:string)=>x==="refund"?t.refund:x==="payment_reversal"?t.reversal:t.void;
  const submit=async(e:React.FormEvent)=>{e.preventDefault();setError("");setMessage("");const receipt=receipts.find(x=>x.receipt_id===selected);
-  if(!ready){setError(t.incomplete);return;}if(!receipt){setError(t.noReceipts);return;}if(!requestTypes.includes(type)||!reasons.includes(reasonCode)){setError(t.incomplete);return;}
+  if(!ready){setError(t.incomplete);return;}if(!receipt){setError(t.noReceipts);return;}if(!availableTypes.includes(type)||!reasons.includes(reasonCode)){setError(t.incomplete);return;}
   if(details.trim().length<5){setError(t.reasonRequired);return;}if(options?.require_policy_reference&&!policyReference.trim()){setError(t.refRequired);return;}if(options?.require_supporting_document&&!documentReference.trim()){setError(t.docRequired);return;}
 
   if(type==="refund"&&(!amount||!/^\d+(\.\d{1,2})?$/.test(amount)||Number(amount)<=0||!(options?.refund_methods??[]).includes(method))){setError(t.incomplete);return;}
@@ -38,8 +41,8 @@ export default function TuitionPaymentCorrectionsPanel({language,receipts,policy
   <header><h3 className="font-bold text-[#10294b]">{t.title}</h3><p className="mt-1 text-sm text-slate-500">{t.subtitle}</p>{policySettingId&&<p className="mt-1 text-xs text-slate-500">{t.policyVersion} {policyVersion??"—"} · {policySettingId}</p>}</header>
   {error&&<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}{message&&<p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
   {canRequest&&<div className="rounded-lg border p-3"><h4 className="font-semibold text-[#10294b]">{t.request}</h4>{!policySettingId||!options?<p className="mt-2 text-sm text-amber-800">{t.missing}</p>:!ready?<p className="mt-2 text-sm text-amber-800">{t.incomplete}</p>:receipts.length===0?<p className="mt-2 text-sm text-slate-500">{t.noReceipts}</p>:<form onSubmit={submit} className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-   <label className="text-sm">{t.payment}<select required value={selected} onChange={e=>{setSelected(e.target.value);setType("");setAmount("");setMethod("");setReasonCode("");setDetails("");setPolicyReference("");setDocumentReference("");}} className="mt-1 w-full rounded-lg border p-2"><option value="">{t.select}</option>{receipts.map(x=><option key={x.receipt_id} value={x.receipt_id}>{x.receipt_number} · {x.student_number} · {x.amount} {x.currency} · {t[(x.receipt_status ?? "valid") as keyof typeof t] ?? x.receipt_status}</option>)}</select></label>
-   <label className="text-sm">{t.type}<select required value={type} onChange={e=>{setType(e.target.value);setReasonCode("");setAmount("");setMethod("");setDetails("");setPolicyReference("");setDocumentReference("");}} className="mt-1 w-full rounded-lg border p-2"><option value="">{t.select}</option>{requestTypes.map(x=><option key={x} value={x}>{labelType(x)}</option>)}</select></label>
+   <label className="text-sm">{t.payment}<select required value={selected} onChange={e=>{setSelected(e.target.value);setType("");setAmount("");setMethod("");setReasonCode("");setDetails("");setPolicyReference("");setDocumentReference("");}} className="mt-1 w-full rounded-lg border p-2"><option value="">{t.select}</option>{receipts.map(x=><option key={x.receipt_id} value={x.receipt_id}>{x.receipt_number} · {x.student_number} · {x.amount} {x.currency} · {tuitionReceiptStatus(x.receipt_status,language)}</option>)}</select></label>
+   <label className="text-sm">{t.type}<select required value={type} onChange={e=>{setType(e.target.value);setReasonCode("");setAmount("");setMethod("");setDetails("");setPolicyReference("");setDocumentReference("");}} className="mt-1 w-full rounded-lg border p-2"><option value="">{t.select}</option>{availableTypes.map(x=><option key={x} value={x}>{labelType(x)}</option>)}</select></label>
    {type==="refund"&&<label className="text-sm">{t.amount}<input required type="number" min="0.01" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} className="mt-1 w-full rounded-lg border p-2"/></label>}
    {type==="refund"&&<label className="text-sm">{t.method}<select required value={method} onChange={e=>setMethod(e.target.value)} className="mt-1 w-full rounded-lg border p-2"><option value="">{t.select}</option>{(options?.refund_methods??[]).map(x=><option key={x} value={x}>{studentFinanceWorkflowLabel(x,language)}</option>)}</select></label>}
    <label className="text-sm">{t.reasonCode}<select required value={reasonCode} onChange={e=>setReasonCode(e.target.value)} className="mt-1 w-full rounded-lg border p-2"><option value="">{t.select}</option>{reasons.map(x=><option key={x} value={x}>{x}</option>)}</select></label>

@@ -1,6 +1,8 @@
 "use client";
 
 import { useAccountingUi } from "@/components/accounting-ui-language";
+import OperationalRegistryPager from "@/components/operational-registry-pager";
+import type {RegistryMeta} from "@/src/lib/operational-registry";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 type PlannedBudgetLine = {
@@ -18,6 +20,7 @@ type PlannedBudgetRegisterProps = {
   error: string;
   canView: boolean;
   onFilter: (event: FormEvent<HTMLFormElement>) => void;
+  pagination?:RegistryMeta; onPage?:(page:number)=>void;
 };
 
 export function PlannedBudgetRegister({
@@ -25,9 +28,9 @@ export function PlannedBudgetRegister({
   loading,
   error,
   canView,
-  onFilter,
+  onFilter,pagination,onPage,
 }: PlannedBudgetRegisterProps) {
-  const { t } = useAccountingUi();
+  const { t,language } = useAccountingUi();
   if (!canView) {
     return (
       <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -44,7 +47,7 @@ export function PlannedBudgetRegister({
       <header>
         <h2 className="text-xl font-bold text-[#10294b]">{t("Planned Budget")}</h2>
         <p className="mt-1 text-sm text-slate-600">
-          {t("Stored planned amounts only. This view does not show availability, reservations, commitments, expenditure, liabilities, or payments. Up to 1,000 matching rows are shown.")}
+          {t("Stored planned amounts only. This view does not show availability, reservations, commitments, expenditure, liabilities, or payments.")}
         </p>
       </header>
 
@@ -75,12 +78,15 @@ export function PlannedBudgetRegister({
           </table>
         )}
       </div>
+      {onPage&&<OperationalRegistryPager meta={pagination} onPage={onPage} loading={loading} language={language}/>}
     </section>
   );
 }
 
 export default function PlannedBudgetPanel({ canView }: { canView: boolean }) {
   const { t } = useAccountingUi();
+  const [pagination,setPagination]=useState<RegistryMeta>();
+  const [query,setQuery]=useState("");
   const [lines, setLines] = useState<PlannedBudgetLine[]>([]);
   const [loading, setLoading] = useState(canView);
   const [error, setError] = useState("");
@@ -93,7 +99,7 @@ export default function PlannedBudgetPanel({ canView }: { canView: boolean }) {
       const response = await fetch(`/api/budget/planned${params}`, { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load planned budget rows.");
-      setLines(data.planned_budget_lines ?? []);
+      setLines(data.planned_budget_lines ?? []);setPagination(data.pagination);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Unable to load planned budget rows.");
     } finally {
@@ -114,8 +120,8 @@ export default function PlannedBudgetPanel({ canView }: { canView: boolean }) {
       const value = String(values.get(name) ?? "").trim();
       if (value) params.set(name, value);
     }
-    void load(params.size ? `?${params.toString()}` : "");
+    const term=params.toString();setQuery(term);void load(term?"?"+term:"");
   }
 
-  return <PlannedBudgetRegister lines={lines} loading={loading} error={t(error)} canView={canView} onFilter={filter} />;
+  return <PlannedBudgetRegister lines={lines} loading={loading} error={t(error)} canView={canView} onFilter={filter} pagination={pagination} onPage={n=>{const params=new URLSearchParams(query);params.set("page",String(n));void load("?"+params);}} />;
 }

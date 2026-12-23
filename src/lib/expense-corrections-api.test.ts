@@ -44,6 +44,13 @@ describe("settled expense correction API", () => {
     expect(await response.json()).toEqual({ error: "expense_correction_conflict" });
   });
 
+  it("returns a retryable conflict when a concurrent financial update wins", async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: "40001", message: "internal database detail" } });
+    const response = await POST(request({ action: "record", correction_id: correctionId, reference: "TEST", effective_on: "2026-12-22" }), ctx);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "expense_transaction_retry" });
+  });
+
   it("validates dates and bounds/paginates read results", async () => {
     const invalid = await POST(request({ action: "confirm", correction_id: correctionId, reference: "TEST", effective_on: "2026-02-30" }), ctx);
     expect(invalid.status).toBe(400);

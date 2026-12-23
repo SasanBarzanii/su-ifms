@@ -1,18 +1,22 @@
 import {NextResponse} from "next/server";
 import {createClient} from "@/src/lib/supabase-server";
 import {requirePermission} from "@/src/lib/authorization";
+import {attendanceRegisterPage,attendanceRegisterPageSize} from "@/src/lib/attendance-register-page";
 const dateOk=(v:unknown)=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
 const text=(v:unknown,n:number)=>typeof v==="string"&&v.trim().length>0&&v.length<=n;
-export async function GET(){
+export async function GET(request?:Request){
  try{
   if(!(await requirePermission("attendance","view")))return NextResponse.json({error:"You do not have permission to view holiday calendars."},{status:403});
-  const s=await createClient(),[a,b]=await Promise.all([
-   s.from("attendance_holiday_calendars").select("id,calendar_code,version,name,name_ku,name_ar,effective_from,effective_to,policy_setting_id,created_by,created_at").order("created_at",{ascending:false}).limit(1000),
-   s.from("attendance_holiday_calendar_decisions").select("calendar_id,decision,decision_note,decided_by,decided_at").limit(1000)
-  ]);
-  if(a.error||b.error)throw a.error||b.error;
+  const page=attendanceRegisterPage(request);
+  if(!page)return NextResponse.json({error:"Invalid Attendance history page."},{status:400});
+  const s=await createClient();
+  const a=await s.from("attendance_holiday_calendars").select("id,calendar_code,version,name,name_ku,name_ar,effective_from,effective_to,policy_setting_id,created_by,created_at").order("created_at",{ascending:false}).order("id",{ascending:false}).range(page.offset,page.end);
+  if(a.error)throw a.error;
+  const rows=(a.data??[]).slice(0,attendanceRegisterPageSize);
+  const b=rows.length?await s.from("attendance_holiday_calendar_decisions").select("calendar_id,decision,decision_note,decided_by,decided_at").in("calendar_id",rows.map(x=>x.id)):{data:[],error:null};
+  if(b.error)throw b.error;
   const decisions=new Map((b.data??[]).map(x=>[x.calendar_id,x]));
-  return NextResponse.json({success:true,calendars:(a.data??[]).map(x=>({...x,status:decisions.get(x.id)?.decision??"pending",decision:decisions.get(x.id)??null}))},{headers:{"Cache-Control":"no-store"}});
+  return NextResponse.json({success:true,calendars:rows.map(x=>({...x,status:decisions.get(x.id)?.decision??"pending",decision:decisions.get(x.id)??null})),page:page.page,has_more:(a.data?.length??0)>attendanceRegisterPageSize},{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Attendance holiday calendar query failed.");return NextResponse.json({error:"Unable to retrieve holiday calendars."},{status:500});}
 }
 export async function POST(request:Request){

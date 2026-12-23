@@ -40,6 +40,14 @@ describe("release reporting API boundaries",()=>{
    expect((await registers(report("&format=csv"))).status).toBe(422);
    expect(rpc.mock.calls[0][1].p_output_format).toBe("csv");
  });
+ it("maps an audit RPC scope denial to forbidden without exposing a protected report",async()=>{
+   auth.mockResolvedValue({permissions:["reports.view","reports.view_payroll","payroll.view"]});
+   rpc.mockResolvedValueOnce({error:{code:"42501",message:"Operational report audit permission denied."}});
+   const response=await registers(new Request("http://test.invalid/api/financial-reports/register?report=38&start_date=2025-02-01&end_date=2025-02-28&unit=10000000-0000-4000-8000-000000000001"));
+   expect(response.status).toBe(403);
+   expect(await response.json()).toEqual({error:"report_forbidden"});
+   expect(rpc).toHaveBeenCalledTimes(1);
+ });
  it("applies separate recording and source-query controls to configured Other Income",async()=>{
    auth.mockResolvedValue({permissions:reader});
    rpc.mockResolvedValueOnce({data:"synthetic-run"}).mockResolvedValueOnce({error:{code:"23514",message:"report_other_income_policy_required"}});

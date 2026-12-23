@@ -36,7 +36,8 @@ export default function TuitionReportsPanel({language,canView,canExport}:Props){
   if(!preview){setError(errorFallback);return;}
   setBusy(true);setError("");
   try{
-   const response=await fetch("/api/financial-reports/tuition?"+submitted+"&format=pdf",{cache:"no-store"});
+   const printScope=new URLSearchParams(submitted);printScope.set("language",language);printScope.set("format","pdf");
+   const response=await fetch("/api/financial-reports/tuition?"+printScope.toString(),{cache:"no-store"});
    if(!response.ok){const detail=await response.json();setError(detail.error==="tuition_report_reconciliation_required"?reconciliationError:response.status===422?pageError:errorFallback);preview.close();return;}
    const html=await response.text();
    // Same-origin authorized document; opening the browser print dialog does not change its scope.

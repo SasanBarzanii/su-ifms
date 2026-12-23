@@ -47,6 +47,7 @@ export async function POST(request: Request) {
       if (!isDate(body.date)) return failure("22023");
       const supabase = await createClient();
       const { data, error } = await supabase.rpc("generate_student_grant_recovery_journal", { p_recovery_id: body.id, p_journal_date: body.date });
+      if(error?.message==="GRANT_PAYMENT_EVIDENCE_REVIEW_REQUIRED") return NextResponse.json({error:"payment_evidence_review_required"},{status:409});
       return error ? failure(error.code) : NextResponse.json({ id: data });
     }
     if (!await requirePermission("student_grants", actions[action])) return failure("42501");
@@ -64,6 +65,7 @@ export async function POST(request: Request) {
       p_mode: action === "request" ? body.mode ?? "cash_recovery" : null,
     });
     if(error?.message==="GRANT_RECOVERY_ORIGINAL_FUNDING_UNRESOLVED") return NextResponse.json({error:"funding_unresolved"},{status:409});
+    if(error?.message==="GRANT_PAYMENT_EVIDENCE_REVIEW_REQUIRED") return NextResponse.json({error:"payment_evidence_review_required"},{status:409});
     if(error?.message==="GRANT_RECORD_VOID_NOT_AUTHORIZED") return NextResponse.json({error:"void_not_authorized"},{status:409});
     return error ? failure(error.code) : NextResponse.json({ id: data });
   } catch { return failure(); }
