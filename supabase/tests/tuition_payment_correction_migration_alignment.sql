@@ -11,8 +11,15 @@ BEGIN
 
   SELECT pg_get_functiondef('public.record_tuition_payment(uuid,numeric,date,text,text,uuid)'::regprocedure)
     INTO v_definition;
-  IF position('tuition_payment_net_paid_for_installment' IN v_definition)=0 THEN
+  IF position('tuition_calculate_net_paid_for_installment' IN v_definition)=0 THEN
     RAISE EXCEPTION 'Tuition payment recording does not account for approved refunds and reversals.';
+  END IF;
+
+  SELECT pg_get_functiondef('private.tuition_calculate_net_paid_for_installment(uuid)'::regprocedure) INTO v_definition;
+  IF position('private.tuition_journal_events' IN v_definition)=0 OR position('ELSE -e.amount' IN v_definition)=0
+      OR has_function_privilege('authenticated','private.tuition_calculate_net_paid_for_installment(uuid)','EXECUTE')
+      OR has_function_privilege('authenticated','private.tuition_payment_correction_effective_amount(uuid,text)','EXECUTE') THEN
+    RAISE EXCEPTION 'Payment balance must consume recognized net financial effects without exposing unrestricted helpers.';
   END IF;
 
   IF has_function_privilege('anon','public.record_tuition_payment(uuid,numeric,date,text,text,uuid)','EXECUTE')

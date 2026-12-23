@@ -1,20 +1,25 @@
 import {NextResponse} from "next/server";
 import {createClient} from "@/src/lib/supabase-server";
 import {requirePermission} from "@/src/lib/authorization";
+import {attendanceRegisterPage,attendanceRegisterPageSize} from "@/src/lib/attendance-register-page";
 const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const dateOk=(v:unknown)=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
-export async function GET(){
+export async function GET(request?:Request){
  try{
   if(!(await requirePermission("attendance","view"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance and HR view permissions are required."},{status:403});
+  const page=attendanceRegisterPage(request);
+  if(!page)return NextResponse.json({error:"Invalid Attendance history page."},{status:400});
   const s=await createClient();
-  const [p,d,e]=await Promise.all([
-   s.from("attendance_financial_impact_periods").select("id,employee_id,period_start,period_end,version,supersedes_id,period_status,total_amount,currency_code,impact_ids,calculation_run_ids,breakdown,reason,created_by,created_at").order("period_start",{ascending:false}).order("version",{ascending:false}).limit(2000),
-   s.from("attendance_financial_impact_period_decisions").select("period_id,decision,decision_note,decided_by,decided_at").limit(2000),
-   s.from("hr_employees").select("id,employee_number,full_name,archived_at,appointment_date,separation_date").order("employee_number").limit(10000)
-  ]);
-  if(p.error||d.error||e.error)throw p.error||d.error||e.error;
+  const p=await s.from("attendance_financial_impact_periods").select("id,employee_id,period_start,period_end,version,supersedes_id,period_status,total_amount,currency_code,impact_ids,calculation_run_ids,breakdown,reason,created_by,created_at").order("period_start",{ascending:false}).order("version",{ascending:false}).order("id",{ascending:false}).range(page.offset,page.end);
+  if(p.error)throw p.error;
+  const rows=(p.data??[]).slice(0,attendanceRegisterPageSize);
+  const [d,e]=rows.length?await Promise.all([
+   s.from("attendance_financial_impact_period_decisions").select("period_id,decision,decision_note,decided_by,decided_at").in("period_id",rows.map(x=>x.id)),
+   s.from("hr_employees").select("id,employee_number,full_name,archived_at,appointment_date,separation_date").in("id",[...new Set(rows.map(x=>x.employee_id))])
+  ]):[{data:[],error:null},{data:[],error:null}];
+  if(d.error||e.error)throw d.error||e.error;
   const decisions=new Map((d.data??[]).map(x=>[x.period_id,x]));
-  return NextResponse.json({success:true,periods:(p.data??[]).map(x=>({...x,decision:decisions.get(x.id)??null})),employees:e.data??[]},{headers:{"Cache-Control":"no-store"}});
+  return NextResponse.json({success:true,periods:rows.map(x=>({...x,decision:decisions.get(x.id)??null})),employees:e.data??[],page:page.page,has_more:(p.data?.length??0)>attendanceRegisterPageSize},{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Attendance financial impact periods lookup failed.");return NextResponse.json({error:"Unable to retrieve financial impact periods."},{status:500});}
 }
 export async function POST(request:Request){

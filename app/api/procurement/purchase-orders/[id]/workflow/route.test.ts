@@ -34,6 +34,13 @@ describe("purchase order financial closure API", () => {
     expect(rpc).toHaveBeenCalledWith("purchase_order_close_operation", { p_order: id, p_action: "request_close", p_data: data });
   });
 
+  it("returns a retryable conflict after a concurrent order update", async () => {
+    createClient.mockResolvedValue({ rpc: vi.fn().mockResolvedValue({ error: { code: "40001", message: "internal database detail" } }) });
+    const result = await POST(request("receive", { reference: "SYN-RECEIVE" }), context);
+    expect(result.status).toBe(409);
+    expect(await result.json()).toEqual({ error: "procurement_transaction_retry" });
+  });
+
   it("returns the blocking reason and does not cache order evidence", async () => {
     const rpc = vi.fn().mockResolvedValueOnce({ error: { code: "23514", message: "procurement_close_unmatched" } })
       .mockResolvedValueOnce({ data: { id, financial_closes: [] }, error: null });

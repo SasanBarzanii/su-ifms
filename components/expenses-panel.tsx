@@ -1,13 +1,15 @@
 "use client";
 
 import { opsDirection, opsError, opsLocale, opsPolicyLabel, opsStatus, opsText } from "@/src/lib/operations-copy";
-import {useCallback,useEffect,useState} from "react";
+import OperationalRegistryPager from "@/components/operational-registry-pager";
+import OperationalRegistrySelect from "@/components/operational-registry-select";
+import {type RegistryMeta} from "@/src/lib/operational-registry";
+import {useCallback,useEffect,useRef,useState} from "react";
 import ProcurementInvoiceMatchingPanel from "@/components/procurement-invoice-matching-panel";
 import { invoiceMatchError } from "@/src/lib/procurement-invoice-text";
 import { emptyExpensePolicyOptions, normalizeExpensePolicyOptions, type ExpensePolicyOption } from "@/src/lib/expense-policy-options";
 import { ExpensePaymentCorrections } from "./expense-payment-corrections";
 
-type Supplier={id:string;supplier_code:string;supplier_name:string;is_active:boolean};
 type Payment={id:string;amount:string;currency_code:string;payment_date:string;payment_method:string;payment_reference:string;settlement:{decision:"confirmed"|"failed";reference:string}|null;can_decide:boolean};
 type Expense={id:string;reference_number:string;expense_type:string;category:string;description:string;expense_date:string;due_date:string|null;amount:string;net_amount:string|null;tax_and_fees:string|null;currency_code:string;supplier_invoice_number:string|null;purchase_order_id:string|null;status:string;rejection_reason:string|null;created_by:string;suppliers:{supplier_name:string;supplier_code:string}|null;expense_payments:Payment[]};
 type AuditItem={action:string;description:string;created_at:string};
@@ -20,7 +22,7 @@ const expenseText = {
   errors:{expense_forbidden:"You do not have permission to perform this operation.",expense_independent:"A different user must perform this operation.",
    expense_order_financially_closed:"This purchase order is financially closed and cannot accept new linked invoices.",
    expense_approval_level:"The amount requires a higher-level approver.",expense_missing:"The record is unavailable.",expense_policy_required:"An approved, effective Expenses policy is required.",
-   expense_payment_invalid:"Check the payment date, amount and evidence.",expense_payment_balance:"The payment exceeds the available balance or the policy requires full payment.",
+   expense_transaction_retry:"Another financial update completed first. Refresh, review the remaining balance, and retry if appropriate.",expense_payment_invalid:"Check the payment date, amount and evidence.",expense_payment_balance:"The payment exceeds the available balance or the policy requires full payment.",
    expense_payment_duplicate:"This payment reference or settlement decision is already recorded.",expense_receipt_match:"The supplier invoice must fit the approved order and received amount.",
    expense_reimbursement_limit:"This claim exceeds the approved reimbursement limit.",expense_precision:"The amount does not meet the approved precision rule.",
    expense_evidence_required:"Supporting evidence is required.",expense_date_invalid:"The expense date cannot be in the future.",
@@ -35,7 +37,7 @@ const expenseText = {
   errors:{expense_forbidden:"مۆڵەتی ئەم کردارەت نییە.",expense_independent:"بەکارهێنەرێکی جیاواز دەبێت ئەم کردارە بکات.",
    expense_order_financially_closed:"ئەم فەرمانی کڕینە لە ڕووی داراییەوە داخراوە و پسوولەی نوێی پەیوەندیدار وەرناگرێت.",
    expense_approval_level:"بڕەکە پەسەندکاری ئاستی بەرزتر پێویستە.",expense_missing:"تۆمارەکە بەردەست نییە.",expense_policy_required:"سیاسەتێکی پەسەندکراو و کاریگەر بۆ خەرجی پێویستە.",
-   expense_payment_invalid:"بەروار و بڕ و بەڵگەی پارەدان بپشکنە.",expense_payment_balance:"پارەدان لە بڕی بەردەست زیاترە یان سیاسەت پارەدانی تەواو دەوێت.",
+   expense_transaction_retry:"نوێکردنەوەیەکی دارایی تر پێشتر تەواو بوو. لیستەکە نوێ بکەرەوە، باڵانسی ماوە بپشکنە و ئەگەر گونجاو بوو دووبارە هەوڵ بدەوە.",expense_payment_invalid:"بەروار و بڕ و بەڵگەی پارەدان بپشکنە.",expense_payment_balance:"پارەدان لە بڕی بەردەست زیاترە یان سیاسەت پارەدانی تەواو دەوێت.",
    expense_payment_duplicate:"بەڵگەی پارەدان یان بڕیاری یەکلاییکردنەوە پێشتر تۆمار کراوە.",expense_receipt_match:"پسوولەی دابینکەر دەبێت لەگەڵ فەرمانی پەسەندکراو و بڕی وەرگیراو بگونجێت.",
    expense_reimbursement_limit:"داواکاری لە سنووری پەسەندکراوی قەرەبوو زیاترە.",expense_precision:"بڕەکە لەگەڵ ڕێسای وردیی پەسەندکراو ناگونجێت.",
    expense_evidence_required:"بەڵگەی پشتگیری پێویستە.",expense_date_invalid:"بەرواری خەرجی نابێت لە داهاتوودا بێت.",
@@ -50,7 +52,7 @@ const expenseText = {
   errors:{expense_forbidden:"ليست لديك صلاحية لهذه العملية.",expense_independent:"يجب أن ينفذ هذه العملية مستخدم آخر.",
    expense_order_financially_closed:"أمر الشراء هذا مقفل ماليًا ولا يقبل ربط فواتير جديدة به.",
    expense_approval_level:"يتطلب المبلغ معتمداً من مستوى أعلى.",expense_missing:"السجل غير متاح.",expense_policy_required:"تلزم سياسة مصروفات معتمدة وسارية.",
-   expense_payment_invalid:"تحقق من تاريخ الدفع والمبلغ والدليل.",expense_payment_balance:"يتجاوز الدفع الرصيد أو تتطلب السياسة دفع المبلغ كاملاً.",
+   expense_transaction_retry:"اكتمل تحديث مالي آخر أولاً. حدّث السجل وراجع الرصيد المتبقي ثم أعد المحاولة عند الاقتضاء.",expense_payment_invalid:"تحقق من تاريخ الدفع والمبلغ والدليل.",expense_payment_balance:"يتجاوز الدفع الرصيد أو تتطلب السياسة دفع المبلغ كاملاً.",
    expense_payment_duplicate:"سُجّل مرجع الدفع أو قرار التسوية سابقاً.",expense_receipt_match:"يجب أن تطابق فاتورة المورد الأمر المعتمد والمبلغ المستلم.",
    expense_reimbursement_limit:"تتجاوز المطالبة حد التعويض المعتمد.",expense_precision:"المبلغ يخالف قاعدة الدقة المعتمدة.",
    expense_evidence_required:"الوثائق الداعمة مطلوبة.",expense_date_invalid:"لا يمكن أن يكون تاريخ المصروف مستقبلياً.",
@@ -62,26 +64,24 @@ const expenseText = {
 const today=()=>new Date().toISOString().slice(0,10);
 export default function ExpensesPanel(p:Props){
  const t=expenseText[p.language as keyof typeof expenseText]??expenseText.EN;
- const [orders,setOrders]=useState<{id:string;po_number:string;supplier_id:string;status:string;currency_code:string}[]>([]);
- const [rows,setRows]=useState<Expense[]>([]),[suppliers,setSuppliers]=useState<Supplier[]>([]),[audit,setAudit]=useState<Record<string,AuditItem[]>>({}),[auditOpen,setAuditOpen]=useState("");
+ const [pagination,setPagination]=useState<RegistryMeta>(),[query,setQuery]=useState({q:"",status:"all",page:"1"}),[search,setSearch]=useState(""),[auditPaging,setAuditPaging]=useState<Record<string,RegistryMeta>>({});
+ const [rows,setRows]=useState<Expense[]>([]),[audit,setAudit]=useState<Record<string,AuditItem[]>>({}),[auditOpen,setAuditOpen]=useState("");
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [policy,setPolicy]=useState(() => ({ date: "", options: emptyExpensePolicyOptions(), unavailable: false }));
  const [kind,setKind]=useState("direct"),[reject,setReject]=useState<{id:string;reason:string}|null>(null);
  const [payment,setPayment]=useState<{id:string;currency:string;amount:string;date:string;method:string;reference:string}|null>(null);
  const [form,setForm]=useState({reference_number:"",category:"",description:"",expense_date:today(),due_date:"",amount:"",currency_code:"",supplier_id:"",supplier_invoice_number:"",supporting_reference:"",purchase_order_id:"",budget_allocation_id:""});
+ const requestId=useRef(0);
  const load=useCallback(async()=>{
+  const id=++requestId.current;
   try{
-   setError("");
-   const r=await fetch("/api/expenses",{cache:"no-store"}),d=await r.json();
+   setLoading(true);setError("");
+   const r=await fetch("/api/expenses?"+new URLSearchParams(query),{cache:"no-store"}),d=await r.json();
    if(!r.ok)throw new Error(d.error||"Unable to load expense register.");
-   setRows(d.expenses||[]);
-   if(p.canViewSuppliers){
-    const orderResponse=await fetch("/api/procurement/purchase-orders",{cache:"no-store"});
-    if(orderResponse.ok){const orderData=await orderResponse.json();setOrders(orderData.purchase_orders??[]);}
-    const sr=await fetch("/api/procurement/suppliers",{cache:"no-store"});if(sr.ok){const sd=await sr.json();setSuppliers((sd.suppliers||[]).filter((s:Supplier)=>s.is_active));}}
-  }catch(e){setError(e instanceof Error?e.message:"Unable to load expenses.");}
-  finally{setLoading(false);}
- },[p.canViewSuppliers]);
+   if(id!==requestId.current)return;setRows(d.expenses||[]);setPagination(d.pagination);
+  }catch(e){if(id===requestId.current)setError(e instanceof Error?e.message:"Unable to load expenses.");}
+  finally{if(id===requestId.current)setLoading(false);}
+ },[query]);
  useEffect(()=>{const timeoutId=window.setTimeout(()=>{void load();},0);return ()=>window.clearTimeout(timeoutId);},[load]);
  const policyDate=payment?.date??form.expense_date;
  const policyLoading=policy.date!==policyDate;
@@ -115,11 +115,10 @@ export default function ExpensesPanel(p:Props){
   try{const r=await fetch("/api/expenses/"+id+"/actions",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,reason})}),d=await r.json();if(!r.ok)throw new Error(d.error||"Action failed.");setNotice("Expense action completed.");setReject(null);await load();}
   catch(e){setError(e instanceof Error?e.message:"Unable to complete action.");}finally{setBusy("");}
  }
- async function showAudit(id:string){
-  if(auditOpen===id){setAuditOpen("");return;}setAuditOpen(id);
-  if(audit[id])return;
-  try{const r=await fetch("/api/expenses/"+id+"/audit-history",{cache:"no-store"}),d=await r.json();if(r.ok&&Array.isArray(d.audit_history))setAudit(old=>({...old,[id]:d.audit_history}));else setError(d.error||"Unable to load audit history.");}catch{setError("Unable to load audit history.");}
+ async function loadAudit(id:string,page=1){
+  try{const r=await fetch("/api/expenses/"+id+"/audit-history?page="+page,{cache:"no-store"}),d=await r.json();if(r.ok&&Array.isArray(d.audit_history)){setAudit(old=>({...old,[id]:d.audit_history}));setAuditPaging(old=>({...old,[id]:d.pagination}));}else setError(d.error||"Unable to load audit history.");}catch{setError("Unable to load audit history.");}
  }
+ async function showAudit(id:string){if(auditOpen===id){setAuditOpen("");return;}setAuditOpen(id);await loadAudit(id);}
  async function pay(event:React.FormEvent<HTMLFormElement>){
   event.preventDefault();if(!payment||!canRecordWithPolicy)return;setBusy(payment.id);setError("");setNotice("");
   try{const r=await fetch("/api/expenses/"+payment.id+"/payments",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({amount:payment.amount,currency_code:payment.currency,payment_date:payment.date,payment_method:payment.method,payment_reference:payment.reference})}),d=await r.json();if(!r.ok)throw new Error(d.error||"Unable to record payment.");setNotice("Payment record saved. This does not initiate a bank transfer.");setPayment(null);await load();}
@@ -144,7 +143,7 @@ export default function ExpensesPanel(p:Props){
  const status=(s:string)=>s==="approved"?"bg-emerald-100 text-emerald-800":s==="submitted"?"bg-blue-100 text-blue-800":s==="rejected"||s==="cancelled"?"bg-red-100 text-red-800":"bg-amber-100 text-amber-800";
  return <div dir={opsDirection(p.language)} lang={opsLocale(p.language)} className="space-y-6">
   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-   {([["All records",rows.length],["Awaiting approval",rows.filter(x=>x.status==="submitted").length],["Approved payables",rows.filter(x=>x.status==="approved").length],["Payment records",rows.reduce((n,x)=>n+x.expense_payments.length,0)]] as const).map(([label,value])=><div key={String(label)} className="rounded-xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">{opsText(p.language, label)}</p><p className="mt-2 text-2xl font-bold text-[#10294b]">{loading?"—":value}</p></div>)}
+   {([["Matching records",pagination?.total??rows.length],["Awaiting approval on page",rows.filter(x=>x.status==="submitted").length],["Approved payables on page",rows.filter(x=>x.status==="approved").length],["Payment records on page",rows.reduce((n,x)=>n+x.expense_payments.length,0)]] as const).map(([label,value])=><div key={String(label)} className="rounded-xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">{opsText(p.language, label)}</p><p className="mt-2 text-2xl font-bold text-[#10294b]">{loading?"—":value}</p></div>)}
   </div>
   {policyUnavailable&&<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{opsText(p.language, "Unable to load approved expense policy.")}</p>}
   {error&&<div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{invoiceMatchError(error,p.language)??t.errors[error as keyof typeof t.errors]??opsError(p.language, error, "Unable to complete action.")}</div>}
@@ -159,11 +158,9 @@ export default function ExpensesPanel(p:Props){
     <label className="text-sm">{opsText(p.language, "Currency")}<select required value={form.currency_code} onChange={e=>setForm({...form,currency_code:e.target.value,purchase_order_id:""})} disabled={policyLoading||currentOptions.currencies.length===0} className="mt-1 w-full rounded-md border p-2"><option value="">{opsText(p.language, "Select an approved currency")}</option>{currentOptions.currencies.map(x=><option key={x.value} value={x.value}>{x.value} — {optionLabel(x)}</option>)}</select></label>
     <label className="text-sm">{opsText(p.language, "Expense date")}<input required type="date" value={form.expense_date} onChange={e=>setForm({...form,expense_date:e.target.value})} className="mt-1 w-full rounded-md border p-2"/></label>
     <label className="text-sm">{opsText(p.language, "Due date (optional)")}<input type="date" value={form.due_date} onChange={e=>setForm({...form,due_date:e.target.value})} className="mt-1 w-full rounded-md border p-2"/></label>
-    {kind!=="reimbursement"&&<label className="text-sm">{opsText(p.language, "Supplier")}<select value={form.supplier_id} onChange={e=>setForm({...form,supplier_id:e.target.value,purchase_order_id:""})} className="mt-1 w-full rounded-md border p-2"><option value="">{opsText(p.language, "No supplier selected")}</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.supplier_code} · {s.supplier_name}</option>)}</select></label>}
+    {kind!=="reimbursement"&&<OperationalRegistrySelect endpoint="/api/procurement/suppliers?state=active" field="suppliers" kind="supplier" label={opsText(p.language,"Supplier")} emptyLabel={opsText(p.language,"No supplier selected")} value={form.supplier_id} onChange={supplier_id=>setForm({...form,supplier_id,purchase_order_id:""})} language={p.language} disabled={!p.canViewSuppliers}/>}
     {kind==="supplier_invoice"&&<label className="text-sm">{opsText(p.language, "Supplier invoice number")}<input required maxLength={100} value={form.supplier_invoice_number} onChange={e=>setForm({...form,supplier_invoice_number:e.target.value})} className="mt-1 w-full rounded-md border p-2"/></label>}
-    {kind==="supplier_invoice"&&<label className="text-sm">{t.purchaseOrder}<select className="mt-1 w-full rounded border p-2" value={form.purchase_order_id} onChange={e=>setForm({...form,purchase_order_id:e.target.value})}>
-      <option value="">{t.noOrder}</option>{orders.filter(order=>order.supplier_id===form.supplier_id&&order.currency_code===form.currency_code&&["approved","completed"].includes(order.status)).map(order=><option key={order.id} value={order.id}>{order.po_number}</option>)}
-    </select></label>}
+    {kind==="supplier_invoice"&&<OperationalRegistrySelect key={form.supplier_id+form.currency_code} endpoint={"/api/procurement/purchase-orders?"+new URLSearchParams({supplier_id:form.supplier_id,currency:form.currency_code,status:"eligible"})} field="purchase_orders" kind="order" label={t.purchaseOrder} emptyLabel={t.noOrder} value={form.purchase_order_id} onChange={purchase_order_id=>setForm({...form,purchase_order_id})} language={p.language} disabled={!p.canViewSuppliers||!form.supplier_id||!form.currency_code}/>}
     <label className="text-sm">{t.budgetAllocation}<input dir="ltr" value={form.budget_allocation_id} onChange={e=>setForm({...form,budget_allocation_id:e.target.value})} className="mt-1 w-full rounded border p-2" /></label>
     <label className="text-sm md:col-span-2">{opsText(p.language, "Description")}<textarea required maxLength={2000} rows={2} value={form.description} onChange={e=>setForm({...form,description:e.target.value})} className="mt-1 w-full rounded-md border p-2"/></label>
     <label className="text-sm md:col-span-2">{currentOptions.require_supporting_document?opsText(p.language, "Supporting voucher / document reference (required)"):opsText(p.language, "Supporting voucher / document reference")}<input maxLength={200} value={form.supporting_reference} onChange={e=>setForm({...form,supporting_reference:e.target.value})} required={Boolean(currentOptions.require_supporting_document)} placeholder={opsText(p.language, "Enter an existing internal reference; file upload is not enabled yet")} className="mt-1 w-full rounded-md border p-2"/></label>
@@ -173,7 +170,7 @@ export default function ExpensesPanel(p:Props){
   </section>}
   {reject&&<form onSubmit={e=>{e.preventDefault();void act(reject.id,"reject",reject.reason);}} className="rounded-xl border border-red-200 bg-white p-4"><label className="block text-sm font-semibold">{opsText(p.language, "Rejection reason")}<textarea required maxLength={1000} value={reject.reason} onChange={e=>setReject({...reject,reason:e.target.value})} className="mt-2 w-full rounded-md border p-2"/></label><div className="mt-2 flex gap-2"><button disabled={!!busy} className="rounded bg-red-700 px-4 py-2 text-sm text-white">{opsText(p.language, "Confirm rejection")}</button><button type="button" onClick={()=>setReject(null)} className="rounded border px-4 py-2 text-sm">{opsText(p.language, "Cancel")}</button></div></form>}
   {payment&&<form onSubmit={pay} className="rounded-xl border border-slate-200 bg-white p-4"><h3 className="font-bold text-[#10294b]">{opsText(p.language, "Record payment")}</h3><p className="text-xs text-slate-500">{opsText(p.language, "Records a payment already made; this does not move money.")}</p><div className="mt-3 grid gap-3 md:grid-cols-2"><label className="text-sm">{opsText(p.language, "Amount")}<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,2})?" value={payment.amount} onChange={e=>setPayment({...payment,amount:e.target.value})} className="mt-1 w-full rounded border p-2"/></label><label className="text-sm">{opsText(p.language, "Payment date")}<input required type="date" value={payment.date} onChange={e=>setPayment({...payment,date:e.target.value})} className="mt-1 w-full rounded border p-2"/></label><label className="text-sm">{opsText(p.language, "Method")}<select required value={payment.method} onChange={e=>setPayment({...payment,method:e.target.value})} disabled={policyLoading||currentOptions.payment_methods.length===0} className="mt-1 w-full rounded border p-2"><option value="">{opsText(p.language, "Select an approved payment method")}</option>{currentOptions.payment_methods.map(x=><option key={x.value} value={x.value}>{optionLabel(x)}</option>)}</select></label><label className="text-sm">{opsText(p.language, "Payment reference")}<input required maxLength={100} value={payment.reference} onChange={e=>setPayment({...payment,reference:e.target.value})} className="mt-1 w-full rounded border p-2"/></label></div><div className="mt-3 flex gap-2"><button disabled={!!busy||!canRecordWithPolicy} className="rounded bg-[#10294b] px-4 py-2 text-sm text-white">{opsText(p.language, "Save payment")}</button><button type="button" onClick={()=>setPayment(null)} className="rounded border px-4 py-2 text-sm">{opsText(p.language, "Cancel")}</button></div></form>}
-  <section className="rounded-xl border border-slate-200 bg-white shadow-sm"><div className="border-b p-5"><h3 className="font-bold text-[#10294b]">{opsText(p.language, "Expense register")}</h3><p className="mt-1 text-xs text-slate-500">{opsText(p.language, "Latest 500 records. Amounts remain in original currency; no conversion is inferred.")}</p></div>
+  <section className="rounded-xl border border-slate-200 bg-white shadow-sm"><div className="border-b p-5"><h3 className="font-bold text-[#10294b]">{opsText(p.language, "Expense register")}</h3><p className="mt-1 text-xs text-slate-500">{opsText(p.language, "Amounts remain in original currency; no conversion is inferred.")}</p><form onSubmit={e=>{e.preventDefault();setQuery(x=>({...x,q:search,page:"1"}))}} className="mt-3 flex flex-wrap items-end gap-2"><label>{opsText(p.language,"Search expenses")}<input value={search} onChange={e=>setSearch(e.target.value)} className="ml-2 rounded border p-2" /></label><label>{opsText(p.language,"Status")}<select value={query.status} onChange={e=>setQuery(x=>({...x,status:e.target.value,page:"1"}))} className="ml-2 rounded border p-2"><option value="all">{opsText(p.language,"All")}</option>{["draft","submitted","approved","rejected","cancelled"].map(status=><option key={status} value={status}>{opsStatus(p.language,status)}</option>)}</select></label><button className="rounded border p-2">{opsText(p.language,"Search")}</button></form></div>
    {loading?<p className="p-6 text-sm text-slate-500">{opsText(p.language, "Loading expense records…")}</p>:rows.length===0?<p className="p-8 text-center text-sm text-slate-500">{opsText(p.language, "No expense records have been created yet.")}</p>:<div className="divide-y">{rows.map(row=><article key={row.id} className="p-4 md:p-5">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-semibold text-[#10294b]">{row.reference_number} · {["direct","supplier_invoice","reimbursement"].includes(row.expense_type) ? typeLabel(row.expense_type) : row.expense_type}</p><p className="mt-1 text-sm text-slate-600"><bdi>{row.category}</bdi> · <bdi>{row.description}</bdi></p><p className="mt-1 text-xs text-slate-500">{row.suppliers?.supplier_name??(row.expense_type === "reimbursement" ? opsText(p.language, "Employee reimbursement") : opsText(p.language, "No supplier"))} · {row.expense_date}{row.supplier_invoice_number? <> · {opsText(p.language, "Invoice")} <bdi>{row.supplier_invoice_number}</bdi></> : null}</p></div><div className="text-end"><p className="font-bold tabular-nums text-[#10294b]">{row.currency_code} {row.amount}</p><span className={"mt-1 inline-block rounded-full px-2 py-1 text-xs font-semibold "+status(row.status)}>{opsStatus(p.language, row.status)}</span></div></div>
     {row.tax_and_fees&&<p className="text-xs text-slate-600">{t.charges} <bdi>{row.tax_and_fees} {row.currency_code}</bdi></p>}
@@ -188,7 +185,7 @@ export default function ExpensesPanel(p:Props){
      {["draft","submitted","rejected"].includes(row.status)&&p.canCancel&&<button disabled={!!busy} onClick={()=>void act(row.id,"cancel")} className="rounded border px-3 py-1.5 text-xs font-semibold">{opsText(p.language, "Cancel")}</button>}
      {row.status==="approved"&&p.canPay&&<button disabled={!!busy} onClick={()=>setPayment({id:row.id,currency:row.currency_code,amount:"",date:today(),method:"",reference:""})} className="rounded bg-[#10294b] px-3 py-1.5 text-xs font-semibold text-white">{opsText(p.language, "Record payment")}</button>}
     </div>
-    {p.canViewAudit&&<div className="mt-3"><button type="button" onClick={()=>void showAudit(row.id)} className="text-xs font-semibold text-[#10294b] underline">{opsText(p.language, auditOpen === row.id ? "Hide audit history" : "View audit history")}</button>{auditOpen===row.id&&<ul className="mt-2 space-y-1 text-xs text-slate-500">{(audit[row.id]??[]).map((item,i)=><li key={i}>{new Date(item.created_at).toLocaleString(opsLocale(p.language))} · {item.description}</li>)}</ul>}</div>}
+    {p.canViewAudit&&<div className="mt-3"><button type="button" onClick={()=>void showAudit(row.id)} className="text-xs font-semibold text-[#10294b] underline">{opsText(p.language, auditOpen === row.id ? "Hide audit history" : "View audit history")}</button>{auditOpen===row.id&&<><ul className="mt-2 space-y-1 text-xs text-slate-500">{(audit[row.id]??[]).map((item,i)=><li key={i}>{new Date(item.created_at).toLocaleString(opsLocale(p.language))} · {item.description}</li>)}</ul><OperationalRegistryPager meta={auditPaging[row.id]} language={p.language} onPage={n=>void loadAudit(row.id,n)}/></>}</div>}
     {row.expense_payments.length>0&&<details className="mt-3 text-xs"><summary className="cursor-pointer font-semibold text-slate-600">{opsText(p.language, "Payment history")} ({row.expense_payments.length})</summary><ul className="mt-2 space-y-1">{row.expense_payments.map(x=><li key={x.id}><bdi>{x.payment_date} · {x.currency_code} {x.amount} · {x.payment_method} · {x.payment_reference}</bdi> · {x.settlement?t[x.settlement.decision]:t.pending}
       {x.settlement&&<span> · <bdi>{x.settlement.reference}</bdi></span>}
       {x.can_decide&&<form onSubmit={event=>decidePayment(event,row.id,x.id)} className="my-2 flex flex-wrap items-end gap-2">
@@ -200,6 +197,7 @@ export default function ExpensesPanel(p:Props){
         paymentMethods={currentOptions.payment_methods} language={p.language} onPaymentChanged={load} />}
       </li>)}</ul></details>}
    </article>)}</div>}
+   <div className="p-4"><OperationalRegistryPager meta={pagination} language={p.language} loading={loading} onPage={n=>setQuery(x=>({...x,page:String(n)}))}/></div>
   </section>
  </div>;
 }

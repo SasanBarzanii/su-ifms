@@ -27,15 +27,32 @@ describe("Procurement purchase orders API", () => {
 
   it("lists orders", async () => {
     const rows = [{ id: "id", ...validOrder, status: "draft", description: null }];
-    const query = { select: vi.fn(), order: vi.fn(), limit: vi.fn() };
+    const query = { select: vi.fn(), order: vi.fn(), range: vi.fn(), eq:vi.fn(), or:vi.fn(), gte:vi.fn(), lte:vi.fn() };
     query.select.mockReturnValue(query); query.order.mockReturnValue(query);
-    query.limit.mockResolvedValue({ data: rows, error: null });
+    query.range.mockResolvedValue({ data: rows, error: null, count: 601 });query.eq.mockReturnValue(query);query.or.mockReturnValue(query);query.gte.mockReturnValue(query);query.lte.mockReturnValue(query);
     createClientMock.mockResolvedValue({ from: vi.fn().mockReturnValue(query) });
-    const response = await GET();
+    const response = await GET(new Request("http://localhost?status=submitted&q=PO-1&page=13"));
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ success: true, purchase_orders: rows });
+    expect(query.range).toHaveBeenCalledWith(600,649);
+    expect(query.or).toHaveBeenCalled();
+    expect(query.eq).toHaveBeenCalled();
+    await expect(response.json()).resolves.toEqual({ success: true, purchase_orders: rows, pagination:{page:13,page_size:50,total:601,has_more:false} });
     expect(query.order).toHaveBeenNthCalledWith(1, "order_date", { ascending: false });
     expect(query.order).toHaveBeenNthCalledWith(2, "po_number", { ascending: true });
+  });
+
+  it("pages eligible purchase-order options for the chosen supplier and currency", async () => {
+    const query = {select:vi.fn(), order:vi.fn(), range:vi.fn(), eq:vi.fn(), in:vi.fn(), or:vi.fn()};
+    for(const m of [query.select,query.order,query.eq,query.in,query.or])m.mockReturnValue(query);
+    query.range.mockResolvedValue({data:[{id:"old-order",po_number:"PO-old"}],error:null,count:551});
+    createClientMock.mockResolvedValue({from:vi.fn().mockReturnValue(query)});
+    const response=await GET(new Request("http://localhost?status=eligible&supplier_id="+supplierId+"&currency=IQD&q=PO-old&page=12"));
+    expect(response.status).toBe(200);
+    expect(query.in).toHaveBeenCalledWith("status",["approved","completed"]);
+    expect(query.eq).toHaveBeenCalledWith("supplier_id",supplierId);
+    expect(query.eq).toHaveBeenCalledWith("currency_code","IQD");
+    expect(query.range).toHaveBeenCalledWith(550,599);
+    expect((await response.json()).pagination.total).toBe(551);
   });
 
   it("requires procurement.create for creation", async () => {

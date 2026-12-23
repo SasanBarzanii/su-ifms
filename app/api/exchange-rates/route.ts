@@ -1,3 +1,4 @@
+import { registryPage, registrySearch, registryMeta,registryDate } from "@/src/lib/operational-registry";
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/src/lib/authorization";
 import { createClient } from "@/src/lib/supabase-server";
@@ -10,7 +11,7 @@ async function canViewRates() {
   );
 }
 
-export async function GET() {
+export async function GET(request?: Request) {
   try {
     if (!(await canViewRates())) {
       return NextResponse.json(
@@ -19,18 +20,21 @@ export async function GET() {
       );
     }
 
-    const supabase = await createClient();
-    const [currencyResult, rateResult] = await Promise.all([
-      supabase
-        .from("currencies")
-        .select("currency_code, currency_name")
-        .order("currency_code", { ascending: true }),
-      supabase
-        .from("exchange_rates")
-        .select("id, currency_code, target_currency_code, rate_to_iqd::text, conversion_rate::text, rate_type, source, effective_date, created_by, created_at")
-        .order("effective_date", { ascending: false })
-        .order("created_at", { ascending: false })
-        .limit(500),
+    const paging=registryPage(request);
+    if(!paging)return NextResponse.json({error:"Invalid page."},{status:400});
+    const supabase=await createClient();
+    let rates=supabase.from("exchange_rates")
+      .select("id, currency_code, target_currency_code, rate_to_iqd::text, conversion_rate::text, rate_type, source, effective_date, created_by, created_at",{count:"exact"})
+      .order("effective_date",{ascending:false}).order("created_at",{ascending:false}).order("id",{ascending:true});
+    const currency=paging.params.get("currency"),from=paging.params.get("from"),to=paging.params.get("to"),search=registrySearch(paging.params);
+    if((currency&&currency!=="all"&&!/^[A-Z]{3}$/.test(currency))||!registryDate(from)||!registryDate(to)||(from&&to&&from>to))return NextResponse.json({error:"Invalid registry filters."},{status:400});
+    if(currency&&currency!=="all")rates=rates.or(`currency_code.eq.${currency},target_currency_code.eq.${currency}`);
+    if(from)rates=rates.gte("effective_date",from);
+    if(to)rates=rates.lte("effective_date",to);
+    if(search){let terms=`currency_code.ilike.%${search}%,target_currency_code.ilike.%${search}%,rate_type.ilike.%${search}%,source.ilike.%${search}%`;if(/^\d{1,16}(?:\.\d{1,12})?$/.test(search))terms+=`,conversion_rate.eq.${search},rate_to_iqd.eq.${search}`;if(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(search))terms+=`,id.eq.${search},created_by.eq.${search}`;rates=rates.or(terms);}
+    const [currencyResult,rateResult]=await Promise.all([
+      supabase.from("currencies").select("currency_code, currency_name").order("currency_code",{ascending:true}),
+      rates.range(paging.offset,paging.end),
     ]);
 
     if (currencyResult.error || rateResult.error) {
@@ -45,6 +49,7 @@ export async function GET() {
       success: true,
       currencies: currencyResult.data ?? [],
       exchange_rates: rateResult.data ?? [],
+      pagination:registryMeta(paging.page,rateResult.count,(rateResult.data??[]).length),
     });
   } catch {
     return NextResponse.json(

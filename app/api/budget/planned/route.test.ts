@@ -21,22 +21,22 @@ function request(query = "") {
 
 function setup(options: { budgetError?: unknown; labelsError?: unknown } = {}) {
   const query = {
-    select: vi.fn(), order: vi.fn(), limit: vi.fn(), eq: vi.fn(),
+    select: vi.fn(), order: vi.fn(), range: vi.fn(), eq: vi.fn(),
   };
   query.select.mockReturnValue(query);
   query.order.mockReturnValue(query);
-  query.limit.mockReturnValue(query);
+  query.range.mockReturnValue(query);
   query.eq.mockReturnValue(query);
   Object.assign(query, {
     then: (resolve: (value: unknown) => unknown) => Promise.resolve({
-      data: rows,
+      data: rows,count:1051,
       error: options.budgetError ?? null,
     }).then(resolve),
   });
-  const rpc = vi.fn().mockResolvedValue({
+  const rpc = vi.fn().mockReturnValue({in:vi.fn().mockResolvedValue({
     data: [{ account_id: accountId, account_code: "B-01", account_name: "Planned account" }],
     error: options.labelsError ?? null,
-  });
+  })});
   createClientMock.mockResolvedValue({ from: vi.fn().mockReturnValue(query), rpc });
   return { query, rpc };
 }
@@ -57,16 +57,17 @@ describe("Planned budget API", () => {
 
   it("returns exact stored amount text and the restricted account label", async () => {
     const { query, rpc } = setup();
-    const response = await GET(request());
+    const response = await GET(request("?page=22"));
+    expect(query.range).toHaveBeenCalledWith(1050,1099);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
-      success: true,
+      success: true, pagination:{page:22,page_size:50,total:1051,has_more:false},
       planned_budget_lines: [{
         ...rows[0], account_code: "B-01", account_name: "Planned account",
       }],
     });
     expect(query.select).toHaveBeenCalledWith(
-      "id, financial_year, account_id, planned_amount::text"
+      "id, financial_year, account_id, planned_amount::text",{count:"exact"}
     );
     expect(rpc).toHaveBeenCalledWith("list_planned_budget_account_labels");
     expect(query).not.toHaveProperty("insert");

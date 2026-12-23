@@ -8,6 +8,7 @@ const actions = ["save_lines", "submit", "approve", "reject", "cancel", "receive
 type Context = { params: Promise<{ id: string }> };
 
 function failure(code?: string, message?: string) {
+  if (code === "40001") return NextResponse.json({ error: "procurement_transaction_retry" }, { status: 409 });
   const status = code === "42501" ? 403 : code === "P0002" ? 404 : code === "23505" ? 409
     : code === "23514" || code?.startsWith("22") ? 422 : 500;
   const error = message?.startsWith("procurement_") || message?.startsWith("budget_") || message?.startsWith("requisition_") ? message

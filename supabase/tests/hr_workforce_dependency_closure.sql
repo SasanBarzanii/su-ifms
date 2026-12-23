@@ -190,6 +190,11 @@ SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000002'
 INSERT INTO public.attendance_financial_impact_period_decisions(period_id,decision)
  VALUES ((current_setting('app.test_attendance_period')::jsonb->>'id')::uuid,'approved');
 SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
+DO $$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.attendance_handoff_eligible_page(0,51) q WHERE q->>'id'=current_setting('app.test_attendance_period')::jsonb->>'id') THEN
+  RAISE EXCEPTION 'Approved eligible period must appear in authoritative handoff page.';
+ END IF;
+END $$;
 SELECT set_config('app.test_attendance_handoff',public.attendance_prepare_payroll_handoff(
  ARRAY[(current_setting('app.test_attendance_period')::jsonb->>'id')::uuid],'eeeeeeee-7300-4000-8000-000000000110'
 )::text,true);
@@ -198,6 +203,9 @@ DECLARE
  period uuid:=(current_setting('app.test_attendance_period')::jsonb->>'id')::uuid;
  batch uuid:=(current_setting('app.test_attendance_handoff')::jsonb->>'batch_id')::uuid;
 BEGIN
+ IF EXISTS(SELECT 1 FROM public.attendance_handoff_eligible_page(0,51) q WHERE q->>'id'=period::text) THEN
+  RAISE EXCEPTION 'Exported period must disappear from authoritative handoff page.';
+ END IF;
  IF (current_setting('app.test_attendance_impact')::jsonb->0->>'amount')::numeric IS DISTINCT FROM 2.35::numeric THEN
   RAISE EXCEPTION 'Calculation response must return the persisted rounded amount.';
  END IF;

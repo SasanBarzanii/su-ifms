@@ -20,6 +20,9 @@ describe("administration working labels",()=>{
   expect(policyEffectiveStateCopy("current","AR")).toBe("سارية الآن");
   expect(policyEffectiveStateCopy("scheduled","KU")).toBe("بەرواری جێبەجێبوونی داهاتوو");
   expect(policyEffectiveStateCopy("expired","EN")).toBe("Expired");
+  expect(policyEffectiveStateCopy("invalid","EN")).toBe("Invalid configuration");
+  expect(policyEffectiveStateCopy("invalid","KU")).toBe("ڕێکخستنی نادروست");
+  expect(policyEffectiveStateCopy("invalid","AR")).toBe("إعداد غير صالح");
   expect(policyEffectiveStateCopy(undefined,"EN")).toBe("Not effective");
  });
 });

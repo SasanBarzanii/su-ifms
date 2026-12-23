@@ -1,4 +1,6 @@
 "use client";
+import AttendanceRegisterNav from "./attendance-register-nav";
+import AttendanceApprovedPicker from "./attendance-approved-picker";
 
 import WorkforceEmployeePicker from "@/components/workforce-employee-picker";
 import { opsError, opsLocale, opsText } from "@/src/lib/operations-copy";
@@ -21,29 +23,30 @@ const input="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 t
 export default function AttendanceHolidayCalendarsPanel({permissions,language}:{permissions:string[];language:Language}){
  const t=words[language],canView=permissions.includes("attendance.view"),canManage=permissions.includes("attendance.manage_calendars"),canApprove=permissions.includes("attendance.approve_calendars"),canAssign=permissions.includes("attendance.manage_calendar_assignments")&&permissions.includes("hr.view"),canApproveAssignments=permissions.includes("attendance.approve_calendar_assignments")&&permissions.includes("hr.view"),canSeeEmployees=canView&&permissions.includes("hr.view");
  const [calendars,setCalendars]=useState<Calendar[]>([]),[holidays,setHolidays]=useState<Holiday[]>([]),[assignments,setAssignments]=useState<Assignment[]>([]),[employees,setEmployees]=useState<Employee[]>([]);
+ const [calendarPage,setCalendarPage]=useState(1),[calendarMore,setCalendarMore]=useState(false),[holidayPage,setHolidayPage]=useState(1),[holidayMore,setHolidayMore]=useState(false),[assignmentPage,setAssignmentPage]=useState(1),[assignmentMore,setAssignmentMore]=useState(false);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [code,setCode]=useState(""),[name,setName]=useState(""),[nameKu,setNameKu]=useState(""),[nameAr,setNameAr]=useState(""),[calendarFrom,setCalendarFrom]=useState(""),[calendarTo,setCalendarTo]=useState("");
  const [holidayCalendar,setHolidayCalendar]=useState(""),[holidayType,setHolidayType]=useState(""),[holidayName,setHolidayName]=useState(""),[holidayNameKu,setHolidayNameKu]=useState(""),[holidayNameAr,setHolidayNameAr]=useState(""),[holidayFrom,setHolidayFrom]=useState(""),[holidayTo,setHolidayTo]=useState(""),[holidayNotes,setHolidayNotes]=useState(""),[holidayPolicy,setHolidayPolicy]=useState<Policy>({});
  const [assignmentEmployee,setAssignmentEmployee]=useState(""),[assignmentCalendar,setAssignmentCalendar]=useState(""),[assignmentFrom,setAssignmentFrom]=useState(""),[assignmentTo,setAssignmentTo]=useState(""),[assignmentNote,setAssignmentNote]=useState("");
- const approvedCalendars=calendars.filter(c=>c.status==="approved"),holidayTypes=holidayPolicy.holiday_types??[];
+ const holidayTypes=holidayPolicy.holiday_types??[];
  const load=useCallback(async()=>{
   setLoading(true);setError("");
   try{
    const [a,b,c]=await Promise.all([
-    fetch("/api/attendance/holiday-calendars",{cache:"no-store"}),
-    fetch("/api/attendance/holidays",{cache:"no-store"}),
-    fetch("/api/attendance/calendar-assignments",{cache:"no-store"})
+    fetch("/api/attendance/holiday-calendars?page="+calendarPage,{cache:"no-store"}),
+    fetch("/api/attendance/holidays?page="+holidayPage,{cache:"no-store"}),
+    fetch("/api/attendance/calendar-assignments?page="+assignmentPage,{cache:"no-store"})
    ]);
    const [x,y,z]=await Promise.all([a.json(),b.json(),c.json()]);
    if(!a.ok||!b.ok||!c.ok)throw new Error(x.error||y.error||z.error||t.error);
-   setCalendars(x.calendars??[]);setHolidays(y.holidays??[]);setAssignments(z.assignments??[]);
+   setCalendars(x.calendars??[]);setCalendarMore(x.has_more===true);setHolidays(y.holidays??[]);setHolidayMore(y.has_more===true);setAssignments(z.assignments??[]);setAssignmentMore(z.has_more===true);
    if(canSeeEmployees){
     const er=await fetch("/api/attendance/employee-directory",{cache:"no-store"}),ed=await er.json();
     if(!er.ok)throw new Error(ed.error||t.employeeAccess);
     setEmployees(ed.employees??[]);
    }else setEmployees([]);
   }catch(e){setError(e instanceof Error?e.message:t.error);}finally{setLoading(false);}
- },[canSeeEmployees,t.error,t.employeeAccess]);
+ },[canSeeEmployees,t.error,t.employeeAccess,calendarPage,holidayPage,assignmentPage]);
  useEffect(()=>{const id=window.setTimeout(()=>void load(),0);return()=>window.clearTimeout(id);},[load]);
  const policyDate=holidayFrom||assignmentFrom;
  useEffect(()=>{
@@ -94,13 +97,13 @@ export default function AttendanceHolidayCalendarsPanel({permissions,language}:{
   {canManage?<form onSubmit={createHoliday} className="space-y-3 rounded-xl border bg-white p-5">
    <h4 className="font-semibold text-[#10294b]">{t.holidayTitle}</h4>
    <div className="grid gap-3 sm:grid-cols-2">
-    <label className="text-xs font-medium text-slate-600">{t.calendar}<select required value={holidayCalendar} onChange={e=>setHolidayCalendar(e.target.value)} className={input}><option value="">—</option>{approvedCalendars.map(c=><option key={c.id} value={c.id}>{calendarName(c.id)}</option>)}</select></label>
+    <label className="text-xs font-medium text-slate-600">{t.calendar}<AttendanceApprovedPicker kind="calendar" language={language} value={holidayCalendar} onChange={setHolidayCalendar} date={holidayFrom} end={holidayTo} className={input}/></label>
     <label className="text-xs font-medium text-slate-600">{t.holidayType}<select required value={holidayType} onChange={e=>setHolidayType(e.target.value)} className={input}><option value="">—</option>{holidayTypes.map(o=><option key={o.value} value={o.value}>{optionLabel(o,language)}</option>)}</select></label>
     <label className="text-xs font-medium text-slate-600">{t.holidayName}<input required maxLength={200} value={holidayName} onChange={e=>setHolidayName(e.target.value)} className={input}/></label>
     <label className="text-xs font-medium text-slate-600">{t.nameKu}<input maxLength={200} value={holidayNameKu} onChange={e=>setHolidayNameKu(e.target.value)} className={input}/></label>
     <label className="text-xs font-medium text-slate-600">{t.nameAr}<input maxLength={200} value={holidayNameAr} onChange={e=>setHolidayNameAr(e.target.value)} className={input}/></label>
     <label className="text-xs font-medium text-slate-600">{t.holidayStart}<input required type="date" value={holidayFrom} onChange={e=>{setHolidayFrom(e.target.value);setHolidayType("");}} className={input}/></label>
-    <label className="text-xs font-medium text-slate-600">{t.holidayEnd}<input required type="date" value={holidayTo} onChange={e=>setHolidayTo(e.target.value)} min={holidayFrom||undefined} className={input}/></label>
+    <label className="text-xs font-medium text-slate-600">{t.holidayEnd}<input required type="date" value={holidayTo} onChange={e=>{setHolidayTo(e.target.value);setHolidayCalendar("");}} min={holidayFrom||undefined} className={input}/></label>
    </div>
    {holidayFrom&&holidayTypes.length===0?<p className="text-xs text-amber-700">{t.noType}</p>:null}
    <label className="block text-xs font-medium text-slate-600">{t.note}<input maxLength={2000} value={holidayNotes} onChange={e=>setHolidayNotes(e.target.value)} className={input}/></label>
@@ -110,9 +113,9 @@ export default function AttendanceHolidayCalendarsPanel({permissions,language}:{
    <h4 className="font-semibold text-[#10294b]">{t.calendarAssignmentTitle}</h4>
    <div className="grid gap-3 sm:grid-cols-2">
     <label className="text-xs font-medium text-slate-600">{t.employee}<WorkforceEmployeePicker language={language} value={assignmentEmployee} onChange={id=>setAssignmentEmployee(id)} className={input}  fallback={employees.find(e=>e.id===assignmentEmployee)} /></label>
-    <label className="text-xs font-medium text-slate-600">{t.calendar}<select required value={assignmentCalendar} onChange={e=>setAssignmentCalendar(e.target.value)} className={input}><option value="">—</option>{approvedCalendars.map(c=><option key={c.id} value={c.id}>{calendarName(c.id)}</option>)}</select></label>
-    <label className="text-xs font-medium text-slate-600">{t.periodStart}<input required type="date" value={assignmentFrom} onChange={e=>setAssignmentFrom(e.target.value)} className={input}/></label>
-    <label className="text-xs font-medium text-slate-600">{t.periodEnd}<input type="date" value={assignmentTo} onChange={e=>setAssignmentTo(e.target.value)} min={assignmentFrom||undefined} className={input}/></label>
+    <label className="text-xs font-medium text-slate-600">{t.calendar}<AttendanceApprovedPicker kind="calendar" language={language} value={assignmentCalendar} onChange={setAssignmentCalendar} date={assignmentFrom} end={assignmentTo} className={input}/></label>
+    <label className="text-xs font-medium text-slate-600">{t.periodStart}<input required type="date" value={assignmentFrom} onChange={e=>{setAssignmentFrom(e.target.value);setAssignmentCalendar("");}} className={input}/></label>
+    <label className="text-xs font-medium text-slate-600">{t.periodEnd}<input type="date" value={assignmentTo} onChange={e=>{setAssignmentTo(e.target.value);setAssignmentCalendar("");}} min={assignmentFrom||undefined} className={input}/></label>
    </div>
    <label className="block text-xs font-medium text-slate-600">{t.note}<input maxLength={2000} value={assignmentNote} onChange={e=>setAssignmentNote(e.target.value)} className={input}/></label>
    <button disabled={busy||!assignmentEmployee||!assignmentCalendar||!assignmentFrom} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.createAssignment}</button>
@@ -122,15 +125,18 @@ export default function AttendanceHolidayCalendarsPanel({permissions,language}:{
    <div className="space-y-3 rounded-xl border bg-white p-4">
     <div className="flex items-center justify-between"><h4 className="font-semibold text-[#10294b]">{t.calendars}</h4><button type="button" onClick={()=>void load()} disabled={busy||loading} className="rounded border px-3 py-1 text-xs">{t.refresh}</button></div>
     {calendars.length===0?<p className="text-sm text-slate-500">{t.noCalendars}</p>:calendars.map(c=><div key={c.id} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{calendarName(c.id)}</strong><span>{status(c.status)}</span></div><p className="text-slate-600">{c.effective_from} – {c.effective_to??"—"}</p>{c.status==="pending"&&canApprove?<div className="mt-2 flex gap-2"><button disabled={busy} onClick={()=>void decide("/api/attendance/holiday-calendar-decisions","calendar_id",c.id,"approved")} className="rounded bg-emerald-700 px-2 py-1 text-xs text-white">{t.approve}</button><button disabled={busy} onClick={()=>void decide("/api/attendance/holiday-calendar-decisions","calendar_id",c.id,"rejected")} className="rounded bg-red-700 px-2 py-1 text-xs text-white">{t.reject}</button></div>:null}</div>)}
+    <AttendanceRegisterNav page={calendarPage} more={calendarMore} onPage={setCalendarPage} language={language} busy={loading||busy}/>
    </div>
    <div className="space-y-3 rounded-xl border bg-white p-4">
     <h4 className="font-semibold text-[#10294b]">{t.holidays}</h4>
     {holidays.length===0?<p className="text-sm text-slate-500">{t.noHolidays}</p>:holidays.map(h=><div key={h.id} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{language==="KU"?(h.name_ku||h.name):language==="AR"?(h.name_ar||h.name):h.name}</strong><span>{status(h.status)}</span></div><p className="text-slate-600">{calendarName(h.calendar_id)} · {h.holiday_type} · {h.date_start} – {h.date_end}</p>{h.status==="pending"&&canApprove?<div className="mt-2 flex gap-2"><button disabled={busy} onClick={()=>void decide("/api/attendance/holiday-decisions","holiday_entry_id",h.id,"approved")} className="rounded bg-emerald-700 px-2 py-1 text-xs text-white">{t.approve}</button><button disabled={busy} onClick={()=>void decide("/api/attendance/holiday-decisions","holiday_entry_id",h.id,"rejected")} className="rounded bg-red-700 px-2 py-1 text-xs text-white">{t.reject}</button></div>:null}</div>)}
+    <AttendanceRegisterNav page={holidayPage} more={holidayMore} onPage={setHolidayPage} language={language} busy={loading||busy}/>
    </div>
   </div>
   <div className="space-y-3 rounded-xl border bg-white p-4">
    <h4 className="font-semibold text-[#10294b]">{t.assignments}</h4>
    {assignments.length===0?<p className="text-sm text-slate-500">{t.noAssignments}</p>:assignments.map(a=><div key={a.id} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{employees.find(e=>e.id===a.employee_id)?.employee_number??a.employee_id} · {calendarName(a.calendar_id)}</strong><span>{status(a.status)}</span></div><p className="text-slate-600">{a.effective_from} – {a.effective_to??"—"}</p>{a.status==="pending"&&canApproveAssignments?<div className="mt-2 flex gap-2"><button disabled={busy} onClick={()=>void decide("/api/attendance/calendar-assignment-decisions","assignment_id",a.id,"approved")} className="rounded bg-emerald-700 px-2 py-1 text-xs text-white">{t.approve}</button><button disabled={busy} onClick={()=>void decide("/api/attendance/calendar-assignment-decisions","assignment_id",a.id,"rejected")} className="rounded bg-red-700 px-2 py-1 text-xs text-white">{t.reject}</button></div>:null}</div>)}
+   <AttendanceRegisterNav page={assignmentPage} more={assignmentMore} onPage={setAssignmentPage} language={language} busy={loading||busy}/>
   </div>
   {policyDate&&(typeof holidayPolicy.allow_overlapping_holidays!=="boolean"||typeof holidayPolicy.allow_overlapping_calendar_assignments!=="boolean")?<p className="text-xs text-amber-700">{t.policyMissing}</p>:null}
  </section>;

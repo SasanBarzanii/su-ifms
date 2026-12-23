@@ -1,5 +1,6 @@
 import {NextResponse} from "next/server";
 import {createClient} from "@/src/lib/supabase-server";
+import {attendanceRegisterPage,attendanceRegisterPageSize} from "@/src/lib/attendance-register-page";
 import {requirePermission} from "@/src/lib/authorization";
 const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const forbidden=(e:unknown)=>!!e&&typeof e==="object"&&"code" in e&&(e as {code:string}).code==="42501";
@@ -16,45 +17,30 @@ export async function GET(request:Request){
    if(error)throw error;if(!data)return NextResponse.json({error:"Handoff payload not found."},{status:404});
    return NextResponse.json({success:true,batch:data},{headers:{"Cache-Control":"no-store"}});
   }
-  const [periods,decisions,items,batches,handoffPeriods,acks,employees]=await Promise.all([
-   s.from("attendance_financial_impact_periods").select("id,employee_id,period_start,period_end,version,period_status,total_amount,currency_code,impact_ids,created_at").order("created_at",{ascending:false}).limit(2000),
-   s.from("attendance_financial_impact_period_decisions").select("id,period_id,decision,decided_by,decided_at,decision_note").eq("decision","approved").limit(2000),
-   s.from("attendance_payroll_handoff_items").select("id,batch_id,period_id,period_start,period_end,impact_id,employee_id,employee_number,attendance_date,event_type,proposed_amount,currency_code,source_record_id,source_event_ids,source_mode,created_at").order("created_at",{ascending:false}).order("impact_id",{ascending:true}).limit(5000),
-   s.from("attendance_payroll_handoff_batches").select("id,batch_reference,consumer_system,contract_version,period_ids,handoff_action,supersedes_batch_ids,period_count,item_count,payload_hash,created_by,created_at").order("created_at",{ascending:false}).limit(10),
-   s.from("attendance_payroll_handoff_periods").select("period_id,batch_id,period_version,period_start,period_end").limit(5000),
-   s.from("attendance_payroll_handoff_acknowledgements").select("id,batch_id,outcome,external_reference,acknowledged_by,acknowledged_at").limit(5000),
-   s.from("hr_employees").select("id,employee_number,full_name").limit(10000)
+  const ePage=attendanceRegisterPage(request,"eligible_page"),bPage=attendanceRegisterPage(request,"batch_page");
+  if(!ePage||!bPage)return NextResponse.json({error:"Invalid page."},{status:400});
+  const [periods,batches]=await Promise.all([
+   s.rpc("attendance_handoff_eligible_page",{p_offset:ePage.offset,p_limit:attendanceRegisterPageSize+1}),
+   s.from("attendance_payroll_handoff_batches").select("id,batch_reference,consumer_system,contract_version,period_ids,handoff_action,supersedes_batch_ids,period_count,item_count,payload_hash,created_by,created_at").order("created_at",{ascending:false}).order("id",{ascending:false}).range(bPage.offset,bPage.end)
   ]);
-  const error=periods.error||decisions.error||items.error||batches.error||handoffPeriods.error||acks.error||employees.error;if(error)throw error;
-  const batchIds=(batches.data??[]).map(x=>x.id);
-  const payloads=batchIds.length?await s.from("attendance_payroll_handoff_payloads").select("batch_id,payload").in("batch_id",batchIds):{data:[],error:null};
-  if(payloads.error)throw payloads.error;
+  if(periods.error||batches.error)throw periods.error||batches.error;
+  const eligiblePeriods=(periods.data??[]).slice(0,attendanceRegisterPageSize) as {employee_id:string}[];
+  const batchRows=(batches.data??[]).slice(0,attendanceRegisterPageSize);
+  const batchIds=batchRows.map(x=>x.id);
+  const [payloads,acks,items,employees]=await Promise.all([
+   batchIds.length?s.from("attendance_payroll_handoff_payloads").select("batch_id,payload").in("batch_id",batchIds):{data:[],error:null},
+   batchIds.length?s.from("attendance_payroll_handoff_acknowledgements").select("id,batch_id,outcome,external_reference,acknowledged_by,acknowledged_at").in("batch_id",batchIds):{data:[],error:null},
+   batchIds.length?s.from("attendance_payroll_handoff_items").select("id,batch_id,period_id,period_start,period_end,impact_id,employee_id,employee_number,attendance_date,event_type,proposed_amount,currency_code,source_record_id,source_event_ids,source_mode,created_at").in("batch_id",batchIds).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(5000):{data:[],error:null},
+   eligiblePeriods.length?s.from("hr_employees").select("id,employee_number,full_name").in("id",[...new Set(eligiblePeriods.map(p=>p.employee_id))]):{data:[],error:null}
+  ]);
+  const error=payloads.error||acks.error||items.error||employees.error;if(error)throw error;
   const payloadMap=new Map((payloads.data??[]).map(x=>[x.batch_id,x.payload]));
-  const approved=new Map((decisions.data??[]).map(x=>[x.period_id,x]));
-  const exported=new Set((items.data??[]).map(x=>x.impact_id));
-  const priorHandoffs=new Map((handoffPeriods.data??[]).map(x=>[x.period_id,x]));
   const ackMap=new Map((acks.data??[]).map(x=>[x.batch_id,x]));
-  const latest=new Map<string,NonNullable<typeof periods.data>[number]>();
-  for(const p of periods.data??[]){
-   const key=[p.employee_id,p.period_start,p.period_end].join(":");
-   const current=latest.get(key);if(!current||p.version>current.version)latest.set(key,p);
-  }
-  const eligiblePeriods=Array.from(latest.values()).filter(p=>{
-   if(priorHandoffs.has(p.id)||!approved.has(p.id)||!Array.isArray(p.impact_ids))return false;
-   const priorVersions=(periods.data??[]).filter(q=>q.employee_id===p.employee_id&&q.period_start===p.period_start&&q.period_end===p.period_end&&q.version<p.version);
-   const previous=priorVersions.map(q=>priorHandoffs.get(q.id)).filter(Boolean);
-   if(previous.some(h=>!ackMap.has(h!.batch_id)))return false;
-   if(p.period_status==="no_impact")return previous.length>0&&p.impact_ids.length===0;
-   if(p.period_status==="calculated"&&p.impact_ids.length>0){
-    if(previous.length>0)return true;
-    return p.impact_ids.every((id:string)=>!exported.has(id));
-   }
-   return false;
-  }).map(p=>({...p,impact_count:p.impact_ids.length,approval:approved.get(p.id)}));
   return NextResponse.json({
    success:true,employees:employees.data??[],eligiblePeriods,items:items.data??[],
-   batches:(batches.data??[]).map(x=>({...x,payload:payloadMap.get(x.id)??null,acknowledgement:(acks.data??[]).find(a=>a.batch_id===x.id)??null})),
-   acknowledgements:acks.data??[]
+   batches:batchRows.map(x=>({...x,payload:payloadMap.get(x.id)??null,acknowledgement:ackMap.get(x.id)??null})),
+   acknowledgements:acks.data??[],
+   eligible_has_more:(periods.data??[]).length>attendanceRegisterPageSize,batch_has_more:(batches.data??[]).length>attendanceRegisterPageSize
   },{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Attendance Payroll handoff lookup failed.");return NextResponse.json({error:"Unable to retrieve Attendance Payroll handoffs."},{status:500});}
 }

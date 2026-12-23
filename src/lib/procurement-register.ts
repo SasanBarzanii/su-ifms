@@ -9,6 +9,7 @@ export type PurchaseOrderRegisterRow = {
   id: string;
   po_number: string;
   supplier_id: string;
+  suppliers?: {supplier_code:string;supplier_name:string}|{supplier_code:string;supplier_name:string}[]|null;
   order_date: string;
   currency_code: string;
   procurement_method: string | null;

@@ -21,6 +21,7 @@ const copy = {
   confirmed: "Recovery confirmed", previous: "Previous", next: "Next", postingRequired: "Accounting draft pending",
   draft: "Draft journal", submitted: "Submitted journal", posted: "Posted journal",
   mode: "Correction type", cash: "Funds returned", recordVoid: "Correct a third-party record (no cash)", confirmVoid: "Confirm record correction", voidConfirmed: "Record correction confirmed",
+  paymentEvidenceReviewRequired: "Independently verify the historical original payment evidence before recording a cash recovery.",
   fundingUnresolved: "The original payment has no approved funding responsibility. Review its historical evidence before requesting a correction.",
   voidNotAuthorized: "Record-only corrections require an approved policy and a third-party-funded payment.",
   issue: "Could not save the recovery. Check the permitted amount, supporting evidence, actor independence and accounting dates.",
@@ -34,6 +35,7 @@ const copy = {
   confirmed: "گەڕاندنەوە پشتڕاست کرایەوە", previous: "پێشوو", next: "دواتر", postingRequired: "چاوەڕوانی ڕەشنووسی ژمێریاری",
   draft: "ڕەشنووسی تۆمار", submitted: "تۆماری نێردراو", posted: "تۆماری پۆستکراو",
   mode: "جۆری ڕاستکردنەوە", cash: "گەڕاندنەوەی پارە", recordVoid: "ڕاستکردنەوەی تۆماری دەرەکی (بێ پارە)", confirmVoid: "پشتڕاستکردنەوەی تۆمار", voidConfirmed: "ڕاستکردنەوەی تۆمار پشتڕاست کرایەوە",
+  paymentEvidenceReviewRequired: "پێش تۆمارکردنی گەڕاندنەوەی پارە بەڵگەی پارەدانی سەرەتایی بە سەربەخۆیی پشتڕاست بکەوە.",
   fundingUnresolved: "بەرپرسیارێتی دارایی پارەدانی سەرەتایی پەسەند نەکراوە. بەڵگەی پێشوو بپشکنە.",
   voidNotAuthorized: "ڕاستکردنەوەی تۆمار پێویستی بە سیاسەتی پەسەندکراو و پارەدانی دەرەکی هەیە.",
   issue: "نەتوانرا گەڕاندنەوەکە پاشەکەوت بکرێت. بڕ، بەڵگە، سەربەخۆیی بڕیاردەران و بەروارەکان بپشکنە.",
@@ -47,6 +49,7 @@ const copy = {
   confirmed: "استرداد مؤكد", previous: "السابق", next: "التالي", postingRequired: "مسودة القيد معلّقة",
   draft: "مسودة قيد", submitted: "قيد مقدّم", posted: "قيد مرحّل",
   mode: "نوع التصحيح", cash: "أموال مرتجعة", recordVoid: "تصحيح سجل جهة خارجية (دون نقد)", confirmVoid: "تأكيد تصحيح السجل", voidConfirmed: "تم تأكيد تصحيح السجل",
+  paymentEvidenceReviewRequired: "تحقق بصورة مستقلة من دليل الدفعة الأصلية التاريخية قبل تسجيل استرداد نقدي.",
   fundingUnresolved: "لا توجد مسؤولية تمويل معتمدة للدفعة الأصلية. راجع أدلتها التاريخية قبل طلب التصحيح.",
   voidNotAuthorized: "يتطلب تصحيح السجل فقط سياسة معتمدة ودفعة ممولة من جهة خارجية.",
   issue: "تعذر حفظ الاسترداد. تحقّق من المبلغ والأدلة واستقلالية المراجعة والتواريخ المحاسبية.",
@@ -80,15 +83,15 @@ export default function StudentGrantRecoveriesPanel({language,payments,access,al
    const response=await fetch("/api/student-grants/recoveries",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,...values})});
    if (!response.ok) {
     const detail=await response.json();
-    throw new Error(detail.error==="funding_unresolved"?"fundingUnresolved":detail.error==="void_not_authorized"?"voidNotAuthorized":"issue");
+    throw new Error(detail.error==="funding_unresolved"?"fundingUnresolved":detail.error==="void_not_authorized"?"voidNotAuthorized":detail.error==="payment_evidence_review_required"?"paymentEvidenceReviewRequired":"issue");
    }
    setAction(null); await load();
-  } catch (e) {setError(e instanceof Error && (e.message==="fundingUnresolved"||e.message==="voidNotAuthorized")?e.message:"issue");} finally {setBusy(false);}
+  } catch (e) {setError(e instanceof Error && (e.message==="fundingUnresolved"||e.message==="voidNotAuthorized"||e.message==="paymentEvidenceReviewRequired")?e.message:"issue");} finally {setBusy(false);}
  }
  return <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
   <h4 className="font-bold text-[#10294b]">{t.title}</h4>
   <p className="text-sm text-slate-600">{t.description}</p>
-  {error&&<p role="alert" className="text-sm text-red-700">{error==="fundingUnresolved"?t.fundingUnresolved:error==="voidNotAuthorized"?t.voidNotAuthorized:t.issue}</p>}
+  {error&&<p role="alert" className="text-sm text-red-700">{error==="fundingUnresolved"?t.fundingUnresolved:error==="voidNotAuthorized"?t.voidNotAuthorized:error==="paymentEvidenceReviewRequired"?t.paymentEvidenceReviewRequired:t.issue}</p>}
   {access.request&&<button type="button" className={button} disabled={busy||payments.length===0} onClick={()=>start("request")}>{t.request}</button>}
   {action&&<form className="grid gap-3 rounded-lg border bg-slate-50 p-3 sm:grid-cols-2" onSubmit={save}>
    <strong className="sm:col-span-2">{t[action]}</strong>

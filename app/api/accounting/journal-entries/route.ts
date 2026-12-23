@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/src/lib/supabase-server";
 import { requirePermission } from "@/src/lib/authorization";
+import { readJournalRegisterQuery, displayJournalRegisterTotal } from "@/src/lib/journal-register";
 import {
   UUID_REGEX,
   validateAccountingPeriod,
@@ -9,70 +10,51 @@ import {
   validateJournalEntryBody,
 } from "@/src/lib/journal-entry-validation";
 
-export async function GET() {
+const privateHeaders = { "Cache-Control": "private, no-store, max-age=0", "X-Content-Type-Options": "nosniff" };
+
+export async function GET(request: Request) {
   try {
-    const allowed = await requirePermission("accounting", "view");
-
-    if (!allowed) {
-      return NextResponse.json(
-        { error: "You do not have permission to view journal entries." },
-        { status: 403 }
-      );
+    if (!(await requirePermission("accounting", "view"))) {
+      return NextResponse.json({ error: "You do not have permission to view journal entries." },
+        { status: 403, headers: privateHeaders });
     }
-
+    const query = readJournalRegisterQuery(request.url);
+    if (!query) return NextResponse.json({ error: "Invalid journal register filter or pagination." },
+      { status: 400, headers: privateHeaders });
+    const offset = (query.page - 1) * query.pageSize;
     const supabase = await createClient();
-
-    const { data, error } = await supabase
-      .from("journal_entries")
-      .select(`
-        id,
-        entry_number,
-        entry_date,
-        description,
-        reference_number,
-        status,
-        created_at,
-        posted_at,
-        accounting_period_id,
-        journal_entry_lines (
-          id,
-          line_number,
-          description,
-          debit:debit::text,
-          credit:credit::text,
-          chart_of_accounts (
-            account_code,
-            account_name,
-            account_name_ku,
-            account_name_ar
-          )
-        )
-      `)
-      .order("entry_date", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(100);
-
-    if (error) {
-      console.error("Journal Entries database error:");
-
-      return NextResponse.json(
-        { error: "Unable to retrieve journal entries." },
-        { status: 500 }
-      );
+    const { data, error } = await supabase.rpc("get_journal_register_page", {
+      p_search: query.search || null,
+      p_status: query.status || null,
+      p_limit: query.pageSize,
+      p_offset: offset,
+    });
+    if (error?.code === "42501") return NextResponse.json({ error: "You do not have permission to view journal entries." },
+      { status: 403, headers: privateHeaders });
+    if (error?.code === "22023") return NextResponse.json({ error: "Invalid journal register filter or pagination." },
+      { status: 400, headers: privateHeaders });
+    if (error || !data || !Array.isArray(data.entries) || !Number.isSafeInteger(data.total)
+      || data.total < 0 || data.entries.length !== Math.max(0, Math.min(query.pageSize, data.total - offset))
+      || typeof data.debit_total !== "string" || displayJournalRegisterTotal(data.debit_total) === null
+      || typeof data.credit_total !== "string" || displayJournalRegisterTotal(data.credit_total) === null) {
+      return NextResponse.json({ error: "Unable to retrieve journal entries." },
+        { status: 500, headers: privateHeaders });
     }
-
     return NextResponse.json({
       success: true,
-      count: data?.length ?? 0,
-      entries: data ?? [],
-    });
+      count: data.total,
+      total: data.total,
+      page: query.page,
+      page_size: query.pageSize,
+      has_more: offset + data.entries.length < data.total,
+      debit_total: data.debit_total,
+      credit_total: data.credit_total,
+      entries: data.entries,
+    }, { headers: privateHeaders });
   } catch {
     console.error("Journal Entries API error:");
-
-    return NextResponse.json(
-      { error: "Unable to access journal entries." },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Unable to access journal entries." },
+      { status: 500, headers: privateHeaders });
   }
 }
 

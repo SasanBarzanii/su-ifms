@@ -21,6 +21,7 @@ export async function POST(request: Request, context: Context) {
       p_expense: id, p_payment: paymentId, p_decision: body.decision, p_reference: body.reference,
     });
     if (error) {
+      if (error.code === "40001") return NextResponse.json({ error: "expense_transaction_retry" }, { status: 409 });
       const status = error.code === "42501" ? 403 : error.code === "P0002" ? 404 : error.code === "23505" ? 409 : 500;
       return NextResponse.json({ error: error.message.startsWith("expense_") ? error.message : "expense_failure" }, { status });
     }

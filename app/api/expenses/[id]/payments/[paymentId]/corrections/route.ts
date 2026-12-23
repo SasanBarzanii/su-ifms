@@ -33,6 +33,7 @@ const trimmed = (value: unknown, length: number): value is string =>
   typeof value === "string" && !!value.trim() && value.trim().length <= length;
 const uuid = (value: unknown): value is string => typeof value === "string" && UUID_REGEX.test(value);
 const mapError = ({ code, message }: { code: string; message: string }) => {
+  if (code === "40001") return replyError("expense_transaction_retry", 409);
   const status = code === "42501" ? 403 : code === "P0002" ? 404 : code === "22023" ? 400
     : code === "23505" || code === "23514" ? 409 : 500;
   const generic = status === 403 ? "expense_correction_forbidden" : status === 404 ? "expense_correction_missing"

@@ -1,6 +1,7 @@
 "use client";
 
 import { opsError, opsLocale, opsText } from "@/src/lib/operations-copy";
+import AttendanceRegisterNav from "@/components/attendance-register-nav";
 import {useCallback,useEffect,useState} from "react";
 type Period={id:string;employee_id:string;period_start:string;period_end:string;version:number;period_status:string;total_amount:string|number|null;currency_code:string|null;impact_count:number;impact_ids:string[];approval:{decision:string;decided_by:string;decided_at:string}};
 type Employee={id:string;employee_number:string;full_name:string};
@@ -13,6 +14,7 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
  const canExport=permissions.includes("attendance.export_financial_impacts"),canAcknowledge=permissions.includes("attendance.acknowledge_financial_handoff");
  const [eligible,setEligible]=useState<Period[]>([]),[items,setItems]=useState<Item[]>([]),[batches,setBatches]=useState<Batch[]>([]),[employees,setEmployees]=useState<Employee[]>([]);
  const [selected,setSelected]=useState<string[]>([]),[idempotency,setIdempotency]=useState<{ids:string[];key:string}|null>(null),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState("");
+ const [eligiblePage,setEligiblePage]=useState(1),[batchPage,setBatchPage]=useState(1),[eligibleMore,setEligibleMore]=useState(false),[batchMore,setBatchMore]=useState(false);
  const [ackRefs,setAckRefs]=useState<Record<string,string>>({});
  const w=language==="KU"?{
   title:"دەرهێنانی پوختەی ماوەی دارایی بۆ Payroll",intro:"تەنها پوختەی ماوەی دارایی کە وەشانی نوێی پەسەندکراوی سەربەخۆیان هەیە دەردەهێنرێن. ئەمە گرێبەستی داتای داهاتووی Payrollە؛ هیچ مووچەیەک ناگۆڕێت و هیچ سیستەمی Payrollێک پەیوەست نییە.",
@@ -26,19 +28,19 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
  };
  const load=useCallback(async()=>{
   setLoading(true);setError("");
-  try{const r=await fetch("/api/attendance/financial-handoffs",{cache:"no-store"}),j=await r.json();if(!r.ok)throw new Error(j.error||w.failed);setEligible(j.eligiblePeriods??[]);setItems(j.items??[]);setBatches(j.batches??[]);setEmployees(j.employees??[]);}
+  try{const r=await fetch(`/api/attendance/financial-handoffs?eligible_page=${eligiblePage}&batch_page=${batchPage}`,{cache:"no-store"}),j=await r.json();if(!r.ok)throw new Error(j.error||w.failed);setEligible(j.eligiblePeriods??[]);setItems(j.items??[]);setBatches(j.batches??[]);setEmployees(j.employees??[]);setEligibleMore(!!j.eligible_has_more);setBatchMore(!!j.batch_has_more);}
   catch(e){setError(e instanceof Error?e.message:w.failed);}finally{setLoading(false);}
- },[w.failed]);
+ },[w.failed,eligiblePage,batchPage]);
  useEffect(()=>{
   if(!canView)return;
   let active=true;
-  fetch("/api/attendance/financial-handoffs",{cache:"no-store"})
+  fetch(`/api/attendance/financial-handoffs?eligible_page=${eligiblePage}&batch_page=${batchPage}`,{cache:"no-store"})
    .then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error||w.failed);return j;})
-   .then(j=>{if(active){setEligible(j.eligiblePeriods??[]);setItems(j.items??[]);setBatches(j.batches??[]);setEmployees(j.employees??[]);}})
+   .then(j=>{if(active){setEligible(j.eligiblePeriods??[]);setItems(j.items??[]);setBatches(j.batches??[]);setEmployees(j.employees??[]);setEligibleMore(!!j.eligible_has_more);setBatchMore(!!j.batch_has_more);}})
    .catch(e=>{if(active)setError(e instanceof Error?e.message:w.failed);})
    .finally(()=>{if(active)setLoading(false);});
   return()=>{active=false;};
- },[canView,w.failed]);
+ },[canView,w.failed,eligiblePage,batchPage]);
  const employeeLabel=(id:string)=>{const e=employees.find(x=>x.id===id);return e?e.employee_number+" · "+e.full_name:id;};
  async function prepare(){
   setBusy(true);setError("");setNotice("");
@@ -63,6 +65,7 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
   {notice?<p role="status" className="rounded border border-emerald-200 bg-emerald-50 p-2 text-xs text-emerald-800">{notice}</p>:null}
   <div className="space-y-2"><h5 className="text-sm font-semibold">{w.eligible}</h5>
    {eligible.length===0?<p className="text-xs text-slate-500">{w.none}</p>:<div className="overflow-x-auto"><table className="min-w-full text-start text-xs"><thead className="bg-slate-50"><tr><th className="p-2">{w.select}</th><th className="p-2">{w.employee}</th><th className="p-2">{w.period}</th><th className="p-2">{w.version}</th><th className="p-2">{w.items}</th><th className="p-2">{w.amount}</th><th className="p-2">{w.status}</th></tr></thead><tbody>{eligible.map(x=><tr key={x.id} className="border-t"><td className="p-2"><input aria-label={w.select+" "+x.id} type="checkbox" checked={selected.includes(x.id)} disabled={!canExport||busy||(!selected.includes(x.id)&&selected.length>=100)} onChange={e=>setSelected(old=>e.target.checked?[...old,x.id]:old.filter(id=>id!==x.id))}/></td><td className="p-2">{employeeLabel(x.employee_id)}</td><td className="p-2">{x.period_start} – {x.period_end}</td><td className="p-2">v{x.version}</td><td className="p-2">{x.impact_count}</td><td className="p-2">{x.total_amount===null?"0":String(x.total_amount)} {x.currency_code??"—"}</td><td className="p-2">{x.period_status==="no_impact"?w.noImpact:w.calculated}</td></tr>)}</tbody></table></div>}
+   <AttendanceRegisterNav page={eligiblePage} more={eligibleMore} onPage={setEligiblePage} language={language} busy={busy||loading}/>
    {canExport?<button type="button" disabled={busy||selected.length===0} onClick={()=>void prepare()} className="rounded-lg bg-[#10294b] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{w.prepare} ({selected.length})</button>:null}
   </div>
   <div className="space-y-2"><h5 className="text-sm font-semibold">{w.batches}</h5>
@@ -70,11 +73,12 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
     <div className="flex flex-wrap items-center justify-between gap-2"><strong>{b.batch_reference}</strong><span>{b.acknowledgement?(b.acknowledgement.outcome==="accepted"?w.accepted:w.rejected):w.noAck}</span></div>
     <p>{w.periodCount}: {b.period_count} · {w.count}: {b.item_count} · {w.contract}: {b.contract_version} · {b.handoff_action==="replacement"?w.replacement:w.initial}</p>{b.supersedes_batch_ids.length?<p className="break-all text-slate-500">{opsText(language, "Supersedes:")} {b.supersedes_batch_ids.join(", ")}</p>:null}<p>{w.checksum}: <span className="font-mono">{b.payload_hash}</span></p><p>{w.created}: {new Date(b.created_at).toLocaleString(opsLocale(language))}</p>
     <details className="rounded border p-2"><summary className="cursor-pointer">{w.period}: {b.period_count}</summary><ul className="mt-2 space-y-1">{payloadPeriods(b.payload).map(p=><li key={p.period_id} className="border-t pt-1">{employeeLabel(p.employee_id)} · {p.period_start} – {p.period_end} · v{p.period_version} · {String(p.total_amount)} {p.currency_code??"—"} · {p.period_status==="no_impact"?w.noImpact:w.calculated} · {p.impact_count} {w.items.toLowerCase()}</li>)}</ul></details>
-    <details className="rounded border p-2"><summary className="cursor-pointer">{w.items}: {items.filter(x=>x.batch_id===b.id).length}</summary><ul className="mt-2 space-y-1">{items.filter(x=>x.batch_id===b.id).map(x=><li key={x.id} className="border-t pt-1">{x.employee_number} · {x.attendance_date} · {x.event_type} · {String(x.proposed_amount)} {x.currency_code} · {x.period_start} – {x.period_end} · {x.source_mode} · {x.source_record_id??JSON.stringify(x.source_event_ids)}</li>)}</ul></details>
+    <details className="rounded border p-2"><summary className="cursor-pointer">{w.items}: {items.filter(x=>x.batch_id===b.id).length} / {b.item_count}</summary><ul className="mt-2 space-y-1">{items.filter(x=>x.batch_id===b.id).map(x=><li key={x.id} className="border-t pt-1">{x.employee_number} · {x.attendance_date} · {x.event_type} · {String(x.proposed_amount)} {x.currency_code} · {x.period_start} – {x.period_end} · {x.source_mode} · {x.source_record_id??JSON.stringify(x.source_event_ids)}</li>)}</ul></details>
     <div className="flex flex-wrap gap-2">{canExport?<button type="button" onClick={()=>void copyBatch(b)} className="rounded border px-3 py-2">{w.copy}</button>:null}
      {canAcknowledge&&!b.acknowledgement?<><input value={ackRefs[b.id]??""} onChange={e=>setAckRefs(old=>({...old,[b.id]:e.target.value}))} placeholder={w.external} className="min-w-0 flex-1 rounded border p-2"/><button type="button" disabled={busy} onClick={()=>void acknowledge(b,"accepted")} className="rounded border px-3 py-2">{w.accepted}</button><button type="button" disabled={busy} onClick={()=>void acknowledge(b,"rejected")} className="rounded border px-3 py-2">{w.rejected}</button></>:null}
     </div>
    </article>)}
+   <AttendanceRegisterNav page={batchPage} more={batchMore} onPage={setBatchPage} language={language} busy={busy||loading}/>
   </div>
   {loading?<p className="text-xs text-slate-500">{opsText(language, "Loading…")}</p>:null}
  </section>;

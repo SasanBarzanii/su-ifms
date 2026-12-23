@@ -1,5 +1,16 @@
 // Static operator-facing copy only. Transaction fields, codes, and audit evidence remain as stored.
 const copy = {
+  "Invalid registry filters.": ["پاڵاوتنەکانی تۆمار نادروستن.", "مرشحات السجل غير صالحة."],
+  "Unable to load registry options.": ["بارکردنی هەڵبژاردەکانی تۆمار سەرکەوتوو نەبوو.", "تعذر تحميل خيارات السجل."],
+  "Invalid page.": ["پەڕە نادروستە.", "صفحة غير صالحة."],
+  "Search": ["گەڕان", "بحث"],
+  "Search expenses": ["گەڕان لە خەرجییەکان", "البحث في المصروفات"],
+  "Amounts remain in original currency; no conversion is inferred.": ["بڕەکان بە دراوی سەرەکی دەمێننەوە و هیچ گۆڕینێک دانانرێت.", "تبقى المبالغ بالعملة الأصلية ولا يُفترض أي تحويل."],
+  "Payment records on page": ["تۆمارەکانی پارەدان لە پەڕە", "سجلات الدفع في الصفحة"],
+  "Approved payables on page": ["ئەو قەرزانەی پەسەند کراون لە پەڕە", "المستحقات المعتمدة في الصفحة"],
+  "Awaiting approval on page": ["چاوەڕێی پەسەند لە پەڕە", "بانتظار الاعتماد في الصفحة"],
+  "Matching records": ["تۆمارە هاوتاکان", "السجلات المطابقة"],
+  "Rows on this page:": ["تۆمارەکانی ئەم پەڕەیە:", "السجلات في هذه الصفحة:"],
   "Add supplier": ["زیادکردنی دابینکەر", "إضافة مورد"],
   "Supplier code": ["کۆدی دابینکەر", "رمز المورد"],
   "Supplier name": ["ناوی دابینکەر", "اسم المورد"],

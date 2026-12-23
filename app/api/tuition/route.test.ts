@@ -451,3 +451,31 @@ describe("Tuition paged register and assessment options",()=>{
   expect(await response.json()).toMatchObject({counts:{installments:52,students:51,schedules:51,plans:51,receipts:52}});
  });
 });
+
+describe("Independent legacy receipt evidence reviews",()=>{
+ it("checks all request permissions and forwards trimmed documentary evidence",async()=>{
+  const response=await POST(request({action:"request_receipt_evidence_review",payment_id:accountId,evidence_reference:" DOC-1 ",reason:" Confirm original evidence "}));
+  expect(response.status).toBe(200);
+  expect(requirePermissionMock).toHaveBeenCalledWith("tuition","request_payment_corrections");
+  expect(requirePermissionMock).toHaveBeenCalledWith("tuition","view");
+  expect(requirePermissionMock).toHaveBeenCalledWith("student_finance","view");
+  expect(rpcMock).toHaveBeenCalledWith("request_tuition_receipt_evidence_review",{p_payment:accountId,p_evidence_reference:"DOC-1",p_reason:"Confirm original evidence"});
+ });
+ it("requires decision permission",async()=>{
+  requirePermissionMock.mockResolvedValue(false);
+  const response=await POST(request({action:"decide_receipt_evidence_review",id:requestId,decision:"approved",decision_reference:"DOC-2"}));
+  expect(response.status).toBe(403);
+  expect(rpcMock).not.toHaveBeenCalled();
+ });
+ it("rejects unsupported decision before database mutation",async()=>{
+  const response=await POST(request({action:"decide_receipt_evidence_review",id:requestId,decision:"cancelled",decision_reference:"DOC-2"}));
+  expect(response.status).toBe(400);
+  expect(rpcMock).not.toHaveBeenCalled();
+ });
+ it("does not disguise an overpayment conflict as successful verification",async()=>{
+  rpcMock.mockResolvedValueOnce({data:null,error:{code:"PA005"}});
+  const response=await POST(request({action:"decide_receipt_evidence_review",id:requestId,decision:"approved",decision_reference:"DOC-2"}));
+  expect(response.status).toBe(400);
+  expect(rpcMock).toHaveBeenCalledWith("decide_tuition_receipt_evidence_review",{p_review:requestId,p_decision:"approved",p_decision_reference:"DOC-2"});
+ });
+});

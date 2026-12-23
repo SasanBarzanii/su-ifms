@@ -21,7 +21,7 @@ export async function GET(request:Request) {
     const audit=await db.rpc("record_financial_report_request",{
       p_report_id:`financial-${String(report.n).padStart(2,"0")}-${report.slug}`,p_output_format:format,p_filters:filters,
     });
-    if (audit.error) return reject("report_audit_unavailable",503);
+    if (audit.error) return audit.error.code==="42501" ? reject("report_forbidden",403) : reject("report_audit_unavailable",503);
     }
     const maximum=statement?statementExportLimit:100;
     const {data,error}=statement?await db.rpc("get_approved_statement_page",{

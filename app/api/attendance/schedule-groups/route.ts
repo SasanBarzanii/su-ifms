@@ -1,18 +1,24 @@
 import {NextResponse} from "next/server";
 import {createClient} from "@/src/lib/supabase-server";
 import {requirePermission} from "@/src/lib/authorization";
-export async function GET(){
+import {attendanceRegisterPage,attendanceRegisterPageSize} from "@/src/lib/attendance-register-page";
+export async function GET(request?:Request){
  try{
   if(!(await requirePermission("attendance","view")))return NextResponse.json({error:"You do not have permission to view schedule groups."},{status:403});
+  const page=attendanceRegisterPage(request);
+  if(!page)return NextResponse.json({error:"Invalid Attendance history page."},{status:400});
   const s=await createClient();
-  const [g,m,d]=await Promise.all([
-   s.from("attendance_schedule_groups").select("id,group_code,name,name_ku,name_ar,is_active,created_at").order("name").limit(1000),
-   s.from("attendance_schedule_group_members").select("id,group_id,employee_id,effective_from,effective_to,created_at").order("created_at",{ascending:false}).limit(5000),
-   s.from("attendance_schedule_group_member_decisions").select("membership_id,decision,decision_note,decided_by,decided_at").limit(5000)
-  ]);
-  if(g.error||m.error||d.error)throw g.error||m.error||d.error;
+  const m=await s.from("attendance_schedule_group_members").select("id,group_id,employee_id,effective_from,effective_to,created_at").order("created_at",{ascending:false}).order("id",{ascending:false}).range(page.offset,page.end);
+  if(m.error)throw m.error;
+  const rows=(m.data??[]).slice(0,attendanceRegisterPageSize);
+  const ids=[...new Set(rows.map(x=>x.group_id))];
+  const [d,g]=rows.length?await Promise.all([
+   s.from("attendance_schedule_group_member_decisions").select("membership_id,decision,decision_note,decided_by,decided_at").in("membership_id",rows.map(x=>x.id)),
+   s.from("attendance_schedule_groups").select("id,group_code,name,name_ku,name_ar,is_active,created_at").in("id",ids)
+  ]):[{data:[],error:null},{data:[],error:null}];
+  if(g.error||d.error)throw g.error||d.error;
   const decisions=new Map((d.data??[]).map(x=>[x.membership_id,x]));
-  return NextResponse.json({success:true,groups:g.data??[],memberships:(m.data??[]).map(x=>({...x,status:decisions.get(x.id)?.decision??"pending",decision:decisions.get(x.id)??null}))},{headers:{"Cache-Control":"no-store"}});
+  return NextResponse.json({success:true,groups:g.data??[],memberships:rows.map(x=>({...x,status:decisions.get(x.id)?.decision??"pending",decision:decisions.get(x.id)??null})),page:page.page,has_more:(m.data?.length??0)>attendanceRegisterPageSize},{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Attendance schedule groups query failed.");return NextResponse.json({error:"Unable to retrieve schedule groups."},{status:500});}
 }
 export async function POST(request:Request){

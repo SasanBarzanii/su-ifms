@@ -37,5 +37,5 @@ export type SourceJournalRow = {
   reversal_id: string | null;
   reversal_status: "draft" | "submitted" | "posted" | null;
   mapping_version: number | null;
-  status: "unlinked" | "draft" | "submitted" | "posted" | "reversed" | "mismatch";
+  status: "unlinked" | "draft" | "submitted" | "posted" | "reversed" | "mismatch" | "evidence_review";
 };

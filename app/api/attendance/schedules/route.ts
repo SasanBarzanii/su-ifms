@@ -1,20 +1,23 @@
 import {NextResponse} from "next/server";
 import {createClient} from "@/src/lib/supabase-server";
 import {requirePermission} from "@/src/lib/authorization";
+import {attendanceRegisterPage,attendanceRegisterPageSize} from "@/src/lib/attendance-register-page";
 const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const dateOk=(v:unknown)=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
 const text=(v:unknown,n:number)=>typeof v==="string"&&v.trim().length>0&&v.length<=n;
-export async function GET(){
+export async function GET(request?:Request){
  try{
   if(!(await requirePermission("attendance","view")))return NextResponse.json({error:"You do not have permission to view schedules."},{status:403});
+  const page=attendanceRegisterPage(request);
+  if(!page)return NextResponse.json({error:"Invalid Attendance history page."},{status:400});
   const s=await createClient();
-  const [a,b]=await Promise.all([
-   s.from("attendance_work_schedules").select("id,schedule_code,version,name,name_ku,name_ar,schedule_type,time_zone,effective_from,effective_to,weekly_pattern,policy_setting_id,created_by,created_at").order("created_at",{ascending:false}).limit(1000),
-   s.from("attendance_work_schedule_decisions").select("schedule_id,decision,decision_note,decided_by,decided_at").limit(1000)
-  ]);
-  if(a.error||b.error)throw a.error||b.error;
+  const a=await s.from("attendance_work_schedules").select("id,schedule_code,version,name,name_ku,name_ar,schedule_type,time_zone,effective_from,effective_to,weekly_pattern,policy_setting_id,created_by,created_at").order("created_at",{ascending:false}).order("id",{ascending:false}).range(page.offset,page.end);
+  if(a.error)throw a.error;
+  const rows=(a.data??[]).slice(0,attendanceRegisterPageSize);
+  const b=rows.length?await s.from("attendance_work_schedule_decisions").select("schedule_id,decision,decision_note,decided_by,decided_at").in("schedule_id",rows.map(x=>x.id)):{data:[],error:null};
+  if(b.error)throw b.error;
   const decisions=new Map((b.data??[]).map(x=>[x.schedule_id,x]));
-  return NextResponse.json({success:true,schedules:(a.data??[]).map(x=>({...x,status:decisions.get(x.id)?.decision??"pending",decision:decisions.get(x.id)??null}))},{headers:{"Cache-Control":"no-store"}});
+  return NextResponse.json({success:true,schedules:rows.map(x=>({...x,status:decisions.get(x.id)?.decision??"pending",decision:decisions.get(x.id)??null})),page:page.page,has_more:(a.data?.length??0)>attendanceRegisterPageSize},{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Attendance schedule query failed.");return NextResponse.json({error:"Unable to retrieve work schedules."},{status:500});}
 }
 export async function POST(request:Request){

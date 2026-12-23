@@ -1,6 +1,8 @@
 "use client";
 
 import { useAccountingUi } from "@/components/accounting-ui-language";
+import OperationalRegistryPager from "@/components/operational-registry-pager";
+import type {RegistryMeta} from "@/src/lib/operational-registry";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 type BudgetLine = {
@@ -26,7 +28,7 @@ export function BudgetManagementRegister({
   canView,
   canEdit,
   onRefresh,
-  onEdit,
+  onEdit,pagination,onPage,onFilter,
 }: {
   lines: BudgetLine[];
   loading: boolean;
@@ -35,8 +37,9 @@ export function BudgetManagementRegister({
   canEdit: boolean;
   onRefresh: () => void;
   onEdit: (id: string, amount: string) => Promise<void>;
+  pagination?:RegistryMeta;onPage?:(page:number)=>void;onFilter?:(financialYear:string,account:string)=>void;
 }) {
-  const { t } = useAccountingUi();
+  const { t,language } = useAccountingUi();
   const [editingId, setEditingId] = useState("");
   const [amount, setAmount] = useState("");
   const [saving, setSaving] = useState(false);
@@ -67,6 +70,7 @@ export function BudgetManagementRegister({
         </button>
       </header>
 
+      {onFilter&&<form onSubmit={e=>{e.preventDefault();const form=new FormData(e.currentTarget);onFilter(String(form.get("financial_year")??""),String(form.get("account_id")??""));}} className="flex flex-wrap items-end gap-2"><label>{t("Financial year")}<input name="financial_year" type="number" min="1" max="9999" className="ml-2 rounded border p-2"/></label><label>{t("Account ID")}<input name="account_id" className="ml-2 rounded border p-2"/></label><button className="rounded border p-2">{t("Filter planned rows")}</button></form>}
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{t(error)}</p>}
 
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -117,13 +121,16 @@ export function BudgetManagementRegister({
           </table>
         )}
       </div>
-      <p className="text-xs text-slate-500">{t("The register displays up to 1,000 matching rows. Allocation creation and amount changes are recorded in the audit log.")}</p>
+      {onPage&&<OperationalRegistryPager meta={pagination} onPage={onPage} loading={loading} language={language}/>}
+      <p className="text-xs text-slate-500">{t("Allocation creation and amount changes are recorded in the audit log.")}</p>
     </section>
   );
 }
 
 export default function BudgetManagementPanel({ canView, canEdit }: { canView: boolean; canEdit: boolean }) {
   const { t } = useAccountingUi();
+  const [pagination,setPagination]=useState<RegistryMeta>();
+  const [query,setQuery]=useState({page:"1",financial_year:"",account_id:""});
   const [lines, setLines] = useState<BudgetLine[]>([]);
   const [accounts, setAccounts] = useState<BudgetAccount[]>([]);
   const [loading, setLoading] = useState(canView);
@@ -139,16 +146,17 @@ export default function BudgetManagementPanel({ canView, canEdit }: { canView: b
     setLoading(true);
     setError("");
     try {
-      const response = await fetch("/api/budget/planned", { cache: "no-store" });
+      const params=new URLSearchParams({page:query.page});if(query.financial_year)params.set("financial_year",query.financial_year);if(query.account_id)params.set("account_id",query.account_id);
+      const response = await fetch("/api/budget/planned?"+params, { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load budget allocations.");
-      setLines(data.planned_budget_lines ?? []);
+      setLines(data.planned_budget_lines ?? []);setPagination(data.pagination);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to load budget allocations.");
     } finally {
       setLoading(false);
     }
-  }, [canView]);
+  }, [canView,query]);
 
   useEffect(() => { const timeoutId = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timeoutId); }, [load]);
 
@@ -248,7 +256,7 @@ export default function BudgetManagementPanel({ canView, canEdit }: { canView: b
 
       {success && <p role="status" aria-live="polite" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{t(success)}</p>}
       <BudgetManagementRegister lines={lines} loading={loading} error={t(error)}
-        canView={canView} canEdit={canEdit} onRefresh={() => void load()} onEdit={editAllocation} />
+        canView={canView} canEdit={canEdit} pagination={pagination} onPage={n=>setQuery(x=>({...x,page:String(n)}))} onFilter={(financial_year,account_id)=>setQuery({page:"1",financial_year,account_id})} onRefresh={() => void load()} onEdit={editAllocation} />
     </div>
   );
 }

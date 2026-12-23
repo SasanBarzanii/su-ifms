@@ -394,7 +394,7 @@ SELECT 'SYNTHETIC-LEGACY-FUTURE-TUITION',i.id,100,i.currency,CURRENT_DATE+1,'cas
 FROM public.tuition_installments i WHERE i.id=current_setting('test.future_tuition_installment')::uuid;
 SET LOCAL ROLE authenticated;
 DO $future_legacy$
-DECLARE p uuid:=current_setting('test.future_tuition_installment')::uuid; result jsonb; entry jsonb; blocked boolean:=false;
+DECLARE p uuid:=current_setting('test.future_tuition_installment')::uuid; result jsonb; entry jsonb; blocked boolean:=false; pay uuid;
 BEGIN
  result:=public.get_tuition_register_page(NULL,'2026-2027',NULL,NULL,NULL,NULL,0,25);
  SELECT x INTO entry FROM jsonb_array_elements(result->'rows') x WHERE x->>'installment_id'=p::text;
@@ -403,6 +403,18 @@ BEGIN
  result:=public.get_tuition_receipt_register_page('SYNTHETIC-LEGACY-FUTURE-TUITION',NULL,NULL,NULL,0,5);
  IF result->'rows'->0->>'receipt_status' IS DISTINCT FROM 'future_dated' THEN
   RAISE EXCEPTION 'Historical receipt was removed or not labeled';END IF;
+ pay:=(result->'rows'->0->>'receipt_id')::uuid;
+ result:=public.get_tuition_receipt(pay);
+ IF result->>'receipt_status' IS DISTINCT FROM 'future_dated' OR result->>'net_amount' IS NOT NULL THEN
+  RAISE EXCEPTION 'Held receipt detail misrepresented evidence: %',result;END IF;
+ result:=public.get_tuition_receipt_register('SYNTHETIC-LEGACY-FUTURE-TUITION',NULL,NULL,NULL);
+ IF result->'rows'->0->>'receipt_status' IS DISTINCT FROM 'future_dated' THEN RAISE EXCEPTION 'Legacy register hid hold';END IF;
+ result:=public.get_operational_report_page(15,jsonb_build_object('start_date',CURRENT_DATE+1,'end_date',CURRENT_DATE+1),100,0);
+ IF (result->>'count')::int<>0 THEN RAISE EXCEPTION 'Generic report recognized held receipt: %',result;END IF;
+ result:=public.get_tuition_financial_report_page(23,CURRENT_DATE+1,CURRENT_DATE+1,NULL,10,0);
+ IF result->'rows'->0->>'receipt_status' IS DISTINCT FROM 'future_dated' OR (result->'rows'->0->>'installment_amount')::numeric IS DISTINCT FROM 100
+ OR result->'rows'->0->>'paid_amount' IS NOT NULL OR result->'totals'->>'collected' IS NOT NULL OR result->>'reconciliation_required' IS DISTINCT FROM 'true' THEN
+  RAISE EXCEPTION 'Dedicated receipt report misrepresented held evidence: %',result;END IF;
  result:=public.get_tuition_financial_report_page(17,CURRENT_DATE+1,CURRENT_DATE+1,NULL,10,0);
  IF (result->>'count')::int<>0 THEN RAISE EXCEPTION 'Future receipt was treated as cash already collected';END IF;
  BEGIN
@@ -411,6 +423,44 @@ BEGIN
  IF NOT blocked THEN RAISE EXCEPTION 'Unresolved legacy receipt allowed additional collection';END IF;
 END;
 $future_legacy$;
+RESET ROLE;
+INSERT INTO public.tuition_payments(receipt_number,installment_id,amount,currency,payment_date,payment_method,received_by,created_at)
+SELECT r.number,i.id,r.amount,i.currency,(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date-1,'cash','bbbbbbbb-6000-4000-8000-000000000001',CURRENT_TIMESTAMP-interval '3 days'
+FROM public.tuition_installments i CROSS JOIN (VALUES ('SYNTHETIC-PAST-HELD',1::numeric),('SYNTHETIC-PAST-EXCESS',99999999::numeric)) r(number,amount)
+WHERE i.id=current_setting('test.future_tuition_installment')::uuid;
+DO $held_source$ BEGIN
+ IF (SELECT count(*) FROM private.tuition_held_journal_events WHERE event_id IN (SELECT id FROM public.tuition_payments WHERE receipt_number LIKE 'SYNTHETIC-PAST-%'))<>2
+ OR EXISTS(SELECT 1 FROM private.tuition_journal_events WHERE event_id IN (SELECT id FROM public.tuition_payments WHERE receipt_number LIKE 'SYNTHETIC-PAST-%')) THEN
+ RAISE EXCEPTION 'Legacy evidence leaked into recognized source events';END IF;
+END $held_source$;
+SET LOCAL ROLE authenticated;
+DO $review$
+DECLARE pay uuid; excess uuid; review_id uuid; excess_review uuid; result jsonb; blocked boolean;
+BEGIN
+ SELECT id INTO pay FROM public.tuition_payments WHERE receipt_number='SYNTHETIC-PAST-HELD';
+ SELECT id INTO excess FROM public.tuition_payments WHERE receipt_number='SYNTHETIC-PAST-EXCESS';
+ IF public.get_tuition_receipt(pay)->>'receipt_status' IS DISTINCT FROM 'future_dated' THEN RAISE EXCEPTION 'Aged legacy evidence self-released';END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000003',true);
+ blocked:=false;BEGIN PERFORM public.request_tuition_receipt_evidence_review(pay,'SYNTHETIC-DOCUMENT','Verify recorded receipt');EXCEPTION WHEN insufficient_privilege THEN blocked:=true;END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Viewer requested review';END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
+ review_id:=public.request_tuition_receipt_evidence_review(pay,'SYNTHETIC-DOCUMENT','Verify recorded receipt');
+ excess_review:=public.request_tuition_receipt_evidence_review(excess,'SYNTHETIC-EXCESS','Verify excess receipt');
+ blocked:=false;BEGIN PERFORM public.decide_tuition_receipt_evidence_review(review_id,'approved','SYNTHETIC-CHECK');EXCEPTION WHEN insufficient_privilege THEN blocked:=true;END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Requester self-approved review';END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
+ PERFORM public.decide_tuition_receipt_evidence_review(review_id,'approved','SYNTHETIC-CHECK');
+ result:=public.get_tuition_receipt(pay);
+ IF result->>'evidence_review_status' IS DISTINCT FROM 'approved' OR result->>'receipt_status' IS DISTINCT FROM 'valid'
+ OR (result->>'net_amount')::numeric IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'Verified evidence not recognized: %',result;END IF;
+ blocked:=false;BEGIN PERFORM public.decide_tuition_receipt_evidence_review(excess_review,'approved','SYNTHETIC-EXCESS-CHECK');EXCEPTION WHEN SQLSTATE 'PA005' THEN blocked:=true;END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Overpayment verification improperly approved';END IF;
+ PERFORM public.decide_tuition_receipt_evidence_review(excess_review,'rejected','SYNTHETIC-EXCESS-REJECT');
+ IF public.get_tuition_receipt(excess)->>'receipt_status' IS DISTINCT FROM 'future_dated' THEN RAISE EXCEPTION 'Rejected evidence self-released';END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000004',true);
+ blocked:=false;BEGIN PERFORM private.tuition_payment_net_paid_for_installment(current_setting('test.future_tuition_installment')::uuid);EXCEPTION WHEN insufficient_privilege THEN blocked:=true;END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Unauthorized net paid helper access';END IF;
+END $review$;
 RESET ROLE;
 DO $audit$
 DECLARE pay uuid:=current_setting('test.tuition_payment_id')::uuid;

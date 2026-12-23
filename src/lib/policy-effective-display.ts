@@ -5,6 +5,7 @@ const effectiveStatus = {
  scheduled: ["Future effective date","بەرواری جێبەجێبوونی داهاتوو","تاريخ سريان مستقبلي"],
  expired: ["Expired","بەسەرچوو","منتهية"],
  replaced: ["Replaced","جێگەی گیراوەتەوە","مستبدلة"],
+ invalid: ["Invalid configuration","ڕێکخستنی نادروست","إعداد غير صالح"],
  not_effective: ["Not effective","نافز نییە","غير سارية"],
 } as const;
 export type PolicyEffectiveState = keyof typeof effectiveStatus;

@@ -1,19 +1,22 @@
 import {NextResponse} from "next/server";
 import {createClient} from "@/src/lib/supabase-server";
 import {requirePermission} from "@/src/lib/authorization";
+import {attendanceRegisterPage,attendanceRegisterPageSize} from "@/src/lib/attendance-register-page";
 const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const dateOk=(v:unknown)=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
-export async function GET(){
+export async function GET(request?:Request){
  try{
   if(!(await requirePermission("attendance","view")))return NextResponse.json({error:"You do not have permission to view schedule assignments."},{status:403});
+  const page=attendanceRegisterPage(request);
+  if(!page)return NextResponse.json({error:"Invalid Attendance history page."},{status:400});
   const s=await createClient();
-  const [a,b]=await Promise.all([
-   s.from("attendance_schedule_assignments").select("id,employee_id,schedule_id,effective_from,effective_to,assignment_note,created_by,created_at").order("created_at",{ascending:false}).limit(2000),
-   s.from("attendance_schedule_assignment_decisions").select("assignment_id,decision,decision_note,decided_by,decided_at").limit(2000)
-  ]);
-  if(a.error||b.error)throw a.error||b.error;
+  const a=await s.from("attendance_schedule_assignments").select("id,employee_id,schedule_id,effective_from,effective_to,assignment_note,created_by,created_at").order("created_at",{ascending:false}).order("id",{ascending:false}).range(page.offset,page.end);
+  if(a.error)throw a.error;
+  const rows=(a.data??[]).slice(0,attendanceRegisterPageSize);
+  const b=rows.length?await s.from("attendance_schedule_assignment_decisions").select("assignment_id,decision,decision_note,decided_by,decided_at").in("assignment_id",rows.map(x=>x.id)):{data:[],error:null};
+  if(b.error)throw b.error;
   const decisions=new Map((b.data??[]).map(x=>[x.assignment_id,x]));
-  return NextResponse.json({success:true,assignments:(a.data??[]).map(x=>({...x,status:decisions.get(x.id)?.decision??"pending",decision:decisions.get(x.id)??null}))},{headers:{"Cache-Control":"no-store"}});
+  return NextResponse.json({success:true,assignments:rows.map(x=>({...x,status:decisions.get(x.id)?.decision??"pending",decision:decisions.get(x.id)??null})),page:page.page,has_more:(a.data?.length??0)>attendanceRegisterPageSize},{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Attendance assignment query failed.");return NextResponse.json({error:"Unable to retrieve schedule assignments."},{status:500});}
 }
 export async function POST(request:Request){

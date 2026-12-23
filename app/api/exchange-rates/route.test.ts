@@ -60,21 +60,22 @@ describe("Exchange rates API", () => {
     const currencyQuery = { select: vi.fn(), order: vi.fn() };
     currencyQuery.select.mockReturnValue(currencyQuery);
     currencyQuery.order.mockResolvedValue({ data: currencies, error: null });
-    const rateQuery = { select: vi.fn(), order: vi.fn(), limit: vi.fn() };
+    const rateQuery = { select: vi.fn(), order: vi.fn(), range: vi.fn(),or:vi.fn(),gte:vi.fn(),lte:vi.fn() };
     rateQuery.select.mockReturnValue(rateQuery); rateQuery.order.mockReturnValue(rateQuery);
-    rateQuery.limit.mockResolvedValue({ data: rates, error: null });
+    rateQuery.range.mockResolvedValue({ data: rates, error: null,count:501 });rateQuery.or.mockReturnValue(rateQuery);rateQuery.gte.mockReturnValue(rateQuery);rateQuery.lte.mockReturnValue(rateQuery);
     const from = vi.fn((table: string) => table === "currencies" ? currencyQuery : rateQuery);
     createClientMock.mockResolvedValue({ from });
 
-    const response = await GET();
+    const response = await GET(new Request("http://localhost?page=11&q=source&currency=USD"));
     expect(response.status).toBe(200);
+    expect(rateQuery.range).toHaveBeenCalledWith(500,549);expect(rateQuery.or).toHaveBeenCalledTimes(2);
     expect(rateQuery.select).toHaveBeenCalledWith(
-      "id, currency_code, target_currency_code, rate_to_iqd::text, conversion_rate::text, rate_type, source, effective_date, created_by, created_at"
+      "id, currency_code, target_currency_code, rate_to_iqd::text, conversion_rate::text, rate_type, source, effective_date, created_by, created_at",{count:"exact"}
     );
     expect(rateQuery.order).toHaveBeenNthCalledWith(1, "effective_date", { ascending: false });
     expect(rateQuery.order).toHaveBeenNthCalledWith(2, "created_at", { ascending: false });
     await expect(response.json()).resolves.toEqual({
-      success: true, currencies, exchange_rates: rates,
+      success: true, currencies, exchange_rates: rates, pagination:{page:11,page_size:50,total:501,has_more:false},
     });
   });
 
