@@ -18,7 +18,7 @@ export async function writeReportWorkbook(report:Register,rows:Record<string,unk
    monetaryReportColumns.has(column)&&/^-?\d+(?:\.\d+)?$/.test(text)&&text.replace(/[-.]/g,"").replace(/^0+/,"").length<=15
    ?`<c t="n"><v>${text}</v></c>`:inline(text);
  const title=tReport(report.name,language);
- const scopeText=Object.entries(scope).filter(([key])=>key!=="org_unit_id").map(([key,value])=>`${tReport(reportFields[key],language)}: ${value}`).join(" · ");
+ const scopeText=Object.entries(scope).filter(([key])=>key!=="org_unit_id").map(([key,value])=>`${tReport(reportFields[key],language)}: ${registerCell({[key]:value},key,language)}`).join(" · ");
  const caveat=[reportAssurance(report,language),...(report.note?[tReport(report.note,language)]:[])].join(" ");
  const rowsXml=[
   line([inline("SU-IFMS · "+title)]),line([inline(scopeText)]),line([inline(caveat)]),

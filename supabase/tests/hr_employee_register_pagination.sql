@@ -44,6 +44,12 @@ BEGIN
  IF (public.hr_page_employees('موظف',0,10)->>'total')::integer<>1 THEN
   RAISE EXCEPTION 'Arabic employee search failed';
  END IF;
+ localized:=public.workforce_employee_picker('کارمەندی',0,40,NULL,false,false,NULL);
+ IF localized->'employees'->0->>'employee_number' IS DISTINCT FROM 'SYN-REGISTER-1'
+  OR localized->'employees'->0 ? 'work_email' OR localized->'employees'->0 ? 'notes'
+  OR jsonb_array_length(public.workforce_employee_picker('syn-register-',1000,40,NULL,false,false,NULL)->'employees')<>10 THEN
+  RAISE EXCEPTION 'Workforce picker did not reach older employees or exposed unnecessary data';
+ END IF;
 END $register$;
 
 SELECT set_config('request.jwt.claim.sub','abababab-7200-4000-8000-000000000002',true);
@@ -52,6 +58,10 @@ BEGIN
  BEGIN
   PERFORM public.hr_page_employees('',0,10);
   RAISE EXCEPTION 'Unauthorized employee register read';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  PERFORM public.workforce_employee_picker('',0,40,NULL,false,false,NULL);
+  RAISE EXCEPTION 'Unauthorized employee picker read';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $deny$;
 RESET ROLE;

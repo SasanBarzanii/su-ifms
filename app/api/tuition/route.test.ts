@@ -8,7 +8,7 @@ const { createClientMock, requirePermissionMock, rpcMock } = vi.hoisted(() => ({
 vi.mock("@/src/lib/supabase-server", () => ({ createClient: createClientMock }));
 vi.mock("@/src/lib/authorization", () => ({ requirePermission: requirePermissionMock }));
 
-import { POST } from "./route";
+import { GET, POST } from "./route";
 
 const planId = "11111111-1111-4111-8111-111111111111";
 const requestId = "22222222-2222-4222-8222-222222222222";
@@ -367,6 +367,12 @@ describe("Tuition remaining workflow API contracts", () => {
     expect(response.status).toBe(409);
     expect((await response.json()).error).toContain("Check the receipt register");
   });
+  it("surfaces the actionable date guard from the receipt RPC", async()=>{
+    rpcMock.mockResolvedValueOnce({data:null,error:{code:"PA003"}});
+    const response=await POST(request({action:"payment",request_id:requestId,installment_id:installmentId,amount:"10.00",payment_date:"2999-01-01",payment_method:"fixture-method"}));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe("Actual tuition receipts cannot be dated in the future.");
+  });
   it("denies unauthorized payment", async () => {
     requirePermissionMock.mockResolvedValue(false);
     const response = await POST(request({"action":"payment","request_id":requestId,"installment_id":"44444444-4444-4444-8444-444444444444","amount":"12.34","payment_date":"2026-01-01","payment_method":"fixture-method"}));
@@ -422,4 +428,26 @@ describe("Tuition remaining workflow API contracts", () => {
     expect(response.status).toBe(400);
     expect(rpcMock).not.toHaveBeenCalled();
   });
+});
+
+
+describe("Tuition paged register and assessment options",()=>{
+ it("resolves effective choices using a separate authorized RPC and requests the actual second page",async()=>{
+  rpcMock.mockResolvedValueOnce({data:{schedule:{id:requestId},plans:[{id:planId}],plan_count:40},error:null});
+  const response=await GET(new Request("http://localhost/api/tuition?selection_student_id="+accountId+"&choice_page=2"));
+  expect(requirePermissionMock).toHaveBeenCalledWith("tuition","create_accounts");
+  expect(rpcMock).toHaveBeenCalledWith("get_tuition_assessment_choices",{p_student:accountId,p_plan_offset:25,p_plan_limit:25});
+  expect(await response.json()).toMatchObject({count:40,schedule:{id:requestId}});
+ });
+
+ it("uses independent receipt and installment pages without clipping counts",async()=>{
+  const query={select:vi.fn().mockReturnThis(),is:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),order:vi.fn().mockReturnThis(),or:vi.fn().mockReturnThis(),range:vi.fn().mockResolvedValue({data:[],error:null,count:51})};
+  createClientMock.mockResolvedValueOnce({from:vi.fn().mockReturnValue(query),rpc:rpcMock});
+  rpcMock.mockImplementation(async name=>({data:name.endsWith("_page")?{rows:[{}],count:52}:null,error:null}));
+  const response=await GET(new Request("http://localhost/api/tuition?installment_page=2&receipt_page=3&receipt_q=receipt-1&plan_page=4"));
+  expect(rpcMock).toHaveBeenCalledWith("get_tuition_register_page",expect.objectContaining({p_offset:25,p_limit:25}));
+  expect(rpcMock).toHaveBeenCalledWith("get_tuition_receipt_register_page",expect.objectContaining({p_offset:50,p_limit:25,p_query:"receipt-1"}));
+  expect(query.range).toHaveBeenCalledWith(75,99);
+  expect(await response.json()).toMatchObject({counts:{installments:52,students:51,schedules:51,plans:51,receipts:52}});
+ });
 });

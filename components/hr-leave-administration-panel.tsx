@@ -1,4 +1,5 @@
 "use client";
+import WorkforceEmployeePicker from "@/components/workforce-employee-picker";
 import { opsError, opsLocale } from "@/src/lib/operations-copy";
 import {useCallback,useEffect,useState} from "react";
 type Option={value:string;label?:string;label_en?:string;label_ku?:string;label_ar?:string};
@@ -29,7 +30,7 @@ export default function HrLeaveAdministrationPanel({permissions,language="EN"}:{
   {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{opsError(language, error, "Unable to complete action.")}</p>}{notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
   {(!policy.leave_types.length||!policy.leave_measurement_units.length)&&<p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">{t.policy}</p>}
   {show&&<form onSubmit={submit} className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
-   <label className="text-xs">{t.employee}<select required className={input} value={form.employee_id} onChange={e=>setForm({...form,employee_id:e.target.value})}><option value="">—</option>{employees.filter(e=>!e.archived_at).map(e=><option key={e.id} value={e.id}>{employeeName(e.id)}</option>)}</select></label>
+   <label className="text-xs">{t.employee}<WorkforceEmployeePicker language={language} value={form.employee_id} onChange={id=>setForm({...form,employee_id:id})} className={input} date={form.start_date} fallback={employees.find(e=>e.id===form.employee_id)} /></label>
    <label className="text-xs">{t.type}<select required className={input} value={form.leave_type} onChange={e=>setForm({...form,leave_type:e.target.value})}><option value="">—</option>{policy.leave_types.map(o=><option key={o.value} value={o.value}>{label(o)}</option>)}</select></label>
    <label className="text-xs">{t.unit}<select required className={input} value={form.measurement_unit} onChange={e=>setForm({...form,measurement_unit:e.target.value})}><option value="">—</option>{policy.leave_measurement_units.map(o=><option key={o.value} value={o.value}>{label(o)}</option>)}</select></label>
    <label className="text-xs">{t.units}<input required type="number" min="0.01" step="0.01" className={input} value={form.requested_units} onChange={e=>setForm({...form,requested_units:e.target.value})}/></label>

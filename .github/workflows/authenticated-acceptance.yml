@@ -1,0 +1,27 @@
+name: Authenticated acceptance
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - 'dev/**'
+permissions:
+  contents: read
+jobs:
+  isolated-app-database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.0.0
+      - run: npm ci
+      - name: Rehearse database upgrade and real authenticated app workflows
+        run: node scripts/authenticated-acceptance-check.mjs

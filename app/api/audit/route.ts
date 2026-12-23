@@ -20,27 +20,31 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     const pageRaw = params.get("page") ?? "1";
     const pageSizeRaw = params.get("page_size") ?? "25";
-    if (!/^\d{1,6}$/.test(pageRaw) || !/^\d{1,3}$/.test(pageSizeRaw)) {
+    if (!/^\d{1,9}$/.test(pageRaw) || !/^\d{1,3}$/.test(pageSizeRaw)) {
       return NextResponse.json({ error: "Invalid audit pagination." }, { status: 400 });
     }
     const page = Number(pageRaw);
     const pageSize = Number(pageSizeRaw);
-    if (!Number.isSafeInteger(page) || page < 1 || page > 10000 || ![25, 50].includes(pageSize)) {
+    if (!Number.isSafeInteger(page) || page < 1 || (page - 1) * pageSize > 2_147_483_647 || ![25, 50].includes(pageSize)) {
       return NextResponse.json({ error: "Invalid audit pagination." }, { status: 400 });
     }
 
-    const moduleFilter = params.get("module");
-    const action = params.get("action");
-    const table = params.get("table");
-    const recordId = params.get("record_id");
-    const actorId = params.get("actor_id");
-    const from = params.get("from");
-    const to = params.get("to");
+    const scope = params.get("scope") ?? "all";
+    const search = params.get("q")?.trim() || null;
+    const moduleFilter = params.get("module") || null;
+    const action = params.get("action") || null;
+    const table = params.get("table") || null;
+    const recordId = params.get("record_id") || null;
+    const actorId = params.get("actor_id") || null;
+    const from = params.get("from") || null;
+    const to = params.get("to") || null;
 
-    if ((moduleFilter && !/^[a-z][a-z0-9_]{0,39}$/.test(moduleFilter)) ||
-        (action && (action.length > 80 || !/^[A-Za-z0-9_. -]+$/.test(action))) ||
-        (table && !/^[a-z][a-z0-9_]{0,62}$/.test(table)) ||
-        (recordId && recordId.length > 100) ||
+    if ((scope !== "all" && scope !== "administration") || (search && search.length > 150) ||
+        (scope === "administration" && moduleFilter && moduleFilter !== "settings_users" && moduleFilter !== "policy_settings") ||
+        (moduleFilter && !/^[a-z][a-z0-9_]{0,49}$/.test(moduleFilter)) ||
+        (action && (action.length > 50 || !/^[A-Za-z0-9_. -]+$/.test(action))) ||
+        (table && !/^[a-z][a-z0-9_]{0,99}$/.test(table)) ||
+        (recordId && !UUID_PATTERN.test(recordId)) ||
         (actorId && !UUID_PATTERN.test(actorId)) ||
         (from && !validDate(from)) || (to && !validDate(to)) ||
         (from && to && from > to) || to === "9999-12-31") {
@@ -48,31 +52,21 @@ export async function GET(request: Request) {
     }
 
     const supabase = await createClient();
-    const start = (page - 1) * pageSize;
-    let query = supabase
-      .from("audit_logs")
-      .select("id,user_id,action,module,table_name,record_id,description,created_at", { count: "exact" });
-
-    if (moduleFilter) query = query.eq("module", moduleFilter);
-    if (action) query = query.eq("action", action);
-    if (table) query = query.eq("table_name", table);
-    if (recordId) query = query.eq("record_id", recordId);
-    if (actorId) query = query.eq("user_id", actorId);
-    if (from) query = query.gte("created_at", `${from}T00:00:00.000Z`);
-    if (to) query = query.lt("created_at", new Date(new Date(`${to}T00:00:00.000Z`).getTime() + 86400000).toISOString());
-
-    const { data, error, count } = await query
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .range(start, start + pageSize - 1);
-    if (error) {
+    const { data, error } = await supabase.rpc("audit_register_page", {
+      p_scope: scope, p_offset: (page - 1) * pageSize, p_limit: pageSize, p_search: search,
+      p_module: moduleFilter, p_action: action, p_table: table, p_record_id: recordId,
+      p_actor_id: actorId, p_from: from, p_to: to,
+    });
+    if (error?.code === "42501") return NextResponse.json({ error: "You do not have permission to view audit records." }, { status: 403 });
+    if (error?.code === "22023") return NextResponse.json({ error: "One or more audit filters are invalid." }, { status: 400 });
+    if (error || !data || !Array.isArray(data.records) || !Array.isArray(data.modules)) {
       console.error("Audit register query failed.");
       return NextResponse.json({ error: "Unable to retrieve audit records." }, { status: 500 });
     }
 
     return NextResponse.json({
       success: true,
-      records: (data ?? []).map((row) => ({
+      records: data.records.map((row: Record<string, unknown>) => ({
         id: row.id,
         user_id: row.user_id,
         action: row.action,
@@ -84,8 +78,9 @@ export async function GET(request: Request) {
       })),
       page,
       page_size: pageSize,
-      total: count ?? 0,
-    });
+      total: data.total ?? 0,
+      modules: data.modules,
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     console.error("Audit register API failed.");
     return NextResponse.json({ error: "Unable to retrieve audit records." }, { status: 500 });

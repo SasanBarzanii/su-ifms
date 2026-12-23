@@ -29,9 +29,8 @@ export function ExchangeRatesRegister({
   const [currencyFilter, setCurrencyFilter] = useState("all");
   const [effectiveFrom, setEffectiveFrom] = useState("");
   const [effectiveTo, setEffectiveTo] = useState("");
-  const rateCurrencies = currencies.filter(
-    (currency) => currency.currency_code !== "IQD"
-  );
+  const [fromCurrency,setFromCurrency]=useState("");
+  const [targetCurrency,setTargetCurrency]=useState("");
   const visibleRates = filterExchangeRateRegisterRows(rates, {
     search, currency: currencyFilter, effectiveFrom, effectiveTo,
   });
@@ -49,17 +48,25 @@ export function ExchangeRatesRegister({
       )}
       {canManage && (
         <form onSubmit={onCreate} className="grid gap-3 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-2 xl:grid-cols-5">
-          <label className="text-sm">{t("Currency")}
-            <select name="currency_code" required defaultValue="USD" className="mt-1 w-full rounded-md border p-2">
-              {rateCurrencies.map((currency) => (
+          <label className="text-sm">{t("From currency")}
+            <select name="currency_code" required value={fromCurrency} onChange={e=>{setFromCurrency(e.target.value);if(e.target.value===targetCurrency)setTargetCurrency("");}} className="mt-1 w-full rounded-md border p-2">
+              <option value="">{t("Choose a currency")}</option>
+              {currencies.map((currency) => (
                 <option key={currency.currency_code} value={currency.currency_code}>
                   {currency.currency_code} · {currency.currency_name}
                 </option>
               ))}
             </select>
           </label>
-          <label className="text-sm">{t("Rate to IQD")}
-            <input name="rate_to_iqd" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,12})?" className="mt-1 w-full rounded-md border p-2" />
+          <label className="text-sm">{t("To currency")}
+            <select name="target_currency_code" required value={targetCurrency} onChange={e=>setTargetCurrency(e.target.value)} className="mt-1 w-full rounded-md border p-2">
+              <option value="">{t("Choose a currency")}</option>
+              {currencies.filter(currency=>currency.currency_code!==fromCurrency).map(currency=>
+                <option key={currency.currency_code} value={currency.currency_code}>{currency.currency_code} · {currency.currency_name}</option>)}
+            </select>
+          </label>
+          <label className="text-sm">{t("Conversion rate")}
+            <input name="conversion_rate" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,12})?" className="mt-1 w-full rounded-md border p-2" />
           </label>
           <label className="text-sm">{t("Rate type")}
             <input name="rate_type" required className="mt-1 w-full rounded-md border p-2" />
@@ -70,7 +77,7 @@ export function ExchangeRatesRegister({
           <label className="text-sm">{t("Effective date")}
             <input name="effective_date" type="date" required className="mt-1 w-full rounded-md border p-2" />
           </label>
-          <button disabled={rateCurrencies.length === 0} className="rounded-md bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 xl:col-span-5">
+          <button disabled={currencies.length<2||!fromCurrency||!targetCurrency} className="rounded-md bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 xl:col-span-5">
             {t("Record exchange-rate source")}
           </button>
         </form>
@@ -99,8 +106,10 @@ export function ExchangeRatesRegister({
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b text-slate-500">
-                <th className="p-3">{t("Currency")}</th>
-                <th className="p-3">{t("Rate to IQD")}</th>
+                <th className="p-3">{t("From currency")}</th>
+                <th className="p-3">{t("To currency")}</th>
+                <th className="p-3">{t("Conversion rate")}</th>
+                <th className="p-3">{t("Rate record ID")}</th>
                 <th className="p-3">{t("Rate type")}</th>
                 <th className="p-3">{t("Source")}</th>
                 <th className="p-3">{t("Effective date")}</th>
@@ -112,7 +121,9 @@ export function ExchangeRatesRegister({
               {visibleRates.map((rate) => (
                 <tr key={rate.id} className="border-b last:border-0">
                   <td className="p-3">{rate.currency_code}</td>
-                  <td className="p-3 font-mono">{rate.rate_to_iqd}</td>
+                  <td className="p-3"><bdi>{rate.target_currency_code??"IQD"}</bdi></td>
+                  <td className="p-3 font-mono"><bdi>{rate.conversion_rate??rate.rate_to_iqd}</bdi></td>
+                  <td className="p-3 select-all font-mono text-xs"><bdi>{rate.id}</bdi></td>
                   <td className="p-3">{rate.rate_type}</td>
                   <td className="p-3">{rate.source}</td>
                   <td className="p-3">{rate.effective_date}</td>

@@ -1,21 +1,28 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import Image from "next/image";
 import {
-  BRAND_ASSETS, BRAND_LANGUAGE_STORAGE_KEY, BRAND_WELCOME_DURATION_MS,
+  BRAND_ASSETS, BRAND_LANGUAGE_COOKIE, BRAND_LANGUAGE_STORAGE_KEY, BRAND_WELCOME_DURATION_MS,
   BRAND_WELCOME_STORAGE_KEY, brandCopy, normalizeBrandLanguage, type BrandLanguage,
 } from "@/src/lib/brand";
 
 const LANGUAGE_EVENT = "su-ifms:language-changed";
-let languageFallback: BrandLanguage = "EN";
+let languageFallback: BrandLanguage | null = null;
+const ServerBrandLanguage=createContext<BrandLanguage>("EN");
 
-function storedLanguage(): BrandLanguage {
+export function syncPortalDocumentLanguage(documentElement: Pick<HTMLElement,"lang"|"dir">,language:string) {
+ const {lang,dir}=brandCopy(language);
+ documentElement.lang=lang;
+ documentElement.dir=dir;
+}
+
+function storedLanguage(initialLanguage: BrandLanguage): BrandLanguage {
   try {
     const value = window.localStorage.getItem(BRAND_LANGUAGE_STORAGE_KEY);
-    return value === null ? languageFallback : normalizeBrandLanguage(value);
+    return value === null ? (languageFallback??initialLanguage) : normalizeBrandLanguage(value);
   } catch {
-    return languageFallback;
+    return languageFallback??initialLanguage;
   }
 }
 
@@ -29,12 +36,37 @@ function subscribeLanguage(onChange: () => void) {
 }
 
 export function useBrandLanguage(): BrandLanguage {
-  return useSyncExternalStore(subscribeLanguage, storedLanguage, () => "EN" as const);
+  const initialLanguage=useContext(ServerBrandLanguage);
+  return useSyncExternalStore(subscribeLanguage,()=>storedLanguage(initialLanguage),()=>initialLanguage);
+}
+
+function rememberDocumentPreference(language: BrandLanguage) {
+ try { document.cookie=`${BRAND_LANGUAGE_COOKIE}=${language}; Path=/; SameSite=Lax; Max-Age=31536000${location.protocol==="https:"?"; Secure":""}`; }
+ catch { /* Localization still works in this tab if cookies are unavailable. */ }
+}
+
+function PortalDocumentLanguageSync() {
+ const language=useBrandLanguage();
+ useEffect(()=>{
+  syncPortalDocumentLanguage(document.documentElement,language);
+  // Existing preferences stored before HTML localization also survive fresh SSR.
+  rememberDocumentPreference(language);
+ },[language]);
+ return null;
+}
+
+export function BrandLanguageDocument({initialLanguage,children}:{initialLanguage:BrandLanguage;children:ReactNode}) {
+ return <ServerBrandLanguage.Provider value={initialLanguage}><PortalDocumentLanguageSync/>{children}</ServerBrandLanguage.Provider>;
+
 }
 
 export function setBrandLanguage(value: string) {
   languageFallback = normalizeBrandLanguage(value);
   try { window.localStorage.setItem(BRAND_LANGUAGE_STORAGE_KEY, languageFallback); } catch { /* Keep this tab usable. */ }
+  try {
+    rememberDocumentPreference(languageFallback);
+    syncPortalDocumentLanguage(document.documentElement,languageFallback);
+  } catch { /* Keep the in-memory language and client rendering. */ }
   window.dispatchEvent(new Event(LANGUAGE_EVENT));
 }
 

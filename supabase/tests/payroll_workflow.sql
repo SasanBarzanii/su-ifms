@@ -144,13 +144,18 @@ DECLARE
  c uuid:='b2000000-0000-4000-8000-000000000003'; d uuid:='b2000000-0000-4000-8000-000000000004';
  u uuid:='b2000000-0000-4000-8000-000000000011'; v uuid:='b2000000-0000-4000-8000-000000000012';
  h uuid:='b2000000-0000-4000-8000-000000000021'; e uuid:='b2000000-0000-4000-8000-000000000031';
- e2 uuid:='b2000000-0000-4000-8000-000000000032'; p uuid; p2 uuid; z uuid; r uuid; attendance_correction uuid; separation uuid; adjustment uuid; entry uuid; efx jsonb; inp uuid; dud uuid; g uuid; m uuid; loan uuid; installment uuid; cfg jsonb; token uuid; id_ uuid; result jsonb; batch uuid:='b2000000-0000-4000-8000-000000000043';
+ e2 uuid:='b2000000-0000-4000-8000-000000000032'; p uuid; p2 uuid; z uuid; r uuid; probe_run uuid; probe_input uuid; probe_kind text; attendance_correction uuid; separation uuid; adjustment uuid; entry uuid; efx jsonb; inp uuid; dud uuid; g uuid; m uuid; loan uuid; installment uuid; cfg jsonb; token uuid; id_ uuid; result jsonb; batch uuid:='b2000000-0000-4000-8000-000000000043';
 BEGIN
  PERFORM set_config('request.jwt.claim.sub',a::text,true);
  PERFORM public.payroll_workspace(NULL,NULL);
  -- Approve the future separation before calculating the older run via ordinary database permissions.
  INSERT INTO public.hr_employee_separations(employee_id,separation_type,separation_reason,proposed_separation_date,resulting_employment_status)
-  VALUES(e,'synthetic-type','synthetic-reason',DATE '2085-01-01','synthetic-separated') RETURNING id INTO separation;
+  VALUES(e,'synthetic-type','synthetic-reason',DATE '2025-01-10','synthetic-separated') RETURNING id INTO separation;
+ PERFORM set_config('request.jwt.claim.sub',b::text,true);
+ INSERT INTO public.hr_employee_separation_decisions(separation_id,decision) VALUES(separation,'approved');
+ PERFORM set_config('request.jwt.claim.sub',a::text,true);
+ INSERT INTO public.hr_employee_separations(employee_id,separation_type,separation_reason,proposed_separation_date,resulting_employment_status)
+  VALUES(e2,'synthetic-type','synthetic-reason',DATE '2085-01-01','synthetic-separated') RETURNING id INTO separation;
  PERFORM set_config('request.jwt.claim.sub',b::text,true);
  INSERT INTO public.hr_employee_separation_decisions(separation_id,decision) VALUES(separation,'approved');
  PERFORM set_config('request.jwt.claim.sub',a::text,true);
@@ -194,7 +199,7 @@ BEGIN
   RAISE EXCEPTION 'Calculated unconfigured payroll';
  EXCEPTION WHEN check_violation THEN IF SQLERRM<>'payroll_policy_missing' THEN RAISE; END IF; END;
 
- cfg:='{"rounding_scale":2,"rounding_method":"half_up","proration":"calendar_days","attendance":"required","allow_recovery":true,
+ cfg:='{"rounding_scale":2,"rounding_method":"half_up","proration":"calendar_days","attendance":"required","attendance_required_run_kinds":["regular","supplementary","final"],"allow_recovery":true,
  "employment_types":["synthetic-type"],"employment_statuses":["synthetic-eligible"],"contract_required":false,"contract_statuses":[],
  "base_component_code":"BASE","components":[
  {"code":"BASE","label":"Synthetic base","kind":"earning","method":"fixed"},
@@ -205,6 +210,13 @@ BEGIN
  {"code":"EMPLOYER","label":"Synthetic contribution","kind":"employer_contribution","method":"progressive",
    "brackets":[{"up_to":"20","rate":"0.02"},{"up_to":null,"rate":"0.03"}]}
  ]}'::jsonb;
+ BEGIN
+  z:=(public.payroll_workflow(u,'draft_policy',jsonb_build_object('request_id',gen_random_uuid(),'effective_from','2025-01-01',
+       'currency_code','IQD','configuration',cfg-'attendance_required_run_kinds'))->>'id')::uuid;
+  PERFORM set_config('request.jwt.claim.sub',b::text,true);
+  PERFORM public.payroll_workflow(u,'approve_policy',jsonb_build_object('request_id',gen_random_uuid(),'policy_id',z));
+  RAISE EXCEPTION 'Attendance-required policy without a lineage scope could be approved';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'payroll_attendance_scope_required' THEN RAISE; END IF; END;
  z:=(public.payroll_workflow(u,'draft_policy',jsonb_build_object('request_id',gen_random_uuid(),'effective_from','2025-01-01',
        'currency_code','IQD','configuration',jsonb_set(cfg,'{rounding_scale}','3')))->>'id')::uuid;
  BEGIN
@@ -249,6 +261,23 @@ BEGIN
    PERFORM public.payroll_workflow(u,'calculate_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r));
    RAISE EXCEPTION 'Required Attendance coverage did not block calculation';
  EXCEPTION WHEN check_violation THEN IF SQLERRM<>'payroll_attendance_unready' THEN RAISE; END IF; END;
+ FOREACH probe_kind IN ARRAY ARRAY['supplementary','final'] LOOP
+  BEGIN
+   probe_run:=(public.payroll_workflow(u,'create_run',jsonb_build_object('request_id',gen_random_uuid(),'period_id',p,'currency_code','IQD','kind',probe_kind))->>'id')::uuid;
+   probe_input:=(public.payroll_workflow(u,'add_input',jsonb_build_object('request_id',gen_random_uuid(),'run_id',probe_run,'employee_id',e,
+    'component_code','EXTRA','effective_on','2025-01-02','amount','9.01','reference','SYN-PAYROLL-SCOPE'))->>'id')::uuid;
+   PERFORM set_config('request.jwt.claim.sub',b::text,true);
+   PERFORM public.payroll_workflow(u,'approve_input',jsonb_build_object('request_id',gen_random_uuid(),'run_id',probe_run,'input_id',probe_input));
+   PERFORM set_config('request.jwt.claim.sub',a::text,true);
+   BEGIN
+    PERFORM public.payroll_workflow(u,'calculate_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',probe_run));
+    RAISE EXCEPTION 'Explicitly scoped required attendance did not block % Payroll',probe_kind;
+   EXCEPTION WHEN check_violation THEN IF SQLERRM<>'payroll_attendance_unready' THEN RAISE; END IF; END;
+   PERFORM public.payroll_workflow(u,'attach_attendance',jsonb_build_object('request_id',gen_random_uuid(),'run_id',probe_run,'batch_id',batch));
+   PERFORM public.payroll_workflow(u,'calculate_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',probe_run));
+   RAISE EXCEPTION SQLSTATE 'P9998';
+  EXCEPTION WHEN SQLSTATE 'P9998' THEN NULL; END;
+ END LOOP;
  PERFORM public.payroll_workflow(u,'attach_attendance',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r,'batch_id',batch));
  installment:=(public.payroll_workspace(u,p)->'recovery_plans'->0->'installments'->0->>'id')::uuid;
  PERFORM public.payroll_workflow(u,'attach_recovery_installment',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r,'installment_id',installment));

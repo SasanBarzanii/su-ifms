@@ -2,7 +2,9 @@ import { isIsoDate } from "@/src/lib/journal-entry-validation";
 
 export type ExchangeRateInsert = {
   currency_code: string;
-  rate_to_iqd: string;
+  rate_to_iqd?: string;
+  target_currency_code?: string;
+  conversion_rate?: string;
   rate_type: string;
   source: string;
   effective_date: string;
@@ -25,6 +27,8 @@ export function validateExchangeRateInsert(body: unknown): ValidationResult {
   const allowedFields = new Set([
     "currency_code",
     "rate_to_iqd",
+    "target_currency_code",
+    "conversion_rate",
     "rate_type",
     "source",
     "effective_date",
@@ -33,21 +37,17 @@ export function validateExchangeRateInsert(body: unknown): ValidationResult {
     return { error: "Unsupported exchange-rate field." };
   }
 
-  if (
-    typeof input.currency_code !== "string" ||
-    !ISO_CURRENCY_CODE.test(input.currency_code) ||
-    input.currency_code === "IQD"
-  ) {
-    return { error: "A valid non-base currency code is required." };
+  const legacy = !Object.hasOwn(input,"target_currency_code") && !Object.hasOwn(input,"conversion_rate");
+  const target = legacy ? "IQD" : input.target_currency_code;
+  const value = legacy ? input.rate_to_iqd : input.conversion_rate;
+  if (typeof input.currency_code !== "string" || !ISO_CURRENCY_CODE.test(input.currency_code) ||
+      typeof target !== "string" || !ISO_CURRENCY_CODE.test(target) || input.currency_code === target ||
+      (!legacy && Object.hasOwn(input,"rate_to_iqd"))) {
+    return { error: "Choose two different valid currency codes." };
   }
-
   // Rates must remain decimal strings across JSON/API boundaries.
-  if (
-    typeof input.rate_to_iqd !== "string" ||
-    !RATE_DECIMAL.test(input.rate_to_iqd) ||
-    !/[1-9]/.test(input.rate_to_iqd)
-  ) {
-    return { error: "Rate to IQD must be a positive decimal string with at most 12 fractional digits." };
+  if (typeof value !== "string" || !RATE_DECIMAL.test(value) || !/[1-9]/.test(value)) {
+    return { error: "The conversion rate must be a positive decimal string with at most 12 fractional digits." };
   }
 
   if (typeof input.rate_type !== "string" || !input.rate_type.trim()) {
@@ -66,7 +66,8 @@ export function validateExchangeRateInsert(body: unknown): ValidationResult {
   return {
     data: {
       currency_code: input.currency_code,
-      rate_to_iqd: input.rate_to_iqd,
+      ...(legacy ? {rate_to_iqd:value} : target==="IQD"
+        ? {target_currency_code:target,rate_to_iqd:value} : {target_currency_code:target,conversion_rate:value}),
       rate_type: input.rate_type.trim(),
       source: input.source.trim(),
       effective_date: input.effective_date,

@@ -1,5 +1,6 @@
 "use client";
 
+import WorkforceEmployeePicker from "@/components/workforce-employee-picker";
 import { opsError, opsLocale, opsText } from "@/src/lib/operations-copy";
 import {useCallback,useEffect,useState} from "react";
 
@@ -108,7 +109,7 @@ export default function AttendanceHolidayCalendarsPanel({permissions,language}:{
   {canAssign?<form onSubmit={createAssignment} className="space-y-3 rounded-xl border bg-white p-5">
    <h4 className="font-semibold text-[#10294b]">{t.calendarAssignmentTitle}</h4>
    <div className="grid gap-3 sm:grid-cols-2">
-    <label className="text-xs font-medium text-slate-600">{t.employee}<select required value={assignmentEmployee} onChange={e=>setAssignmentEmployee(e.target.value)} className={input}><option value="">—</option>{employees.map(e=><option key={e.id} value={e.id}>{e.employee_number} · {e.full_name}</option>)}</select></label>
+    <label className="text-xs font-medium text-slate-600">{t.employee}<WorkforceEmployeePicker language={language} value={assignmentEmployee} onChange={id=>setAssignmentEmployee(id)} className={input}  fallback={employees.find(e=>e.id===assignmentEmployee)} /></label>
     <label className="text-xs font-medium text-slate-600">{t.calendar}<select required value={assignmentCalendar} onChange={e=>setAssignmentCalendar(e.target.value)} className={input}><option value="">—</option>{approvedCalendars.map(c=><option key={c.id} value={c.id}>{calendarName(c.id)}</option>)}</select></label>
     <label className="text-xs font-medium text-slate-600">{t.periodStart}<input required type="date" value={assignmentFrom} onChange={e=>setAssignmentFrom(e.target.value)} className={input}/></label>
     <label className="text-xs font-medium text-slate-600">{t.periodEnd}<input type="date" value={assignmentTo} onChange={e=>setAssignmentTo(e.target.value)} min={assignmentFrom||undefined} className={input}/></label>

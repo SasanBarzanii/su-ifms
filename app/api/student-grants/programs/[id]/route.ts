@@ -13,7 +13,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     }
     let body: { status?: unknown };
     try { body = await request.json() as { status?: unknown }; } catch { return NextResponse.json({ error: "Invalid request body." }, { status: 400 }); }
-    if (body.status !== "active" && body.status !== "closed") {
+    if (!body || (body.status !== "active" && body.status !== "closed")) {
       return NextResponse.json({ error: "Only activation or closure is supported." }, { status: 400 });
     }
     const supabase = await createClient();

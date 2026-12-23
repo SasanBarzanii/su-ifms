@@ -1,4 +1,5 @@
 "use client";
+import WorkforceEmployeePicker from "@/components/workforce-employee-picker";
 import { opsError, opsLocale } from "@/src/lib/operations-copy";
 import {useCallback,useEffect,useState} from "react";
 type Opt={value:string;label?:string;label_en?:string;label_ku?:string;label_ar?:string};
@@ -26,7 +27,7 @@ export default function HrProfessionalRecordsPanel({permissions,language="EN"}:{
   <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold text-[#10294b]">{t.title}</h3><p className="mt-1 text-xs text-slate-500">{t.hint}</p></div>{canCreate&&<button type="button" onClick={()=>setShow(v=>!v)} className="rounded-lg bg-[#10294b] px-3 py-2 text-sm text-white">{t.add}</button>}</div>
   {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{opsError(language, error, "Unable to complete action.")}</p>}{notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
   {show&&<form onSubmit={save} className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
-   <label className="text-xs">{t.employee}<select required className={input} value={form.employee_id} onChange={e=>setForm({...form,employee_id:e.target.value})}><option value="">—</option>{employees.map(e=><option key={e.id} value={e.id}>{e.employee_number} · {e.full_name}</option>)}</select></label>
+   <label className="text-xs">{t.employee}<WorkforceEmployeePicker language={language} value={form.employee_id} onChange={id=>setForm({...form,employee_id:id})} className={input} includeArchived fallback={employees.find(e=>e.id===form.employee_id)} /></label>
    <label className="text-xs">{t.category}<select required className={input} value={form.record_category} onChange={e=>setForm({...form,record_category:e.target.value})}><option value="">—</option>{options.map(o=><option key={o.value} value={o.value}>{label(o)}</option>)}</select></label>
    <label className="text-xs">{t.qual} / {t.training}<select className={input} value={form.record_type} onChange={e=>setForm({...form,record_type:e.target.value as "qualification"|"training",record_category:""})}><option value="qualification">{t.qual}</option><option value="training">{t.training}</option></select></label>
    <label className="text-xs">{t.recordTitle}<input required maxLength={200} className={input} value={form.title} onChange={e=>setForm({...form,title:e.target.value})}/></label>

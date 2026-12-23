@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/src/lib/supabase-server";
 import { requirePermission } from "@/src/lib/authorization";
+import { studentRegisterPage,studentRegisterSearch } from "@/src/lib/student-register-pagination";
 
 type Body = Record<string, unknown>;
 const text = (v: unknown, max: number) => typeof v === "string" && v.trim().length > 0 && v.trim().length <= max;
@@ -9,23 +10,44 @@ const date = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test
 const year = (v: unknown) => v === null || v === "" || (typeof v === "string" && /^\d{4}-\d{4}$/.test(v) && Number(v.slice(5)) === Number(v.slice(0,4)) + 1);
 const amount = (v: unknown) => v === null || v === "" || (typeof v === "string" && /^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/.test(v) && /[1-9]/.test(v));
 
-export async function GET() {
+export async function GET(request?: Request) {
   try {
     if (!(await requirePermission("student_grants", "view")) || !(await requirePermission("student_finance", "view"))) {
       return NextResponse.json({ error: "You do not have permission to view student grant records." }, { status: 403 });
     }
+    const search = request ? new URL(request.url).searchParams : new URLSearchParams();
+    const programmePage=studentRegisterPage(search.get("programPage")), awardPage=studentRegisterPage(search.get("awardPage"));
+    const paymentPage=studentRegisterPage(search.get("paymentPage"));
+    if (!programmePage||!awardPage||!paymentPage) return NextResponse.json({error:"Invalid grant register page."},{status:400});
+    const programmeTerm=studentRegisterSearch(search.get("programQ"));
+    const awardTerm=studentRegisterSearch(search.get("awardQ"));
+    const paymentTerm=studentRegisterSearch(search.get("paymentQ"));
+    const awardStatus=search.get("awardStatus");
+    if (awardStatus && !["pending","approved","rejected","suspended","completed","cancelled"].includes(awardStatus)) {
+      return NextResponse.json({error:"Invalid award status filter."},{status:400});
+    }
     const supabase = await createClient();
+    let programQuery=supabase.from("student_grant_programs").select("id,program_code,name,name_ku,name_ar,grant_type,funding_source,funding_organization,administration_mode,academic_year,payment_frequency,default_amount::text,currency,effective_from,effective_to,source_reference,status,created_at", {count:"exact"}).order("created_at", {ascending:false}).order("id", {ascending:false});
+    let awardQuery=supabase.from("student_grant_awards").select("id,program_id,student_id,enrollment_id,award_amount::text,currency,start_date,end_date,eligibility_category,eligibility_reference,approval_reference,status,created_by,created_at,decided_at,decision_reference,student_grant_programs(name,name_ku,name_ar,program_code,administration_mode,funding_source,payment_frequency),students(student_number,full_name,full_name_ku,full_name_ar)", {count:"exact"}).order("created_at", {ascending:false}).order("id", {ascending:false});
+    let paymentQuery=supabase.from("student_grant_disbursements").select("id,award_id,period_start,period_end,amount::text,currency,payment_date,payer_type,payment_channel,payment_reference,source_reference,funding_responsibility,recorded_at", {count:"exact"}).order("payment_date", {ascending:false}).order("id", {ascending:false});
+    if (programmeTerm) programQuery=programQuery.or(["program_code","name","name_ku","name_ar","funding_organization"].map(c=>c+".ilike.%"+programmeTerm+"%").join(","));
+    if (awardTerm) awardQuery=awardQuery.or(["approval_reference","eligibility_reference","eligibility_category"].map(c=>c+".ilike.%"+awardTerm+"%").join(","));
+    if (awardStatus) awardQuery=awardQuery.eq("status",awardStatus);
+    if (paymentTerm) paymentQuery=paymentQuery.or(["payment_reference","source_reference"].map(c=>c+".ilike.%"+paymentTerm+"%").join(","));
     const [programs, awards, disbursements, policyOptions] = await Promise.all([
-      supabase.from("student_grant_programs").select("id,program_code,name,name_ku,name_ar,grant_type,funding_source,funding_organization,administration_mode,academic_year,payment_frequency,default_amount,currency,effective_from,effective_to,source_reference,status,created_at").order("created_at", { ascending: false }).limit(250),
-      supabase.from("student_grant_awards").select("id,program_id,student_id,enrollment_id,award_amount,currency,start_date,end_date,eligibility_category,eligibility_reference,approval_reference,status,created_at,student_grant_programs(name,name_ku,name_ar,program_code,administration_mode,funding_source,payment_frequency),students(student_number,full_name,full_name_ku,full_name_ar)").order("created_at", { ascending: false }).limit(500),
-      supabase.from("student_grant_disbursements").select("id,award_id,period_start,period_end,amount,currency,payment_date,payer_type,payment_channel,payment_reference,source_reference,recorded_at").order("payment_date", { ascending: false }).limit(1000),
+      programQuery.range(programmePage.offset,programmePage.offset+programmePage.limit-1),
+      awardQuery.range(awardPage.offset,awardPage.offset+awardPage.limit-1),
+      paymentQuery.range(paymentPage.offset,paymentPage.offset+paymentPage.limit-1),
       supabase.rpc("student_grant_policy_options"),
     ]);
     if (programs.error || awards.error || disbursements.error || policyOptions.error) {
       console.error("Student grants register query failed.");
       return NextResponse.json({ error: "Unable to retrieve student grant records." }, { status: 500 });
     }
-    return NextResponse.json({ success: true, programs: programs.data ?? [], awards: awards.data ?? [], disbursements: disbursements.data ?? [], policyOptions: policyOptions.data ?? {} }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ success: true, programs: programs.data ?? [], awards: awards.data ?? [],
+      disbursements: disbursements.data ?? [], policyOptions: policyOptions.data ?? {},
+      counts: {program:programs.count??0,award:awards.count??0,payment:disbursements.count??0} },
+    { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Unable to load student grant records." }, { status: 500 });
   }
@@ -41,7 +63,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
     }
     const valid =
-      text(body.program_code, 40) && text(body.name, 200) &&
+      body && typeof body==="object" && text(body.program_code, 40) && text(body.name, 200) &&
       optionalText(body.name_ku, 200) && optionalText(body.name_ar, 200) &&
       text(body.grant_type, 80) && text(body.funding_source, 80) &&
       text(body.funding_organization, 200) && text(body.administration_mode, 80) &&

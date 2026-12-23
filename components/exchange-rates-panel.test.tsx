@@ -29,14 +29,17 @@ describe("Exchange-rate registry panel", () => {
     expect(markup).not.toMatch(/\b(current|approved|operational rate)\b/i);
   });
 
-  it("shows append controls only to rate managers and does not offer IQD as an FX rate", () => {
+  it("lets rate managers pick either direction explicitly without defaulting a base", () => {
     const markup = render({ currencies: [
       { currency_code: "IQD", currency_name: "Iraqi Dinar" }, currency,
     ], canManage: true });
     expect(markup).toContain("Record exchange-rate source");
     const recordCurrencyOptions = markup.match(/<select name="currency_code"[^>]*>(.*?)<\/select>/)?.[1] ?? "";
     expect(recordCurrencyOptions).toContain('value="USD"');
-    expect(recordCurrencyOptions).not.toContain('value="IQD"');
+    expect(recordCurrencyOptions).toContain('value="IQD"');
+    expect(recordCurrencyOptions).toContain('<option value="" selected="">');
+    expect(markup).toContain('name="target_currency_code"');
+    expect(markup).toContain('name="conversion_rate"');
     expect(markup).toContain('aria-label="Filter exchange-rate records by currency"');
     expect(render({ currencies: [currency] })).not.toContain("Record exchange-rate source");
   });

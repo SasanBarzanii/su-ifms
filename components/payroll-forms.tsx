@@ -72,6 +72,7 @@ export function ConfigurationDraft({ t, kind, employees, scales, currencies, pol
   const [lines, setLines] = useState<number[]>([0]);
   const [nextLine, setNextLine] = useState(1);
   const [useScale, setUseScale] = useState(false);
+  const [attendanceMode, setAttendanceMode] = useState("");
   const isPolicy = kind === "draft_policy";
   const isCompensation = kind === "draft_compensation";
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -102,7 +103,9 @@ export function ConfigurationDraft({ t, kind, employees, scales, currencies, pol
     const payload: PayrollRow = { currency_code: data.currency_code, effective_from: data.effective_from, effective_to: data.effective_to };
     if (isPolicy) {
       const list = (key: string) => String(data[key] ?? "").split(/[,\n،]/u).map(value => value.trim()).filter(Boolean);
-      payload.configuration = { rounding_scale: Number(data.rounding_scale), rounding_method: data.rounding_method,
+      const attendanceKinds = fd.getAll("attendance_required_run_kinds").map(String);
+      if (data.attendance === "required" && attendanceKinds.length === 0) { invalid(); return; }
+      payload.configuration = { attendance_required_run_kinds: data.attendance === "required" ? attendanceKinds : [], rounding_scale: Number(data.rounding_scale), rounding_method: data.rounding_method,
         proration: data.proration, attendance: data.attendance, employment_types: list("employment_types"),
         employment_statuses: list("employment_statuses"), contract_required: data.contract_required === "required",
         contract_statuses: list("contract_statuses"), base_component_code: data.base_component_code, components,
@@ -117,6 +120,7 @@ export function ConfigurationDraft({ t, kind, employees, scales, currencies, pol
       setLines([0]);
       setNextLine(1);
       setUseScale(false);
+      setAttendanceMode("");
     }
   }
   return <Disclosure title={t(kind)}>
@@ -133,7 +137,22 @@ export function ConfigurationDraft({ t, kind, employees, scales, currencies, pol
         <FieldInput field={{ name: "rounding_scale", label: "roundingScale", type: "number" }} t={t} />
         <FieldInput field={{ name: "rounding_method", label: "roundingMethod", options: choiceFields(t, ["half_up", "truncate", "ceiling", "floor"]) }} t={t} />
         <FieldInput field={{ name: "proration", label: "proration", options: choiceFields(t, ["calendar_days", "none"]) }} t={t} />
-        <FieldInput field={{ name: "attendance", label: "attendance", options: choiceFields(t, ["required", "optional"]) }} t={t} />
+        <label className="text-sm">{t("attendance")}
+          <select required name="attendance" className={payrollField} value={attendanceMode}
+            onChange={event => setAttendanceMode(event.target.value)}>
+            <option value="">—</option>
+            <option value="required">{t("required")}</option>
+            <option value="optional">{t("optional")}</option>
+          </select>
+        </label>
+        {attendanceMode === "required" && <fieldset className="space-y-1 rounded border p-2 sm:col-span-2">
+          <legend className="px-1 text-sm">{t("attendanceRequiredKinds")}</legend>
+          {(["regular", "supplementary", "final"] as const).map(runKind =>
+            <label key={runKind} className="inline-flex gap-2 pe-4 text-sm">
+              <input type="checkbox" name="attendance_required_run_kinds" value={runKind} />{t(runKind)}
+            </label>)}
+          <p className="text-xs text-slate-600">{t("attendanceRequiredKindsHelp")}</p>
+        </fieldset>}
         <FieldInput field={{ name: "employment_types", label: "employmentTypes" }} t={t} />
         <FieldInput field={{ name: "employment_statuses", label: "employmentStatuses" }} t={t} />
         <FieldInput field={{ name: "contract_required", label: "contractRequired", options: choiceFields(t, ["required", "optional"]) }} t={t} />

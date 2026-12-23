@@ -13,7 +13,7 @@ INSERT INTO public.institutional_policy_settings(setting_key,category,label,valu
  created_by,approved_by,approved_at,approval_reference) VALUES
  ('expenses.workflow','Expenses','Synthetic accrual options',
   '{"currencies":{"EUR":{"tax_percent":0,"fixed_fee":0,"high_approval_from":null,"reimbursement_max":null}},
-   "recognition":"accrual","rounding":"exact","invoice_match":"received","allow_partial_payments":true,
+   "recognition":"accrual","rounding":"exact","invoice_match":"order_optional","allow_partial_payments":true,
    "allow_prior_payment_date":false,"require_supporting_document":true,"require_reimbursement_evidence":true}',
   'json',CURRENT_DATE-1,1,'active','eeeeeeee-2000-4000-8000-000000000001','eeeeeeee-2000-4000-8000-000000000002',now(),'SYNTHETIC-2'),
  ('budget.options','Budget','Synthetic required expense control',
@@ -40,16 +40,22 @@ INSERT INTO private.budget_allocations(id,fiscal_year,account_id,currency,alloca
  VALUES('eeeeeeee-2000-4000-8000-000000000020',extract(year FROM CURRENT_DATE)::int,'eeeeeeee-2000-4000-8000-000000000010','EUR',500,1);
 INSERT INTO public.permissions(module,action,description) VALUES
  ('accounting','view','Synthetic correction test'),('accounting','create','Synthetic correction test'),
- ('accounting','approve','Synthetic correction test') ON CONFLICT(module,action) DO NOTHING;
+ ('accounting','approve','Synthetic correction test'),('procurement','view','Synthetic correction test'),
+ ('reports','view','Synthetic correction test'),('reports','view_procurement','Synthetic correction test') ON CONFLICT(module,action) DO NOTHING;
 INSERT INTO public.roles(name,description) VALUES ('expense-correction-makers-test','Synthetic expense correction roles');
 INSERT INTO public.role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
 WHERE r.name='expense-correction-makers-test' AND ((p.module='expenses' AND p.action IN
  ('view','create','submit','approve','pay','confirm_payment','request_correction','decide_correction','record_correction','confirm_correction'))
- OR (p.module='accounting' AND p.action IN ('view','create','approve')));
+ OR (p.module='accounting' AND p.action IN ('view','create','approve'))
+ OR (p.module,p.action) IN (('procurement','view'),('reports','view'),('reports','view_procurement')));
 INSERT INTO public.user_roles(user_id,role_id)
  SELECT u.id,r.id FROM auth.users u JOIN public.roles r ON r.name='expense-correction-makers-test'
  WHERE u.email LIKE 'expense-correction-%@example.invalid' AND u.email<>'expense-correction-4@example.invalid';
+
+INSERT INTO public.suppliers(id,supplier_code,supplier_name,created_by)
+VALUES('eeeeeeee-2000-4000-8000-000000000099','SYN-CORR-SUPPLIER','Synthetic expense correction supplier',
+ 'eeeeeeee-2000-4000-8000-000000000001');
 
 -- Invalid active policy must not be approved. Fixture tests missing policy before installing an approved version.
 DO $policy$
@@ -69,8 +75,8 @@ SELECT set_config('request.jwt.claim.sub','eeeeeeee-2000-4000-8000-000000000001'
 DO $before_policy$
 DECLARE expense uuid; payment uuid; maker text:='eeeeeeee-2000-4000-8000-000000000001'; checker text:='eeeeeeee-2000-4000-8000-000000000002';
 BEGIN
- expense:=public.create_configured_expense_record('SYN-CORRECTION-EXP','direct','Utilities','Synthetic expense record',CURRENT_DATE,NULL,
-   100,'EUR',NULL,NULL,NULL,'SYN-EVIDENCE','eeeeeeee-2000-4000-8000-000000000020');
+ expense:=public.create_configured_expense_record('SYN-CORRECTION-EXP','supplier_invoice','Utilities','Synthetic expense record',CURRENT_DATE,NULL,
+   100,'EUR','eeeeeeee-2000-4000-8000-000000000099',NULL,'SYN-CORR-INVOICE','SYN-EVIDENCE','eeeeeeee-2000-4000-8000-000000000020');
  PERFORM public.transition_expense_record(expense,'submit',NULL);
  PERFORM set_config('request.jwt.claim.sub',checker,true);
  PERFORM public.transition_expense_record(expense,'approve',NULL);
@@ -105,7 +111,7 @@ DECLARE
  maker text:='eeeeeeee-2000-4000-8000-000000000001'; checker text:='eeeeeeee-2000-4000-8000-000000000002';
  settler text:='eeeeeeee-2000-4000-8000-000000000003'; outsider text:='eeeeeeee-2000-4000-8000-000000000004';
  expense uuid; payment uuid; recovery uuid; reissue uuid; replacement uuid; rejected uuid; failed uuid; original_gl uuid; recognition_gl uuid;
- returned_gl uuid; released_gl uuid; reissue_gl uuid; retry jsonb; data jsonb; payload jsonb; ref jsonb;
+ returned_gl uuid; released_gl uuid; reissue_gl uuid; replacement_gl uuid; retry jsonb; data jsonb; payload jsonb; ref jsonb; report jsonb;
 BEGIN
  PERFORM set_config('request.jwt.claim.sub',maker,true);
  SELECT id INTO STRICT expense FROM public.expense_records WHERE reference_number='SYN-CORRECTION-EXP';
@@ -241,7 +247,22 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',checker,true);
  UPDATE public.journal_entries SET status='posted' WHERE id=reissue_gl;
  PERFORM set_config('request.jwt.claim.sub',maker,true);
- PERFORM public.generate_source_journal('expense_payment',replacement);
+ replacement_gl:=public.generate_source_journal('expense_payment',replacement);
+ report:=public.get_operational_report_page(26,jsonb_build_object('start_date',CURRENT_DATE,'end_date',CURRENT_DATE),10,0);
+ IF (report->>'count')::int IS DISTINCT FROM 4
+    OR (report->'totals'->'source_by_currency'->>'EUR')::numeric IS DISTINCT FROM 40
+    OR (report->'totals'->'posted_by_currency'->>'EUR')::numeric IS DISTINCT FROM 0
+    OR (SELECT count(*) FROM jsonb_array_elements(report->'rows') x WHERE x->>'event'='confirmed_return' AND (x->>'amount')::numeric<0)<>2 THEN
+  RAISE EXCEPTION 'Supplier settlement report did not reconcile signed returns and the unposted replacement: %',report;
+ END IF;
+ UPDATE public.journal_entries SET status='submitted' WHERE id=replacement_gl;
+ PERFORM set_config('request.jwt.claim.sub',checker,true);
+ UPDATE public.journal_entries SET status='posted' WHERE id=replacement_gl;
+ PERFORM set_config('request.jwt.claim.sub',maker,true);
+ report:=public.get_operational_report_page(26,jsonb_build_object('start_date',CURRENT_DATE,'end_date',CURRENT_DATE),10,0);
+ IF (report->'totals'->'posted_by_currency'->>'EUR')::numeric IS DISTINCT FROM 40 THEN
+  RAISE EXCEPTION 'Supplier posted cash did not reconcile after replacement, recovery, and separately confirmed returns';
+ END IF;
  data:=public.read_expense_corrections(expense,payment,0);
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(data->'corrections') a
   WHERE a->>'id'=reissue::text AND a->>'replacement_confirmed'='40.00'

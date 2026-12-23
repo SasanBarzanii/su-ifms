@@ -1,26 +1,47 @@
 import {NextResponse} from "next/server";
 import {createClient} from "@/src/lib/supabase-server";
+import {studentRegisterPage,studentRegisterSearch} from "@/src/lib/student-register-pagination";
 import {requirePermission} from "@/src/lib/authorization";
 const uuid=(v:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v),fail=(error:string,status=400)=>NextResponse.json({error},{status});
 export async function GET(request:Request){
  try{
   if(!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Tuition and student finance view permissions required.",403);
-  const u=new URL(request.url),db=await createClient(),q=(u.searchParams.get("q")||"").trim().slice(0,80),policyDate=u.searchParams.get("policy_date")||new Date().toISOString().slice(0,10),studentSearch=q.replace(/[^\p{L}\p{N}\s_-]/gu,"").trim();
+  const {searchParams:params}=new URL(request.url),db=await createClient();
+  const selection=params.get("selection_student_id");
+  if(selection!==null){
+   const plans=studentRegisterPage(params.get("choice_page"));
+   if(!uuid(selection)||!plans)return fail("Invalid assessment selection.");
+   if(!(await requirePermission("tuition","create_accounts")))return fail("Assessment permission required.",403);
+   const {data,error}=await db.rpc("get_tuition_assessment_choices",{p_student:selection,p_plan_offset:plans.offset,p_plan_limit:plans.limit});
+   if(error)return fail("Unable to load effective fees and plans.",error.code==="42501"?403:500);
+   return NextResponse.json({schedule:data?.schedule??null,plans:data?.plans??[],count:data?.plan_count??0});
+  }
+  const installmentPage=studentRegisterPage(params.get("installment_page")),receiptPage=studentRegisterPage(params.get("receipt_page"));
+  const studentPage=studentRegisterPage(params.get("student_page")),schedulePage=studentRegisterPage(params.get("schedule_page")),planPage=studentRegisterPage(params.get("plan_page"));
+  if(!installmentPage||!receiptPage||!studentPage||!schedulePage||!planPage)return fail("Invalid register page.");
+  const q=(params.get("q")||"").trim().slice(0,80),policyDate=params.get("policy_date")||new Date().toISOString().slice(0,10);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(policyDate)||Number.isNaN(new Date(policyDate+"T00:00:00Z").getTime())||new Date(policyDate+"T00:00:00Z").toISOString().slice(0,10)!==policyDate)return fail("Invalid tuition policy date.",400);
-  const studentsQuery=db.from("students").select("id,student_number,full_name,full_name_ku,full_name_ar,student_enrollments(id,academic_year,faculty_name,department_name,study_level,study_mode,enrollment_start_date,is_current)").is("archived_at",null).order("student_number");
-  if(studentSearch)studentsQuery.or("student_number.ilike.%"+studentSearch+"%,full_name.ilike.%"+studentSearch+"%,full_name_ku.ilike.%"+studentSearch+"%,full_name_ar.ilike.%"+studentSearch+"%");
+  const studentsQuery=db.from("students").select("id,student_number,full_name,full_name_ku,full_name_ar,student_enrollments!inner(id,academic_year,faculty_name,department_name,study_level,study_mode,enrollment_start_date,is_current)",{count:"exact"}).is("archived_at",null).eq("student_enrollments.is_current",true).order("student_number").order("id");
+  const schedulesQuery=db.from("tuition_fee_schedules").select("id,academic_year,faculty_name,department_name,study_level,study_mode,annual_fee,currency,currency_policy_setting_id,version,status,effective_from,effective_to,approval_reference,approved_by,approved_at",{count:"exact"}).order("effective_from",{ascending:false}).order("version",{ascending:false}).order("id");
+  const plansQuery=db.from("tuition_installment_plans").select("id,name,academic_year,status,approved_by,approved_at,approval_reference,source_reference,series_id,version_no,supersedes_plan_id,effective_from,effective_to,tuition_installment_plan_lines(sequence_no,percentage,due_date,label)",{count:"exact"}).order("academic_year",{ascending:false}).order("effective_from",{ascending:false}).order("version_no",{ascending:false}).order("id");
+  const studentSearch=studentRegisterSearch(params.get("student_q")),scheduleSearch=studentRegisterSearch(params.get("schedule_q")),planSearch=studentRegisterSearch(params.get("plan_q"));
+  if(studentSearch)studentsQuery.or(["student_number","full_name","full_name_ku","full_name_ar"].map(column=>column+".ilike.%"+studentSearch+"%").join(","));
+  if(scheduleSearch)schedulesQuery.or(["academic_year","faculty_name","department_name","study_level","study_mode"].map(column=>column+".ilike.%"+scheduleSearch+"%").join(","));
+  if(planSearch)plansQuery.or(["academic_year","name","source_reference"].map(column=>column+".ilike.%"+planSearch+"%").join(","));
   const [r,s,f,p,receiptRegister,policy,adjustmentRequests,paymentCorrectionRequests]=await Promise.all([
-   db.rpc("get_tuition_register",{p_query:q||null,p_year:u.searchParams.get("year"),p_mode:u.searchParams.get("mode"),p_status:u.searchParams.get("status"),p_start:u.searchParams.get("start_date"),p_end:u.searchParams.get("end_date")}),
-   studentsQuery.limit(100),
-   db.from("tuition_fee_schedules").select("id,academic_year,faculty_name,department_name,study_level,study_mode,annual_fee,currency,currency_policy_setting_id,version,status,effective_from,effective_to,approval_reference,approved_by,approved_at").limit(500),
-   db.from("tuition_installment_plans").select("id,name,academic_year,status,approved_by,approved_at,approval_reference,source_reference,series_id,version_no,supersedes_plan_id,effective_from,effective_to,tuition_installment_plan_lines(sequence_no,percentage,due_date,label)").order("academic_year").order("name").order("version_no").limit(200),
-   db.rpc("get_tuition_receipt_register",{p_query:q||null,p_year:u.searchParams.get("year"),p_start:u.searchParams.get("start_date"),p_end:u.searchParams.get("end_date")}),
+   db.rpc("get_tuition_register_page",{p_query:q||null,p_year:params.get("year"),p_mode:params.get("mode"),p_status:params.get("status"),p_start:params.get("start_date"),p_end:params.get("end_date"),p_offset:installmentPage.offset,p_limit:installmentPage.limit}),
+   studentsQuery.range(studentPage.offset,studentPage.offset+studentPage.limit-1),
+   schedulesQuery.range(schedulePage.offset,schedulePage.offset+schedulePage.limit-1),
+   plansQuery.range(planPage.offset,planPage.offset+planPage.limit-1),
+   db.rpc("get_tuition_receipt_register_page",{p_query:(params.get("receipt_q")||q).trim().slice(0,80)||null,p_year:params.get("year"),p_start:params.get("start_date"),p_end:params.get("end_date"),p_offset:receiptPage.offset,p_limit:receiptPage.limit}),
    db.rpc("tuition_policy_options",{p_on_date:policyDate}),
    db.rpc("get_tuition_adjustment_requests",{p_status:"pending"}),
    db.rpc("get_tuition_payment_correction_requests",{p_status:null})
   ]);
   if(r.error||s.error||f.error||p.error||receiptRegister.error||policy.error||adjustmentRequests.error||paymentCorrectionRequests.error)return fail("Unable to load tuition records, requests or effective policy options.",500);
-  return NextResponse.json({success:true,rows:r.data?.rows??[],students:s.data??[],schedules:f.data??[],plans:p.data??[],receipts:receiptRegister.data?.rows??[],policyOptions:policy.data??{},adjustmentRequests:adjustmentRequests.data??[],paymentCorrectionRequests:paymentCorrectionRequests.data?.rows??[]});
+  return NextResponse.json({success:true,rows:r.data?.rows??[],students:s.data??[],schedules:f.data??[],plans:p.data??[],receipts:receiptRegister.data?.rows??[],policyOptions:policy.data??{},adjustmentRequests:adjustmentRequests.data??[],paymentCorrectionRequests:paymentCorrectionRequests.data?.rows??[],
+   counts:{installments:r.data?.count??0,students:s.count??0,schedules:f.count??0,plans:p.count??0,receipts:receiptRegister.data?.count??0}});
+
  }catch{return fail("Unable to load tuition records.",500);}
 }
 export async function POST(request:Request){
@@ -72,6 +93,6 @@ export async function POST(request:Request){
   if(!uuid(s("id")))return fail("Invalid correction request.");
   r=await db.rpc("cancel_tuition_payment_correction",{p_request:s("id")});break;
  default:return fail("Unknown tuition action.");}
- if(r.error){if(b.action==="schedule"&&r.error.code==="PA001")return fail("No approved Student Finance academic options apply on this date. Configure and approve them in Institutional Configuration.");if(b.action==="schedule"&&r.error.code==="PA002")return fail("Select a study level and study mode approved for the effective date.");if(r.error.code==="42501")return fail("Not authorized.",403);if(r.error.code==="23505")return fail(b.action==="payment"?"This payment request was already recorded with different details. Check the receipt register before retrying.":"Tuition record already exists.",409);return fail("Tuition action failed validation.");}return NextResponse.json({success:true,id:r.data});
+ if(r.error){if(b.action==="payment"&&r.error.code==="PA004")return fail("Review the legacy future-dated receipt before collecting this installment.");if(b.action==="payment"&&r.error.code==="PA003")return fail("Actual tuition receipts cannot be dated in the future.");if(b.action==="schedule"&&r.error.code==="PA001")return fail("No approved Student Finance academic options apply on this date. Configure and approve them in Institutional Configuration.");if(b.action==="schedule"&&r.error.code==="PA002")return fail("Select a study level and study mode approved for the effective date.");if(r.error.code==="42501")return fail("Not authorized.",403);if(r.error.code==="23505")return fail(b.action==="payment"?"This payment request was already recorded with different details. Check the receipt register before retrying.":"Tuition record already exists.",409);return fail("Tuition action failed validation.");}return NextResponse.json({success:true,id:r.data});
  }catch{return fail("Unable to complete tuition action.",500);}
 }

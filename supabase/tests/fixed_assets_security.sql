@@ -70,7 +70,7 @@ INSERT INTO public.roles(name,description) VALUES('fixed-assets-checker-test-rol
 INSERT INTO public.role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
 WHERE (r.name='fixed-assets-test-role' AND (p.module,p.action) IN
- (('assets','manage_lifecycle'),('assets','approve_lifecycle'),('accounting','view'),('accounting','create'),('accounting','approve')))
+ (('assets','manage_lifecycle'),('assets','approve_lifecycle'),('accounting','view'),('accounting','create'),('accounting','approve'),('reports','view'),('reports','view_assets')))
  OR (r.name='fixed-assets-checker-test-role' AND (p.module,p.action) IN
  (('assets','view'),('assets','approve_lifecycle'),('accounting','view'),('accounting','approve')));
 INSERT INTO public.user_roles(user_id,role_id)
@@ -84,7 +84,8 @@ DECLARE
  v_id uuid; v_monthly text; v_accumulated text; v_book text; v_status text; v_count integer;
  maker uuid:='bbbbbbbb-4000-4000-8000-000000000001';
  checker uuid:='bbbbbbbb-4000-4000-8000-000000000003';
- request_id uuid; journal uuid; source_id uuid; ledger jsonb;
+ request_id uuid; journal uuid; source_id uuid; ledger jsonb; report jsonb; report_no integer;
+ q1 jsonb:='{"start_date":"2026-01-01","end_date":"2026-03-31"}';
 BEGIN
  IF NOT public.has_permission('assets','create') OR NOT public.has_permission('assets','view') THEN
   RAISE EXCEPTION 'Fixed asset test permissions are missing';
@@ -197,6 +198,12 @@ BEGIN
  UPDATE public.journal_entries SET status='posted' WHERE id=journal;
  PERFORM set_config('request.jwt.claim.sub',maker::text,true);
 
+ report:=public.get_operational_report_page(49,q1,100,0);
+ IF NOT EXISTS (SELECT FROM jsonb_array_elements(report->'rows') x WHERE x->>'asset_tag'='LOCAL-ASSET-001'
+   AND x->>'location'='New location') THEN
+  RAISE EXCEPTION 'The active asset location register did not show the authorized transfer';
+ END IF;
+
  request_id:=public.request_asset_lifecycle(v_id,'dispose',jsonb_build_object(
   'event_date','2026-03-15','proceeds','50.00','reason','Synthetic sale','evidence','SALE-EVIDENCE','request_id',gen_random_uuid()));
  PERFORM set_config('request.jwt.claim.sub',checker::text,true);
@@ -226,6 +233,38 @@ BEGIN
  END IF;
  SELECT status INTO v_status FROM public.fixed_assets WHERE id=v_id;
  IF v_status<>'disposed' THEN RAISE EXCEPTION 'Asset disposal did not change status'; END IF;
+ -- Independent asset and accounting approval does not itself grant Financial Reports access.
+ BEGIN
+  PERFORM public.get_operational_report_page(49,q1,100,0);
+  RAISE EXCEPTION 'Asset approver without reporting capabilities opened an asset report';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ report:=public.get_operational_report_page(49,q1,100,0);
+ IF (report->>'count')::integer IS DISTINCT FROM 0 THEN
+  RAISE EXCEPTION 'The active asset location register included a disposed asset: %',report;
+ END IF;
+ FOREACH report_no IN ARRAY ARRAY[44,47] LOOP
+  report:=public.get_operational_report_page(report_no,q1,100,0);
+  IF NOT EXISTS (SELECT FROM jsonb_array_elements(report->'rows') x WHERE x->>'asset_tag'='LOCAL-ASSET-001'
+    AND x->>'currency'='EUR' AND (x->>'acquisition_cost')::numeric=1000) THEN
+   RAISE EXCEPTION 'Asset acquisition evidence did not match report %: %',report_no,report;
+  END IF;
+ END LOOP;
+ report:=public.get_operational_report_page(45,'{"start_date":"2026-02-28","end_date":"2026-02-28"}',100,0);
+ IF NOT EXISTS (SELECT FROM jsonb_array_elements(report->'rows') x WHERE x->>'asset_tag'='LOCAL-ASSET-001'
+   AND (x->>'carrying_amount')::numeric=910 AND (x->>'accumulated_depreciation')::numeric=90) THEN
+  RAISE EXCEPTION 'Later disposal changed the historical carrying value: %',report;
+ END IF;
+ report:=public.get_operational_report_page(45,q1,100,0);
+ IF (report->>'count')::integer IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'Disposed assets still have carrying value: %',report; END IF;
+ report:=public.get_operational_report_page(46,q1,100,0);
+ IF (report->>'count')::integer IS DISTINCT FROM 2 OR (SELECT sum((x->>'amount')::numeric) FROM jsonb_array_elements(report->'rows') x) IS DISTINCT FROM 180 THEN
+  RAISE EXCEPTION 'Depreciation report did not reconcile to the two effective postings: %',report;
+ END IF;
+ report:=public.get_operational_report_page(48,q1,100,0);
+ IF (report->>'count')::integer IS DISTINCT FROM 1 OR (report->'rows'->0->>'disposal_proceeds')::numeric IS DISTINCT FROM 50 THEN
+  RAISE EXCEPTION 'Disposal proceeds did not reconcile to the approved asset disposal: %',report;
+ END IF;
  IF has_column_privilege('authenticated','public.fixed_assets','status','UPDATE') THEN
   RAISE EXCEPTION 'Authenticated client can directly change asset status';
  END IF;
