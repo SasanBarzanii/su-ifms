@@ -5,9 +5,15 @@ SELECT ('b2000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,'authenticated',
  'synthetic-payroll-'||i||'@example.invalid','','{}','{}',now(),now()
 FROM generate_series(1,4) i;
 
+INSERT INTO public.permissions(module,action,description) VALUES
+ ('accounting','view','Synthetic'),('accounting','create','Synthetic'),('accounting','approve','Synthetic'),
+ ('hr','view','Synthetic'),('hr','view_separations','Synthetic'),('hr','manage_separations','Synthetic'),('hr','approve_separations','Synthetic')
+ ON CONFLICT(module,action) DO NOTHING;
 INSERT INTO public.roles(name,description) VALUES ('synthetic-payroll-workflow','Synthetic payroll roles');
 INSERT INTO public.role_permissions(role_id,permission_id)
-SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p WHERE r.name='synthetic-payroll-workflow' AND p.module='payroll';
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p WHERE r.name='synthetic-payroll-workflow' AND (p.module='payroll' OR (p.module='accounting' AND p.action IN ('view','create','approve')) OR
+   (p.module='hr' AND p.action IN ('view','view_separations','manage_separations','approve_separations')) OR
+   (p.module='attendance' AND p.action IN ('view','correct','approve_corrections','export_financial_impacts')));
 INSERT INTO public.user_roles(user_id,role_id)
 SELECT ('b2000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,r.id FROM generate_series(1,4) i
 JOIN public.roles r ON r.name='synthetic-payroll-workflow';
@@ -19,6 +25,48 @@ INSERT INTO public.organizational_units(id)
 INSERT INTO public.organizational_unit_versions(organizational_unit_id,organizational_unit_type_id,unit_code,unit_name)
  VALUES ('b2000000-0000-4000-8000-000000000011','b2000000-0000-4000-8000-000000000010','SYN-PAYROLL-A','Synthetic payroll scope A'),
         ('b2000000-0000-4000-8000-000000000012','b2000000-0000-4000-8000-000000000010','SYN-PAYROLL-B','Synthetic payroll scope B');
+
+-- Finance configuration is a rollback-only fixture, not a university policy default.
+INSERT INTO public.chart_of_accounts(id,account_code,account_name,account_type,normal_balance,is_postable,is_active) VALUES
+ ('b2000000-0000-4000-8000-000000000050','SYN-PW-SAL','Salary','expense','debit',true,true),
+ ('b2000000-0000-4000-8000-000000000051','SYN-PW-PAY','Payroll payable','liability','credit',true,true),
+ ('b2000000-0000-4000-8000-000000000052','SYN-PW-TAX','Tax payable','liability','credit',true,true),
+ ('b2000000-0000-4000-8000-000000000053','SYN-PW-CON','Employer contribution payable','liability','credit',true,true),
+ ('b2000000-0000-4000-8000-000000000054','SYN-PW-CASH','Settlement cash','asset','debit',true,true),
+ ('b2000000-0000-4000-8000-000000000055','SYN-PW-REC','Advance receivable','asset','debit',true,true);
+INSERT INTO public.accounting_periods(id,period_name,financial_year,period_type,start_date,end_date,status)
+VALUES('b2000000-0000-4000-8000-000000000056','Synthetic Payroll RPC Finance',extract(year FROM CURRENT_DATE)::text,
+ 'annual',CURRENT_DATE,CURRENT_DATE,'open');
+
+INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,
+ created_by,approved_by,approved_at,approval_reference)
+VALUES ('payroll.accounting_mappings','Payroll','Synthetic payroll RPC policy',
+ '{"ledger_currency":"IQD","posting_date_rule":"source_date","mappings":[{
+   "organizational_unit_id":"b2000000-0000-4000-8000-000000000011","currency":"IQD","budget_control":"disabled",
+   "cash_account_id":"b2000000-0000-4000-8000-000000000054","net_payable_account_id":"b2000000-0000-4000-8000-000000000051",
+   "components":{"BASE":{"kind":"earning","expense_account_id":"b2000000-0000-4000-8000-000000000050"},
+   "EXTRA":{"kind":"earning","expense_account_id":"b2000000-0000-4000-8000-000000000050"},
+   "DEDUCT":{"kind":"deduction","liability_account_id":"b2000000-0000-4000-8000-000000000052"},
+   "UNPAID":{"kind":"deduction","liability_account_id":"b2000000-0000-4000-8000-000000000052"},
+   "RECOVERY":{"kind":"deduction","liability_account_id":"b2000000-0000-4000-8000-000000000055"},
+   "EMPLOYER":{"kind":"employer_contribution","expense_account_id":"b2000000-0000-4000-8000-000000000050",
+               "liability_account_id":"b2000000-0000-4000-8000-000000000053"}}}]}',
+ 'json',CURRENT_DATE,1,'active','b2000000-0000-4000-8000-000000000001',
+ 'b2000000-0000-4000-8000-000000000002',now(),'SYN-PW-MAPPING');
+
+INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,
+ created_by,approved_by,approved_at,approval_reference)
+VALUES ('hr.options','HR','Synthetic historical employment policy',
+ '{"employment_types":[{"value":"synthetic-type"}],"employment_statuses":[{"value":"synthetic-eligible"},{"value":"synthetic-separated"}],
+   "separation_types":[{"value":"synthetic-type"}],"separation_reasons":[{"value":"synthetic-reason"}],
+   "job_titles":[],"contract_types":[],"contract_statuses":[]}',
+ 'json','2024-01-01',1,'active','b2000000-0000-4000-8000-000000000001',
+ 'b2000000-0000-4000-8000-000000000002',now(),'SYN-PW-HR'),
+ ('attendance.options','Attendance','Synthetic attendance correction options',
+ '{"schedule_types":[],"shift_types":[],"holiday_types":[],"weekdays":[],"event_sources":[],"rounding_methods":[],"break_policies":[],"time_zones":[],"manual_attendance_allowed":true,"attendance_approval_required":false,"attendance_statuses":[
+    {"value":"synthetic-absence","session_requirement":"forbidden"},{"value":"synthetic-corrected","session_requirement":"optional"}]}',
+ 'json','2024-01-01',1,'active','b2000000-0000-4000-8000-000000000001',
+ 'b2000000-0000-4000-8000-000000000002',now(),'SYN-PW-ATTENDANCE');
 
 -- Source fixtures are deliberately synthetic; HR policy enforcement has its own tests.
 -- Disable source-insert triggers only during import of approved fixture facts, not during Payroll execution.
@@ -68,10 +116,15 @@ INSERT INTO public.attendance_payroll_handoff_items(batch_id,period_id,period_ve
  impact_decision_id,impact_approved_by,impact_approved_at,source_mode,source_snapshot)
 SELECT 'b2000000-0000-4000-8000-000000000043','b2000000-0000-4000-8000-000000000041',1,'2025-01-01','2025-01-10',
  'b2000000-0000-4000-8000-000000000042','b2000000-0000-4000-8000-000000000002',now(),gen_random_uuid(),gen_random_uuid(),
- 'b2000000-0000-4000-8000-000000000031','SYN-PAY-001',DATE '2025-01-01'+i,'synthetic-unpaid',0.015,'IQD',
+ 'b2000000-0000-4000-8000-000000000031','SYN-PAY-001',DATE '2025-01-01'+i,'synthetic-unpaid',i*0.01,'IQD',
  gen_random_uuid(),gen_random_uuid(),'b2000000-0000-4000-8000-000000000002',now(),gen_random_uuid(),
  'b2000000-0000-4000-8000-000000000002',now(),'manual','{}'
 FROM generate_series(1,2) i;
+INSERT INTO public.attendance_daily_records(id,employee_id,attendance_date,version,attendance_status,
+  policy_setting_id,approval_required,created_by)
+ SELECT 'b2000000-0000-4000-8000-000000000047','b2000000-0000-4000-8000-000000000031',DATE '2025-01-02',
+  1,'synthetic-absence',id,false,'b2000000-0000-4000-8000-000000000001'
+ FROM public.institutional_policy_settings WHERE setting_key='attendance.options';
 SET LOCAL session_replication_role=origin;
 
 DO $$
@@ -91,10 +144,16 @@ DECLARE
  c uuid:='b2000000-0000-4000-8000-000000000003'; d uuid:='b2000000-0000-4000-8000-000000000004';
  u uuid:='b2000000-0000-4000-8000-000000000011'; v uuid:='b2000000-0000-4000-8000-000000000012';
  h uuid:='b2000000-0000-4000-8000-000000000021'; e uuid:='b2000000-0000-4000-8000-000000000031';
- e2 uuid:='b2000000-0000-4000-8000-000000000032'; p uuid; p2 uuid; z uuid; r uuid; inp uuid; dud uuid; g uuid; m uuid; loan uuid; installment uuid; cfg jsonb; token uuid; id_ uuid; result jsonb; batch uuid:='b2000000-0000-4000-8000-000000000043';
+ e2 uuid:='b2000000-0000-4000-8000-000000000032'; p uuid; p2 uuid; z uuid; r uuid; attendance_correction uuid; separation uuid; adjustment uuid; entry uuid; efx jsonb; inp uuid; dud uuid; g uuid; m uuid; loan uuid; installment uuid; cfg jsonb; token uuid; id_ uuid; result jsonb; batch uuid:='b2000000-0000-4000-8000-000000000043';
 BEGIN
  PERFORM set_config('request.jwt.claim.sub',a::text,true);
  PERFORM public.payroll_workspace(NULL,NULL);
+ -- Approve the future separation before calculating the older run via ordinary database permissions.
+ INSERT INTO public.hr_employee_separations(employee_id,separation_type,separation_reason,proposed_separation_date,resulting_employment_status)
+  VALUES(e,'synthetic-type','synthetic-reason',DATE '2085-01-01','synthetic-separated') RETURNING id INTO separation;
+ PERFORM set_config('request.jwt.claim.sub',b::text,true);
+ INSERT INTO public.hr_employee_separation_decisions(separation_id,decision) VALUES(separation,'approved');
+ PERFORM set_config('request.jwt.claim.sub',a::text,true);
  BEGIN
   PERFORM public.payroll_workflow(u,'open_period',jsonb_build_object('request_id',gen_random_uuid()));
   RAISE EXCEPTION 'Unscoped payroll workflow succeeded';
@@ -147,7 +206,7 @@ BEGIN
    "brackets":[{"up_to":"20","rate":"0.02"},{"up_to":null,"rate":"0.03"}]}
  ]}'::jsonb;
  z:=(public.payroll_workflow(u,'draft_policy',jsonb_build_object('request_id',gen_random_uuid(),'effective_from','2025-01-01',
-       'currency_code','IQD','configuration',cfg))->>'id')::uuid;
+       'currency_code','IQD','configuration',jsonb_set(cfg,'{rounding_scale}','3')))->>'id')::uuid;
  BEGIN
    PERFORM public.payroll_workflow(u,'approve_policy',jsonb_build_object('request_id',gen_random_uuid(),'policy_id',z));
    RAISE EXCEPTION 'Self approval of payroll policy succeeded';
@@ -194,6 +253,16 @@ BEGIN
  installment:=(public.payroll_workspace(u,p)->'recovery_plans'->0->'installments'->0->>'id')::uuid;
  PERFORM public.payroll_workflow(u,'attach_recovery_installment',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r,'installment_id',installment));
  PERFORM public.payroll_workflow(u,'calculate_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r));
+ BEGIN
+  PERFORM public.payroll_workflow(u,'submit_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r));
+  RAISE EXCEPTION 'A calculation with an unbookable fractional amount entered the approval queue';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'payroll_finance_currency_precision' THEN RAISE; END IF; END;
+ z:=(public.payroll_workflow(u,'draft_policy',jsonb_build_object('request_id',gen_random_uuid(),'effective_from','2025-01-01',
+       'currency_code','IQD','configuration',cfg))->>'id')::uuid;
+ PERFORM set_config('request.jwt.claim.sub',b::text,true);
+ PERFORM public.payroll_workflow(u,'approve_policy',jsonb_build_object('request_id',gen_random_uuid(),'policy_id',z));
+ PERFORM set_config('request.jwt.claim.sub',a::text,true);
+ PERFORM public.payroll_workflow(u,'calculate_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r));
  result:=public.payroll_workspace(u,p)->'results'->0;
  IF result IS NULL OR (result->>'gross_pay')::numeric<>50.11 OR (result->>'deductions')::numeric<>5.23
   OR (result->>'net_pay')::numeric<>44.88 OR (result->>'employer_contributions')::numeric<>1.13
@@ -213,18 +282,68 @@ BEGIN
  EXCEPTION WHEN check_violation THEN IF SQLERRM<>'payroll_independent_actor_required' THEN RAISE; END IF; END;
  PERFORM set_config('request.jwt.claim.sub',b::text,true);
  PERFORM public.payroll_workflow(u,'approve_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r));
- -- In the full application, the independent finance regression covers finalization with finance mappings.
- IF NOT EXISTS(SELECT 1 FROM pg_trigger tg WHERE tg.tgrelid='public.payroll_runs'::regclass AND NOT tg.tgisinternal) THEN
+ BEGIN
+  PERFORM public.payroll_workflow(u,'return_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r,'reason','Synthetic remediation'));
+  RAISE EXCEPTION 'Prior approver alone returned their own approved run';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'payroll_independent_actor_required' THEN RAISE; END IF; END;
+ PERFORM set_config('request.jwt.claim.sub',c::text,true);
+ IF public.payroll_workflow(u,'return_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r,'reason','Synthetic remediation'))->>'status'<>'draft' THEN
+  RAISE EXCEPTION 'An independent approver could not return the approved run for recalculation';
+ END IF;
+ PERFORM set_config('request.jwt.claim.sub',a::text,true);
+ PERFORM public.payroll_workflow(u,'calculate_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r));
+ PERFORM public.payroll_workflow(u,'submit_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r));
+ PERFORM set_config('request.jwt.claim.sub',b::text,true);
+ PERFORM public.payroll_workflow(u,'approve_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r));
    PERFORM public.payroll_workflow(u,'finalize_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r));
    IF public.payroll_workspace(u,p)->'attendance_batches'->0->>'status' IS DISTINCT FROM 'accepted' THEN
      RAISE EXCEPTION 'Complete Attendance batch was not acknowledged';
    END IF;
+   PERFORM set_config('request.jwt.claim.sub',a::text,true);
+   SELECT value INTO efx FROM jsonb_array_elements(public.payroll_finance_workspace(r)->'events')
+    WHERE value->>'kind'='payroll_accrual';
+   entry:=public.generate_payroll_source_journal((efx->>'id')::uuid,NULL);
+   IF (SELECT sum(debit) FROM public.journal_entry_lines WHERE journal_entry_id=entry)
+      IS DISTINCT FROM (SELECT sum(credit) FROM public.journal_entry_lines WHERE journal_entry_id=entry) THEN
+     RAISE EXCEPTION 'Accrual journal is unbalanced';
+   END IF;
+   UPDATE public.journal_entries SET status='submitted' WHERE id=entry;
+   PERFORM set_config('request.jwt.claim.sub',b::text,true);
+   UPDATE public.journal_entries SET status='posted' WHERE id=entry;
    PERFORM set_config('request.jwt.claim.sub',a::text,true);
    BEGIN
     z:=(public.payroll_workflow(u,'create_run',jsonb_build_object('request_id',gen_random_uuid(),'period_id',p,'currency_code','IQD','kind','supplementary'))->>'id')::uuid;
     PERFORM public.payroll_workflow(u,'attach_attendance',jsonb_build_object('request_id',gen_random_uuid(),'run_id',z,'batch_id',batch));
     RAISE EXCEPTION 'Duplicate Attendance handoff consumption was allowed';
    EXCEPTION WHEN check_violation THEN IF SQLERRM<>'payroll_attendance_unready' THEN RAISE; END IF; END;
+   -- A correction approved after finalization invalidates the original handoff even if
+   -- the register sessions have not changed (the corrected status is evidence).
+   BEGIN
+    PERFORM set_config('request.jwt.claim.sub',a::text,true);
+    INSERT INTO public.attendance_daily_record_correction_requests(record_id,proposed_status,proposed_sessions,reason)
+     VALUES('b2000000-0000-4000-8000-000000000047','synthetic-corrected','[]','Authorized synthetic correction')
+     RETURNING id INTO attendance_correction;
+    PERFORM set_config('request.jwt.claim.sub',b::text,true);
+    INSERT INTO public.attendance_daily_record_correction_decisions(correction_request_id,decision)
+     VALUES(attendance_correction,'approved');
+    IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.payroll_workspace(u,p)->'exceptions') exc
+      WHERE exc->>'run_id'=r::text AND exc->>'code'='payroll_attendance_replacement_required') THEN
+     RAISE EXCEPTION 'Payroll did not report the stale consumed Attendance evidence';
+    END IF;
+    BEGIN
+     PERFORM public.attendance_prepare_payroll_handoff(ARRAY['b2000000-0000-4000-8000-000000000041'::uuid],gen_random_uuid());
+     RAISE EXCEPTION 'Outdated approved Attendance handoff was still exportable';
+    EXCEPTION WHEN raise_exception THEN
+     IF SQLERRM NOT LIKE 'Attendance period evidence changed.%' THEN RAISE; END IF;
+    END;
+    PERFORM set_config('request.jwt.claim.sub',c::text,true);
+    BEGIN
+     PERFORM public.payroll_workflow(u,'prepare_payment',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r,'reference','SYN-STALE'));
+     RAISE EXCEPTION 'Payroll prepared a payment using stale Attendance evidence';
+    EXCEPTION WHEN check_violation THEN IF SQLERRM<>'payroll_attendance_unready' THEN RAISE; END IF; END;
+    -- Roll back the illustrative correction, then exercise the valid payment workflow.
+    RAISE EXCEPTION SQLSTATE 'P9999';
+   EXCEPTION WHEN SQLSTATE 'P9999' THEN NULL; END;
    PERFORM set_config('request.jwt.claim.sub',c::text,true);
    PERFORM public.payroll_workflow(u,'prepare_payment',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r,'reference','SYN-PAYROLL-PREPARED'));
    BEGIN
@@ -237,13 +356,17 @@ BEGIN
    PERFORM public.payroll_workflow(u,'confirm_settlement',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r,'reference','SYN-PAYROLL-SETTLED'));
    IF public.payroll_workspace(u,p)->'recovery_plans'->0->'installments'->0->>'status' IS DISTINCT FROM 'recovered'
      THEN RAISE EXCEPTION 'Settled advance installment did not reconcile as recovered'; END IF;
+   SELECT value INTO efx FROM jsonb_array_elements(public.payroll_finance_workspace(r)->'events')
+    WHERE value->>'kind'='payroll_settlement';
+   entry:=public.generate_payroll_source_journal((efx->>'id')::uuid,NULL);
+   UPDATE public.journal_entries SET status='submitted' WHERE id=entry;
    PERFORM set_config('request.jwt.claim.sub',b::text,true);
-   PERFORM public.payroll_workflow(u,'reconcile_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r,'reference','SYN-PAYROLL-RECONCILED'));
-   PERFORM public.payroll_workflow(u,'close_period',jsonb_build_object('request_id',gen_random_uuid(),'period_id',p,'reason','Synthetic closing review'));
    BEGIN
-     PERFORM public.payroll_workflow(u,'create_run',jsonb_build_object('request_id',gen_random_uuid(),'period_id',p,'currency_code','IQD','kind','supplementary'));
-     RAISE EXCEPTION 'Payroll accepted a run in a closed period';
-   EXCEPTION WHEN check_violation THEN IF SQLERRM<>'payroll_transition_invalid' THEN RAISE; END IF; END;
+    PERFORM public.payroll_workflow(u,'reconcile_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r,'reference','SYN-PENDING-POSTING'));
+    RAISE EXCEPTION 'Payroll reconciled an unposted source journal';
+   EXCEPTION WHEN check_violation THEN IF SQLERRM<>'payroll_finance_posted_required' THEN RAISE; END IF; END;
+   UPDATE public.journal_entries SET status='posted' WHERE id=entry;
+   PERFORM public.payroll_workflow(u,'reconcile_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r,'reference','SYN-PAYROLL-RECONCILED'));
    PERFORM set_config('request.jwt.claim.sub',a::text,true);
    p2:=(public.payroll_workflow(u,'open_period',jsonb_build_object('request_id',gen_random_uuid(),'name','Synthetic later period',
        'starts_on','2025-01-11','ends_on','2025-01-20'))->>'id')::uuid;
@@ -254,7 +377,38 @@ BEGIN
        'historical_period_id',p));
    IF public.payroll_workspace(u,p2)->'inputs'->0->>'historical_period_id' IS DISTINCT FROM p::text THEN
      RAISE EXCEPTION 'Retroactive adjustment lost original pay-period evidence'; END IF;
- END IF;
+   PERFORM set_config('request.jwt.claim.sub',c::text,true);
+   PERFORM public.payroll_workflow(u,'request_reversal',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r,'reason','Synthetic correction'));
+   PERFORM set_config('request.jwt.claim.sub',b::text,true);
+   PERFORM public.payroll_workflow(u,'reverse_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r,'reference','SYN-PAYROLL-RETURN'));
+   FOR efx IN SELECT value FROM jsonb_array_elements(public.payroll_finance_workspace(r)->'events')
+       WHERE value->>'kind' IN ('payroll_accrual_reversal','payroll_settlement_reversal') LOOP
+    PERFORM set_config('request.jwt.claim.sub',a::text,true);
+    entry:=public.generate_payroll_source_journal((efx->>'id')::uuid,NULL);
+    UPDATE public.journal_entries SET status='submitted' WHERE id=entry;
+    PERFORM set_config('request.jwt.claim.sub',b::text,true);
+    UPDATE public.journal_entries SET status='posted' WHERE id=entry;
+   END LOOP;
+   PERFORM set_config('request.jwt.claim.sub',a::text,true);
+   adjustment:=(public.payroll_workflow(u,'create_run',jsonb_build_object('request_id',gen_random_uuid(),'period_id',p,
+      'currency_code','IQD','kind','correction','replaces_run_id',r))->>'id')::uuid;
+   PERFORM public.payroll_workflow(u,'attach_attendance',jsonb_build_object('request_id',gen_random_uuid(),'run_id',adjustment,'batch_id',batch));
+   PERFORM public.payroll_workflow(u,'calculate_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',adjustment));
+   PERFORM public.payroll_workflow(u,'submit_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',adjustment));
+   PERFORM set_config('request.jwt.claim.sub',b::text,true);
+   PERFORM public.payroll_workflow(u,'approve_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',adjustment));
+   PERFORM public.payroll_workflow(u,'finalize_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',adjustment));
+   PERFORM set_config('request.jwt.claim.sub',c::text,true);
+   PERFORM public.payroll_workflow(u,'request_cancel_payment',jsonb_build_object('request_id',gen_random_uuid(),'run_id',adjustment,'reason','Synthetic run superseded'));
+   PERFORM set_config('request.jwt.claim.sub',b::text,true);
+   PERFORM public.payroll_workflow(u,'cancel_payment',jsonb_build_object('request_id',gen_random_uuid(),'run_id',adjustment,'reference','SYN-PAYROLL-CANCEL'));
+
+   PERFORM public.payroll_workflow(u,'close_period',jsonb_build_object('request_id',gen_random_uuid(),'period_id',p,'reason','Synthetic closing review'));
+   BEGIN
+     PERFORM public.payroll_workflow(u,'create_run',jsonb_build_object('request_id',gen_random_uuid(),'period_id',p,'currency_code','IQD','kind','supplementary'));
+     RAISE EXCEPTION 'Payroll accepted a run in a closed period';
+   EXCEPTION WHEN check_violation THEN IF SQLERRM<>'payroll_transition_invalid' THEN RAISE; END IF; END;
+
 END $$;
 RESET ROLE;
 ROLLBACK;

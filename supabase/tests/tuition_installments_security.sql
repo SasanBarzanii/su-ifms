@@ -33,12 +33,22 @@ VALUES
 ('bbbbbbbb-6000-4000-8000-000000000002','authenticated','authenticated','tuition-approver@example.invalid','','{}','{}',now(),now()),
 ('bbbbbbbb-6000-4000-8000-000000000003','authenticated','authenticated','tuition-viewer@example.invalid','','{}','{}',now(),now());
 
+-- Synthetic academic options for this suite; no institutional values are seeded.
+INSERT INTO public.institutional_policy_settings(
+ setting_key,category,label,value_text,value_type,effective_from,version,status,created_by,approved_by,approved_at,approval_reference
+) VALUES (
+ 'student_finance.academic_options','Student Finance','Synthetic academic test options',
+ $academic${"study_levels":[{"value":"Bachelor"}],"study_modes":[{"value":"morning"}]}$academic$,
+ 'json',DATE '2000-01-01',1,'active','bbbbbbbb-6000-4000-8000-000000000001','bbbbbbbb-6000-4000-8000-000000000002',now(),'SYNTHETIC-ACADEMIC-OPTIONS'
+);
+
+
 INSERT INTO public.institutional_policy_settings(
  setting_key,category,label,value_text,value_type,effective_from,effective_to,version,status,
  created_by,approved_by,approved_at,approval_reference
 ) VALUES (
  'tuition.options','Student Finance','Synthetic Tuition options',
- '{"currencies":[{"value":"IQD","label_en":"Iraqi dinar"}],"payment_methods":[{"value":"cash","label_en":"Cash"},{"value":"bank_transfer","label_en":"Bank transfer"},{"value":"pos","label_en":"POS"},{"value":"other","label_en":"Other"}]}',
+ '{"currencies":[{"value":"IQD","label_en":"Iraqi dinar"},{"value":"USD","label_en":"US dollar"}],"payment_methods":[{"value":"cash","label_en":"Cash"},{"value":"bank_transfer","label_en":"Bank transfer"},{"value":"pos","label_en":"POS"},{"value":"other","label_en":"Other"}]}',
  'json',DATE '2026-01-01',NULL,9001,'active',
  'bbbbbbbb-6000-4000-8000-000000000001','bbbbbbbb-6000-4000-8000-000000000002',now(),'SYNTHETIC-TUITION-OPTIONS'
 );
@@ -153,7 +163,7 @@ SELECT set_config('test.tuition_policy_setting_id',(SELECT id::text FROM public.
 SELECT set_config('test.tuition_adjustment_policy_setting_id',(SELECT id::text FROM public.institutional_policy_settings WHERE setting_key='tuition.adjustments' AND version=9002),true);
 SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
 DO $workflow$
-DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;inst2 uuid;pay uuid;req uuid;req2 uuid;req3 uuid;receipt jsonb;rep jsonb;register jsonb;policy_options jsonb;rejected boolean;
+DECLARE sid uuid;sid2 uuid;sch uuid;sch2 uuid;pl uuid;pl2 uuid;acc uuid;acc2 uuid;inst uuid;inst2 uuid;pay uuid;expiring_increase uuid;expiring_discount uuid;generated_increase uuid;payment_key uuid:=gen_random_uuid();req uuid;req2 uuid;req3 uuid;receipt jsonb;rep jsonb;register jsonb;policy_options jsonb;rejected boolean;
 BEGIN
  sid:=public.create_student_record('TUITION-TEST-1','Tuition Test Student',NULL,NULL,NULL,NULL,DATE '2026-09-01','2026-2027','Faculty of Science','Computer Science','Bachelor','morning',DATE '2026-09-15',true);
  sch:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Bachelor','morning',1000000,'IQD',DATE '2026-09-01',NULL,'Synthetic test schedule');
@@ -258,9 +268,18 @@ BEGIN
  SELECT id INTO inst2 FROM public.tuition_installments WHERE account_id=acc AND sequence_no=2;
  rejected:=false;BEGIN PERFORM public.request_tuition_adjustment(acc,inst2,'increase','percentage',5,DATE '2027-02-01',NULL,'Out of period increase test','POLICY-TEST');EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Tuition increase outside its effective month was accepted';END IF;
- rejected:=false;BEGIN PERFORM public.record_tuition_payment(inst,1,DATE '2026-10-05','unconfigured_method',NULL);EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
+ rejected:=false;BEGIN PERFORM public.record_tuition_payment(inst,1,DATE '2026-10-05','unconfigured_method',NULL,gen_random_uuid());EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Payment method outside the approved Tuition policy was accepted';END IF;
- pay:=public.record_tuition_payment(inst,540000,DATE '2026-10-05','cash','CASH-001');
+ rejected:=false;BEGIN PERFORM public.record_tuition_payment(inst,10.005,DATE '2026-10-05','cash',NULL,gen_random_uuid());EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Unsupported payment precision was accepted';END IF;
+ pay:=public.record_tuition_payment(inst,540000,DATE '2026-10-05','cash','CASH-001',payment_key);
+ IF public.record_tuition_payment(inst,540000,DATE '2026-10-05','cash',' CASH-001 ',payment_key) IS DISTINCT FROM pay
+   OR (SELECT count(*) FROM public.tuition_payments WHERE payment_request_id=payment_key)<>1 THEN
+   RAISE EXCEPTION 'A retried payment did not return the single original receipt';
+ END IF;
+ rejected:=false;BEGIN PERFORM public.record_tuition_payment(inst,1,DATE '2026-10-05','cash','CASH-001',payment_key);EXCEPTION WHEN unique_violation THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'A changed payload was accepted under the same payment key';END IF;
+ PERFORM set_config('test.tuition_payment_id',pay::text,true);
  receipt:=public.get_tuition_receipt(pay);
  IF receipt->>'receipt_number' IS NULL OR receipt->>'student_number'<>'TUITION-TEST-1' OR receipt->>'amount'<>'540000.00' THEN RAISE EXCEPTION 'Receipt incomplete: %',receipt; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.tuition_payments WHERE id=pay
@@ -271,11 +290,11 @@ BEGIN
  rep:=public.get_tuition_receipt_register('TUITION-TEST-1','2026-2027',DATE '2026-09-01',DATE '2027-06-30');
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(rep->'rows') x WHERE x->>'receipt_number'=receipt->>'receipt_number' AND x->>'amount'='540000.00') THEN RAISE EXCEPTION 'Receipt register report omitted the issued receipt';END IF;
  IF (rep->>'count')::int<>1 OR rep->'rows'->0->>'receipt_number'<>receipt->>'receipt_number' THEN RAISE EXCEPTION 'Receipt register did not return the issued receipt'; END IF;
- rejected:=false;BEGIN PERFORM public.record_tuition_payment(inst,1,DATE '2026-09-20','cash',NULL);EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
+ rejected:=false;BEGIN PERFORM public.record_tuition_payment(inst,1,DATE '2026-09-20','cash',NULL,gen_random_uuid());EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Overpayment accepted';END IF;
  register:=public.get_tuition_register(NULL,'2026-2027',NULL,NULL,NULL,NULL);
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(register->'rows') x WHERE x->>'installment_id'=inst::text AND x->>'outstanding_amount'='0.00' AND x->>'installment_status'='paid') THEN RAISE EXCEPTION 'Discount was not reflected in installment balance';END IF;
- sch2:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Bachelor','morning',1100000,'IQD',DATE '2026-09-01',NULL,'Second version test');
+ sch2:=public.create_tuition_fee_schedule('2026-2027','Faculty of Science','Computer Science','Bachelor','morning',1100000,'USD',DATE '2026-09-01',NULL,'Second version test');
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
  PERFORM public.activate_tuition_fee_schedule(sch2,'TEST-APPROVAL-002');
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
@@ -286,6 +305,29 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  acc2:=public.assess_student_tuition(sid2,sch2,pl2);
  IF (SELECT sum(original_amount) FROM public.tuition_installments WHERE account_id=acc2)<>(SELECT annual_fee FROM public.student_tuition_accounts WHERE id=acc2) THEN RAISE EXCEPTION 'Installment rounding does not reconcile to annual tuition';END IF;
+ rep:=public.get_tuition_financial_report_page(15,NULL,NULL,'2026-2027',1,0);
+ IF rep->'totals'->>'assessed' IS NOT NULL OR jsonb_array_length(rep->'totals'->'by_currency')<>2
+   OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(rep->'totals'->'by_currency') c WHERE c->>'currency'='USD' AND (c->>'assessed')::numeric=1100000)
+   OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(rep->'totals'->'by_currency') c WHERE c->>'currency'='IQD') THEN
+  RAISE EXCEPTION 'Different currencies were combined or omitted from full report totals: %',rep;
+ END IF;
+ -- Both balances and accounting use the same inclusive end date.
+ SELECT id INTO inst2 FROM public.tuition_installments WHERE account_id=acc2 AND sequence_no=1;
+ expiring_discount:=public.request_tuition_adjustment(acc2,inst2,'discount','fixed',1,DATE '2026-09-01',DATE '2026-09-01','Temporary discount test','POLICY-TEST');
+ expiring_increase:=public.request_tuition_adjustment(acc2,inst2,'increase','fixed',2,DATE '2026-09-01',DATE '2026-09-01','Temporary increase test','POLICY-TEST');
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000002',true);
+ PERFORM public.approve_tuition_adjustment_request(expiring_discount,'SYNTHETIC-EXPIRY-DISCOUNT');
+ PERFORM public.approve_tuition_adjustment_request(expiring_increase,'SYNTHETIC-EXPIRY-INCREASE');
+ SELECT i.id INTO generated_increase FROM public.tuition_installments i
+   JOIN public.tuition_adjustments a ON a.id=i.source_adjustment_id WHERE a.request_id=expiring_increase;
+ IF private.tuition_effective_reductions(inst2,DATE '2026-08-31')<>0
+   OR private.tuition_effective_reductions(inst2,DATE '2026-09-01')<>1
+   OR private.tuition_effective_reductions(inst2,DATE '2026-09-02')<>0
+   OR private.tuition_effective_installment_amount(generated_increase,DATE '2026-09-01') IS DISTINCT FROM 2
+   OR private.tuition_effective_installment_amount(generated_increase,DATE '2026-09-02') IS DISTINCT FROM 0 THEN
+  RAISE EXCEPTION 'Balances did not recognize and expire approved tuition adjustments on their effective dates';
+ END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  rejected:=false;BEGIN PERFORM public.assess_student_tuition(sid,sch2,pl);EXCEPTION WHEN unique_violation THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Student received a second active tuition assessment';END IF;
  rep:=public.get_tuition_financial_report_page(17,DATE '2026-09-01',DATE '2027-06-30','2026-2027',100,0);
@@ -297,4 +339,15 @@ BEGIN
  rejected:=false;BEGIN DELETE FROM public.tuition_payments WHERE id=pay;EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Authenticated client deleted an issued receipt';END IF;
 END;$workflow$;
-RESET ROLE; ROLLBACK;
+RESET ROLE;
+DO $audit$
+DECLARE pay uuid:=current_setting('test.tuition_payment_id')::uuid;
+BEGIN
+ IF (SELECT count(*) FROM public.audit_logs WHERE record_id=pay AND action='TUITION_PAYMENT_RECEIVED')<>1
+   OR NOT EXISTS (SELECT 1 FROM public.audit_logs a JOIN public.tuition_payments p ON p.id=a.record_id
+     WHERE a.action='TUITION_PAYMENT_RECEIVED' AND a.record_id=pay AND a.new_values->>'amount'=p.amount::text) THEN
+  RAISE EXCEPTION 'A single payment audit must record its exact persisted amount';
+ END IF;
+END;
+$audit$;
+ROLLBACK;

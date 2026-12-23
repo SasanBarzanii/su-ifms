@@ -5,7 +5,7 @@ import { useRef, useState, type FormEvent } from "react";
 
 type Action = "capitalize" | "transfer" | "depreciate" | "dispose";
 type LifecycleRequest = { id:string; action:Action; event_date:string; decision:"approved"|"rejected"|null; decision_reference:string|null;
-  policy_version:number; mine:boolean; asset_maker:boolean; payload:{ evidence?:string; location?:string; custodian?:string; proceeds?:string; reason?:string } };
+  policy_version:number; mine:boolean; asset_maker:boolean; payload:{ evidence?:string; location?:string; custodian?:string; clear_location?:boolean; clear_custodian?:boolean; proceeds?:string; reason?:string } };
 type AssetLifecycle = { id:string; tag:string; currency:string; status:string; capitalized:boolean; acquisition_date:string;
   depreciate_from:string|null; acquisition_cost:string; accumulated:string; requests:LifecycleRequest[];
   depreciation:{ id:string; month:string; event_date:string; amount:string; accumulated:string; journal_id:string|null; journal_status:"draft"|"submitted"|"posted"|null }[] };
@@ -14,6 +14,7 @@ const words = {
   EN: {
     title:"Fixed asset lifecycle", asset:"Fixed asset", open:"Open asset", working:"Working…", date:"Effective date", operation:"Operation",
     evidence:"Supporting evidence reference", reference:"Decision reference", location:"New location", custodian:"New custodian",
+    keepCustody:"Leave a field blank to keep its current value.", clearLocation:"Clear the location", clearCustodian:"Clear the custodian",
     reason:"Disposal reason", proceeds:"Disposal proceeds", request:"Submit request", start:"Depreciation starts",
     accrued:"Approved depreciation", depreciation:"Depreciation history", capitalized:"Capitalized", pending:"Pending decision",
     registered:"Registered", disposed:"Disposed", requests:"Lifecycle requests", approved:"Approved", rejected:"Rejected", approve:"Approve", reject:"Reject",
@@ -32,6 +33,7 @@ const words = {
   KU: {
     title:"خولی ژیانی سامانی جێگیر", asset:"سامانی جێگیر", open:"کردنەوەی سامان", working:"چاوەڕوان بە…", date:"بەرواری کاریگەری", operation:"کردار",
     evidence:"ژمارەی بەڵگەی پشتگیری", reference:"بەڵگەی بڕیار", location:"شوێنی نوێ", custodian:"بەرپرسی نوێ",
+    keepCustody:"خانەکە بە بەتاڵی بهێڵەوە بۆ پاراستنی زانیارییەکەی ئێستا.", clearLocation:"لابردنی شوێن", clearCustodian:"لابردنی بەرپرس",
     reason:"هۆکاری دەرهێنان", proceeds:"داهاتی دەرهێنان", request:"پێشکەشکردنی داواکاری", start:"دەستپێکی دابەزینی بەها",
     accrued:"دابەزینی بەهای پەسەندکراو", depreciation:"مێژووی دابەزینی بەها", capitalized:"وەک سامان تۆمارکراو", pending:"چاوەڕێی بڕیار",
     registered:"تۆمارکراو", disposed:"دەرهێنراو", requests:"داواکارییەکانی خولی ژیان", approved:"پەسەندکراو", rejected:"ڕەتکراوە", approve:"پەسەندکردن", reject:"ڕەتکردنەوە",
@@ -50,6 +52,7 @@ const words = {
   AR: {
     title:"دورة حياة الأصول الثابتة", asset:"الأصل الثابت", open:"فتح الأصل", working:"جارٍ التنفيذ…", date:"تاريخ السريان", operation:"العملية",
     evidence:"مرجع المستند الداعم", reference:"مرجع القرار", location:"الموقع الجديد", custodian:"أمين العهدة الجديد",
+    keepCustody:"اترك الحقل فارغًا للإبقاء على قيمته الحالية.", clearLocation:"إزالة الموقع", clearCustodian:"إزالة أمين العهدة",
     reason:"سبب الاستبعاد", proceeds:"متحصلات الاستبعاد", request:"تقديم الطلب", start:"بداية الإهلاك",
     accrued:"الإهلاك المعتمد", depreciation:"سجل الإهلاك", capitalized:"مرسمل", pending:"بانتظار القرار",
     registered:"مسجل", disposed:"مستبعد", requests:"طلبات دورة الحياة", approved:"معتمد", rejected:"مرفوض", approve:"اعتماد", reject:"رفض",
@@ -108,7 +111,16 @@ export default function AssetLifecyclePanel({ assets, language, canRequest, canD
     event.preventDefault();
     if(!asset||!action)return;
     const form=event.currentTarget;
-    const data={...Object.fromEntries(new FormData(form)),action};
+    const values=new FormData(form);
+    const data:Record<string,unknown>={...Object.fromEntries(values),action};
+    if(action==="transfer"){
+      for(const field of ["location","custodian"]){
+        const value=String(values.get(field)??"").trim();
+        if(value)data[field]=value;
+        else delete data[field];
+        if(values.has(`clear_${field}`))data[`clear_${field}`]=true;
+      }
+    }
     const fingerprint=JSON.stringify({asset:asset.id,...data});
     if(key.current?.fingerprint!==fingerprint)key.current={fingerprint,id:crypto.randomUUID()};
     const requestId=key.current.id;
@@ -148,8 +160,13 @@ export default function AssetLifecyclePanel({ assets, language, canRequest, canD
           <label>{t.date}<input key={action} type="date" name="event_date" required defaultValue={action==="capitalize"?asset.acquisition_date:""}
             readOnly={action==="capitalize"} className={input}/></label>
           <label>{t.evidence}<input name="evidence" maxLength={500} className={input}/></label>
-          {action==="transfer"&&<><label>{t.location}<input name="location" maxLength={200} className={input}/></label>
-            <label>{t.custodian}<input name="custodian" maxLength={200} className={input}/></label></>}
+          {action==="transfer"&&<>
+            <p>{t.keepCustody}</p>
+            <label>{t.location}<input name="location" maxLength={200} className={input}/></label>
+            <label className="flex items-center gap-2"><input type="checkbox" name="clear_location"/>{t.clearLocation}</label>
+            <label>{t.custodian}<input name="custodian" maxLength={200} className={input}/></label>
+            <label className="flex items-center gap-2"><input type="checkbox" name="clear_custodian"/>{t.clearCustodian}</label>
+          </>}
           {action==="dispose"&&<><label>{t.reason}<input name="reason" required maxLength={2000} className={input}/></label>
             <label>{t.proceeds}<input name="proceeds" required inputMode="decimal" dir="ltr" className={input}/></label></>}
           <button className={`${button} self-end`} disabled={busy}>{t.request}</button>
@@ -159,6 +176,8 @@ export default function AssetLifecyclePanel({ assets, language, canRequest, canD
         {asset.requests.map(item=><article key={item.id} className="rounded border p-2 text-sm">
           <p>{t.ops[item.action]} · <bdi>{item.event_date}</bdi> · {item.decision?t[item.decision]:t.pending} · {t.policy} {item.policy_version}</p>
           {item.payload.location&&<p>{t.location} <bdi>{item.payload.location}</bdi></p>}
+          {item.payload.clear_location&&<p>{t.clearLocation}</p>}
+          {item.payload.clear_custodian&&<p>{t.clearCustodian}</p>}
           {item.payload.custodian&&<p>{t.custodian} <bdi>{item.payload.custodian}</bdi></p>}
           {item.payload.reason&&<p>{t.reason} <bdi>{item.payload.reason}</bdi> · {t.proceeds} <bdi>{item.payload.proceeds} {asset.currency}</bdi></p>}
           {item.payload.evidence&&<p>{t.evidence} <bdi>{item.payload.evidence}</bdi></p>}

@@ -24,6 +24,7 @@ export async function POST(request:Request){
   const v=validateExpenseInsert(body);if(!v.data)return NextResponse.json({error:v.error??"Invalid expense record."},{status:400});
   const d=v.data,supabase=await createClient();
   const {data,error}=await supabase.rpc("create_configured_expense_record",{p_reference_number:d.reference_number,p_expense_type:d.expense_type,p_category:d.category,p_description:d.description,p_expense_date:d.expense_date,p_due_date:d.due_date,p_amount:d.amount,p_currency_code:d.currency_code,p_supplier_id:d.supplier_id,p_purchase_order_id:d.purchase_order_id,p_supplier_invoice_number:d.supplier_invoice_number,p_supporting_reference:d.supporting_reference,p_budget_allocation:d.budget_allocation_id??null});
+  if(error?.message==="expense_order_financially_closed")return NextResponse.json({error:error.message},{status:409});
   if(error){if(error.code==="23505")return NextResponse.json({error:"That expense reference number already exists."},{status:409});if(error.code==="42501")return NextResponse.json({error:"You are not authorized to create this expense record."},{status:403});console.error("Expense creation RPC failed.");return NextResponse.json({error:"Unable to create the expense record. Check its details and supplier or purchase-order links."},{status:400});}
   return NextResponse.json({success:true,id:data,message:"Expense record saved as draft."},{status:201});
  }catch{return NextResponse.json({error:"Unable to create the expense record."},{status:500});}

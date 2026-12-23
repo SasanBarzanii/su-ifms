@@ -626,6 +626,13 @@ export async function PATCH(request: NextRequest) {
       .maybeSingle();
 
     if (error) {
+      if (error.code === "23514" && error.message === "posted_account_classification_locked") {
+        return NextResponse.json(
+          { error: "An account used in posted journals cannot change code, type, normal balance, parent or posting eligibility." },
+          { status: 409 }
+        );
+      }
+
       console.error("Chart of Accounts PATCH error:");
 
       return NextResponse.json(

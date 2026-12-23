@@ -16,13 +16,13 @@ const otherEmployee = "10000000-0000-4000-8000-000000000006";
 const result = {
   run_id: run, employee_id: employee, employee_name: "=Employee <Payroll>", employee_number: "SYNTHETIC-1",
   gross_pay: "900719925474099.01", deductions: "0.01", net_pay: "900719925474099.00", employer_contributions: "0.00",
-  lines: [{ component_code: "BASE", amount: "900719925474099.01", kind: "earning" }],
+  lines: [{ component_code: "BASE", amount: "900719925474099.01", component_kind: "earning" }],
 };
 function workspace(status: string) {
   return {
     units: [{ id: unit, name: "Synthetic business unit" }],
     periods: [{ id: period, name: "Synthetic payroll", starts_on: "2026-11-01", ends_on: "2026-11-30" }],
-    runs: [{ id: run, status, currency_code: "ZZA" }],
+    runs: [{ id: run, period_id: period, status, currency_code: "ZZA", kind: "corrective", replaces_run_id: otherRun }],
     results: [result, { ...result, run_id: otherRun, employee_id: otherEmployee, employee_name: "Not in selected run" }],
   };
 }
@@ -63,6 +63,14 @@ describe("payroll reports", () => {
     expect(body).not.toContain("Not in selected run");
   });
 
+  it("includes period, run, historical status and lineage in CSV", async () => {
+    rpc.mockResolvedValue({ data: workspace("reversed"), error: null });
+    const response = await GET(req("csv"));
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(body).toContain(`"${run}","Synthetic payroll","2026-11-01","2026-11-30","reversed","corrective","${otherRun}"`);
+  });
+
   it("generates a localized RTL, escaped, non-cacheable payslip for the selected employee", async () => {
     const response = await GET(req("print", employee));
     expect(response.status).toBe(200);
@@ -76,6 +84,8 @@ describe("payroll reports", () => {
     expect(body).toContain("/brand/saen.png");
     expect(body).toContain("<bdi>SYNTHETIC-1</bdi>");
     expect(body).toContain("<bdi>900719925474099.01</bdi>");
+    expect(body).toContain("BASE</bdi></td><td>داهات</td>");
+    expect(body).toContain(otherRun);
     expect(body).not.toContain("Not in selected run");
   });
 

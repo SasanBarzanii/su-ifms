@@ -9,7 +9,7 @@ const { createClientMock, requirePermissionMock, updateMock, maybeSingleMock } =
 vi.mock("@/src/lib/supabase-server", () => ({ createClient: createClientMock }));
 vi.mock("@/src/lib/authorization", () => ({ requirePermission: requirePermissionMock }));
 
-import { GET, PUT } from "./route";
+import { GET, POST, PUT } from "./route";
 
 const employeeId = "11111111-1111-4111-8111-111111111111";
 const validEmployee = {
@@ -24,8 +24,8 @@ const validEmployee = {
   employment_status: "configured-status",
   appointment_date: "2026-09-01",
 };
-const request = (body: unknown) => new Request("http://localhost/api/hr/employees", {
-  method: "PUT",
+const request = (body: unknown, method = "PUT") => new Request("http://localhost/api/hr/employees", {
+  method,
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
@@ -43,11 +43,19 @@ beforeEach(() => {
   updateMock.mockReturnValue(builder);
   createClientMock.mockResolvedValue({
     auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "22222222-2222-4222-8222-222222222222" } } }) },
-    from: vi.fn().mockReturnValue({ update: updateMock }),
+    from: vi.fn().mockReturnValue({ update: updateMock, insert: vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ single: maybeSingleMock }) }) }),
   });
 });
 
 describe("HR employee update API", () => {
+  it.each([[POST, "POST", 201], [PUT, "PUT", 200]] as const)(
+    "uses the same work email validation on create and edit (%s)", async (handler, method, status) => {
+      const employee = { ...validEmployee, employee_number: "SYNTHETIC-1" };
+      expect((await handler(request({ ...employee, work_email: "staff@example.invalid" }, method))).status).toBe(status);
+      expect((await handler(request({ ...employee, work_email: "not-an-email" }, method))).status).toBe(400);
+    },
+  );
+
   it("requires hr.edit", async () => {
     requirePermissionMock.mockResolvedValue(false);
     const response = await PUT(request(validEmployee));
@@ -128,5 +136,32 @@ describe("HR employee register API", () => {
     expect((await response.json()).employees[0]).toMatchObject({
       id: employeeId, source_reference: "SYN-RESTRICTED", notes: "Synthetic note",
     });
+  });
+});
+
+describe("paginated HR employee register", () => {
+  const search = (params: string) => new Request("http://localhost/api/hr/employees?" + params);
+
+  it("routes authorized pagination and literal search through the bounded database RPC", async () => {
+    const result = { employees: [{ id: employeeId, full_name: "Synthetic employee" }], total: 123, stats: { total: 150 } };
+    const rpc = vi.fn().mockResolvedValue({ data: result, error: null });
+    const from = vi.fn();
+    createClientMock.mockResolvedValue({ rpc, from });
+    const response = await GET(search("page=3&q=Synthetic%25name"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual({ ...result, success: true, page: 3, pageSize: 50 });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("hr_page_employees", { p_search: "Synthetic%name", p_offset: 100, p_limit: 50 });
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it.each(["page=0", "page=01", "page=99999999999", "page=1&q=" + "x".repeat(201)])("rejects invalid pagination (%s)", async (params) => {
+    expect((await GET(search(params))).status).toBe(400);
+  });
+
+  it("rejects a request without hr.view before querying the database", async () => {
+    requirePermissionMock.mockResolvedValue(false);
+    expect((await GET(search("page=2"))).status).toBe(403);
+    expect(createClientMock).not.toHaveBeenCalled();
   });
 });

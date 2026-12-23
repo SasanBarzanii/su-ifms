@@ -16,7 +16,7 @@ const { createClientMock, requirePermissionMock, queryMock } = vi.hoisted(() => 
 vi.mock("@/src/lib/supabase-server", () => ({ createClient: createClientMock }));
 vi.mock("@/src/lib/authorization", () => ({ requirePermission: requirePermissionMock }));
 
-import { GET } from "@/app/api/chart-of-accounts/route";
+import { GET, PATCH } from "@/app/api/chart-of-accounts/route";
 
 describe("Chart of Accounts paginated API", () => {
   beforeEach(() => {
@@ -75,5 +75,42 @@ describe("Chart of Accounts paginated API", () => {
     const response = await GET(new NextRequest("http://localhost/api/chart-of-accounts?page=2"));
     expect(response.status).toBe(403);
     expect(createClientMock).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("Chart of Accounts historical classification", () => {
+  it("explains a database rejection of a change to a posted account", async () => {
+    const id = "12345678-0123-4234-8234-123456789abc";
+    const existingAccount = {
+      id, account_type: "revenue", normal_balance: "credit",
+      parent_id: null, is_postable: true, is_active: true,
+    };
+    const journalClassificationConflict = {
+      error: { code: "23514", message: "posted_account_classification_locked" },
+    };
+    const updateQuery = {
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue(journalClassificationConflict),
+    };
+    requirePermissionMock.mockResolvedValueOnce(true);
+    createClientMock.mockResolvedValueOnce({
+      from: vi.fn()
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ maybeSingle: () => ({ data: existingAccount }) }) }) })
+        .mockReturnValueOnce({ select: () => ({ data: [existingAccount] }) })
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ data: [] }) }) })
+        .mockReturnValueOnce({ update: () => updateQuery }),
+    });
+
+    const response = await PATCH(new NextRequest("http://localhost/api/chart-of-accounts", {
+      method: "PATCH",
+      body: JSON.stringify({ id, account_type: "liability" }),
+    }));
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: "An account used in posted journals cannot change code, type, normal balance, parent or posting eligibility.",
+    });
   });
 });

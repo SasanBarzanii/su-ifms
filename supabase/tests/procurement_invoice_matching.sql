@@ -11,10 +11,10 @@ INSERT INTO public.roles(name,description) VALUES('test_match_maker','test'),('t
 INSERT INTO public.role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p WHERE
  (r.name='test_match_maker' AND
-  ((p.module='procurement' AND p.action IN ('view','create','submit','approve_invoice_variance','reconcile_historical_invoice','approve_historical_invoice')) OR
-   (p.module='expenses' AND p.action IN ('view','create','submit')))) OR
+  ((p.module='procurement' AND p.action IN ('view','create','submit','approve_invoice_variance','reconcile_historical_invoice','approve_historical_invoice','request_financial_close','approve_financial_close')) OR
+   (p.module='expenses' AND p.action IN ('view','create','submit','cancel')))) OR
  (r.name='test_match_reviewer' AND
-  ((p.module='procurement' AND p.action IN ('view','approve','receive','approve_invoice_variance','approve_historical_invoice')) OR
+  ((p.module='procurement' AND p.action IN ('view','approve','receive','approve_invoice_variance','approve_historical_invoice','approve_financial_close')) OR
    (p.module='expenses' AND p.action IN ('view','approve','reject')))) OR
  (r.name='test_match_viewer' AND p.module='expenses' AND p.action='view');
 INSERT INTO public.user_roles(user_id,role_id)
@@ -40,6 +40,8 @@ DO $assert_acl$
 BEGIN
  IF has_function_privilege('anon','public.read_procurement_invoice_match(uuid)','EXECUTE')
     OR has_function_privilege('anon','public.mutate_procurement_invoice_match(uuid,text,jsonb)','EXECUTE')
+    OR has_function_privilege('anon','public.purchase_order_close_operation(uuid,text,jsonb)','EXECUTE')
+    OR has_table_privilege('authenticated','private.purchase_order_financial_closes','UPDATE')
     OR has_table_privilege('authenticated','private.procurement_invoice_allocations','INSERT')
     OR has_table_privilege('authenticated','private.procurement_invoice_match_evidence','UPDATE')
  THEN RAISE EXCEPTION 'Invoice matching privilege escaped the authenticated, scoped RPCs'; END IF;
@@ -238,4 +240,120 @@ BEGIN
  THEN RAISE EXCEPTION 'Expected one evidence record for each settled matching stage'; END IF;
 END
 $matching$;
+
+-- A separate order with budget enforcement uses the real commitment/spend/release workflow.
+INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,
+ created_by,approved_by,approved_at,approval_reference)
+SELECT setting_key,category,label,jsonb_set(value_text::jsonb,'{procurement_control}','"required"')::text,
+ value_type,CURRENT_DATE,2,'active',created_by,approved_by,clock_timestamp(),'TEST-CLOSURE-BUDGET'
+FROM public.institutional_policy_settings WHERE setting_key='budget.options' AND version=1;
+INSERT INTO public.chart_of_accounts(account_code,account_name,account_type,normal_balance,is_postable,is_active,created_by)
+VALUES('TEST-PO-CLOSE-ACCOUNT','Synthetic purchase closure budget','expense','debit',true,true,
+ 'c0ffee00-2468-4000-8000-000000000001');
+INSERT INTO private.budget_allocations(id,fiscal_year,account_id,currency,allocated,revision)
+SELECT 'c0ffee00-2468-4000-8000-000000000010',EXTRACT(YEAR FROM CURRENT_DATE)::int,id,'IQD',200,1
+FROM public.chart_of_accounts WHERE account_code='TEST-PO-CLOSE-ACCOUNT';
+
+DO $closure$
+DECLARE
+ maker uuid:='c0ffee00-2468-4000-8000-000000000001';
+ reviewer uuid:='c0ffee00-2468-4000-8000-000000000002';
+ outsider uuid:='c0ffee00-2468-4000-8000-000000000003';
+ allocation uuid:='c0ffee00-2468-4000-8000-000000000010';
+ supplier uuid;
+ po uuid;
+ line_id uuid;
+ receipt uuid;
+ invoice uuid;
+ incomplete_invoice uuid;
+ close_id uuid;
+ close_payload jsonb:='{"reference":"TEST-CLOSE","evidence":"SYNTHETIC-CLOSE-RECONCILIATION"}';
+ decision_payload jsonb;
+ entry jsonb;
+BEGIN
+ SET LOCAL ROLE authenticated;
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ SELECT id INTO supplier FROM public.suppliers WHERE supplier_code='TEST-MATCH-SUPPLIER';
+ INSERT INTO public.purchase_orders(po_number,supplier_id,order_date,currency_code,procurement_method,purchasing_category)
+ VALUES('TEST-CLOSE-PO',supplier,CURRENT_DATE,'IQD','fixture_method','fixture_category') RETURNING id INTO po;
+ PERFORM public.purchase_order_operation(po,'save_lines',jsonb_build_object('payment_terms','fixture_terms','allocation_id',allocation,
+   'lines','[{"description":"Synthetic closure item","unit":"unit","quantity":"1","unit_price":"100.00"}]'::jsonb));
+ PERFORM public.purchase_order_operation(po,'submit','{"reference":"CLOSE-TEST-SUBMIT"}');
+ PERFORM set_config('request.jwt.claim.sub',reviewer::text,true);
+ PERFORM public.purchase_order_operation(po,'approve','{"reference":"CLOSE-TEST-APPROVE"}');
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ BEGIN
+   PERFORM public.purchase_order_close_operation(po,'request_close',close_payload);
+   RAISE EXCEPTION 'Financial closure admitted incomplete receiving';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'procurement_close_receiving' THEN RAISE; END IF; END;
+
+ PERFORM set_config('request.jwt.claim.sub',reviewer::text,true);
+ line_id:=(public.read_purchase_order_workflow(po)->'lines'->0->>'id')::uuid;
+ receipt:=public.purchase_order_operation(po,'receive',jsonb_build_object('reference','CLOSE-RECEIPT','received_on',CURRENT_DATE,
+  'lines',jsonb_build_array(jsonb_build_object('id',line_id,'quantity','1'))));
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ BEGIN
+   PERFORM public.purchase_order_close_operation(po,'request_close',close_payload);
+   RAISE EXCEPTION 'Financial closure admitted unmatched receiving';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'procurement_close_unmatched' THEN RAISE; END IF; END;
+ invoice:=public.create_expense_record('TEST-CLOSE-INVOICE','supplier_invoice','fixture_category','Synthetic final variance invoice',
+   CURRENT_DATE,NULL,99,'IQD',supplier,po,'TEST-CLOSE-001','TEST-VARIANCE-EVIDENCE');
+ PERFORM public.mutate_procurement_invoice_match(invoice,'save_lines',jsonb_build_object('lines',jsonb_build_array(
+   jsonb_build_object('supplier_line','1','receipt_id',receipt,'order_line_id',line_id,'quantity','1','gross_amount','99'))));
+ PERFORM public.transition_expense_record(invoice,'submit',NULL);
+ PERFORM set_config('request.jwt.claim.sub',reviewer::text,true);
+ PERFORM public.mutate_procurement_invoice_match(invoice,'authorize_variance','{"reference":"CLOSE-VARIANCE","reason":"Synthetic approved variances"}');
+ PERFORM public.transition_expense_record(invoice,'approve',NULL);
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ incomplete_invoice:=public.create_expense_record('TEST-CLOSE-DRAFT','supplier_invoice','fixture_category','Synthetic unresolved draft invoice',
+   CURRENT_DATE,NULL,1,'IQD',supplier,po,'TEST-CLOSE-002','TEST-EVIDENCE');
+ BEGIN
+   PERFORM public.purchase_order_close_operation(po,'request_close',close_payload);
+   RAISE EXCEPTION 'Financial closure admitted unresolved invoices';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'procurement_close_pending_invoices' THEN RAISE; END IF; END;
+ PERFORM public.transition_expense_record(incomplete_invoice,'cancel',NULL);
+ close_id:=public.purchase_order_close_operation(po,'request_close',close_payload);
+ IF public.purchase_order_close_operation(po,'request_close',close_payload) IS DISTINCT FROM close_id
+ THEN RAISE EXCEPTION 'Closure request was not idempotent'; END IF;
+ decision_payload:=jsonb_build_object('close_id',close_id,'reference','TEST-INDEPENDENT-CLOSE');
+ BEGIN
+   PERFORM public.purchase_order_close_operation(po,'approve_close',decision_payload);
+   RAISE EXCEPTION 'Combined role approved own financial closure';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'procurement_independent' THEN RAISE; END IF; END;
+ PERFORM set_config('request.jwt.claim.sub',outsider::text,true);
+ BEGIN
+   PERFORM public.purchase_order_close_operation(po,'approve_close',decision_payload);
+   RAISE EXCEPTION 'Unauthorized user approved financial closure';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ -- The independent reviewer must revalidate after a late draft has been created.
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ incomplete_invoice:=public.create_expense_record('TEST-CLOSE-REVALIDATE','supplier_invoice','fixture_category',
+   'Synthetic draft opened during review',CURRENT_DATE,NULL,1,'IQD',supplier,po,'TEST-CLOSE-RECHECK','TEST-EVIDENCE');
+ PERFORM set_config('request.jwt.claim.sub',reviewer::text,true);
+ BEGIN
+   PERFORM public.purchase_order_close_operation(po,'approve_close',decision_payload);
+   RAISE EXCEPTION 'Financial closure approval did not revalidate outstanding invoices';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'procurement_close_pending_invoices' THEN RAISE; END IF; END;
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ PERFORM public.transition_expense_record(incomplete_invoice,'cancel',NULL);
+ PERFORM set_config('request.jwt.claim.sub',reviewer::text,true);
+ PERFORM public.purchase_order_close_operation(po,'approve_close',decision_payload);
+ IF public.purchase_order_close_operation(po,'approve_close',decision_payload) IS DISTINCT FROM close_id
+ THEN RAISE EXCEPTION 'Closure decision was not idempotent'; END IF;
+ entry:=public.read_purchase_order_workflow(po)->'financial_closes'->0;
+ IF entry->>'decision' IS DISTINCT FROM 'approved' OR (entry->>'remaining')::numeric IS DISTINCT FROM 1
+    OR entry->>'release_event_id' IS NULL THEN RAISE EXCEPTION 'Closure did not expose its traceable release'; END IF;
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ BEGIN
+   PERFORM public.create_expense_record('TEST-CLOSE-LATE','supplier_invoice','fixture_category','Synthetic late invoice',
+    CURRENT_DATE,NULL,1,'IQD',supplier,po,'TEST-CLOSE-003','TEST-EVIDENCE');
+   RAISE EXCEPTION 'A new invoice was admitted after financial closure';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'expense_order_financially_closed' THEN RAISE; END IF; END;
+ RESET ROLE;
+ IF NOT EXISTS(SELECT FROM private.budget_allocations WHERE id=allocation AND spent=99 AND committed=0 AND reserved=0)
+    OR (SELECT count(*) FROM private.budget_source_events
+        WHERE source_type='purchase_order' AND source_id=po AND action='release_commitment' AND amount=1)<>1
+ THEN RAISE EXCEPTION 'Expected exactly one release of the remaining 1.00 and unchanged actual spend of 99.00'; END IF;
+END
+$closure$;
 ROLLBACK;

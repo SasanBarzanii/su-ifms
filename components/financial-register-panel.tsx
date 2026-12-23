@@ -3,7 +3,7 @@
 import { useEffect,useRef, useState, type FormEvent } from "react";
 import { mayReadRegister,mayExportRegister,reportRegisters,reportFields,registerCell,tReport } from "@/src/lib/reporting-workspace";
 
-import {isStatementNumber,statementExportLimit,statementUsesAsOf} from "@/src/lib/reports/statement-setup";
+import {isStatementNumber,statementError,statementExportLimit,statementUsesAsOf} from "@/src/lib/reports/statement-setup";
 import FinancialCatalogue from "@/components/financial-catalogue";
 import { studentFinanceDirection } from "@/src/lib/student-finance-ui";
 
@@ -71,7 +71,7 @@ export default function FinancialRegisterPanel({language,permissions}:{language:
     const response=await fetch("/api/financial-reports/register?"+query,{cache:"no-store"});
     if(!response.ok){
       const fault=await response.json().catch(()=>null);
-      throw new Error(response.status===400?"invalid":response.status===403?"denied":fault?.error==="report_policy_required"?"policy":fault?.error==="report_statement_setup_required"?"setup":"failure");
+      throw new Error(response.status===400?"invalid":response.status===403?"denied":fault?.error==="report_policy_required"?"policy":fault?.error==="report_statement_setup_required"?"setup":typeof fault?.error==="string"&&Object.hasOwn(statementError,fault.error)?fault.error:"failure");
     }
     const payload=await response.json() as Result;
     if(id===generation.current)setResult({query:filterKey,page,data:payload});
@@ -107,7 +107,7 @@ export default function FinancialRegisterPanel({language,permissions}:{language:
      <button className={button+" self-end bg-[#10294b] text-white"} disabled={loading}>{loading?t("loading"):t("run")}</button>
    </form>
    {report.note&&<p className="mt-3 text-sm text-slate-600">{tReport(report.note,language)}</p>}
-   {error&&<p className="mt-3 text-sm text-red-800" role="alert">{t(error==="invalid"||error==="denied"||error==="policy"||error==="setup"?error:"failure")}</p>}
+   {error&&<p className="mt-3 text-sm text-red-800" role="alert">{Object.hasOwn(statementError,error)?tReport(statementError[error as keyof typeof statementError],language):t(error==="invalid"||error==="denied"||error==="policy"||error==="setup"?error:"failure")}</p>}
    {visible&&<div className="mt-5">
     <div className="mb-2 flex flex-wrap items-center gap-3">
      <p className="text-sm" role="status">{t("count")}: <bdi>{visible.data.count}</bdi></p>

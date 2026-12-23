@@ -8,6 +8,7 @@ const safeEscape = (input: string) => input.replaceAll("&", "&amp;").replaceAll(
 // Payroll output always reflects a preserved finalized calculation; no calculated drafts are exportable.
 const finalStates = new Set(["finalized", "payment_prepared", "payment_authorized", "payment_cancel_requested", "settled", "confirmed", "reconciled", "reversal_requested", "reversed", "payment_cancelled"]);
 const columns = ["employee", "employeeNumber", "currency", "gross", "deductions", "net", "employer"] as const;
+const contextColumns = ["run", "period", "periodStart", "periodEnd", "status", "kind", "priorRun"] as const;
 const amounts = [
   ["gross", "gross_pay", "gross_amount"],
   ["deductions", "total_deductions", "deduction_amount", "deductions_amount"],
@@ -41,6 +42,12 @@ export async function GET(request: Request) {
     const directory = new Map(records(data.employees).map(row => [textValue(row, "id"), row]));
     const rows = records(data.results).filter(row => textValue(row, "run_id") === runId
       && (!employeeId || textValue(row, "employee_id") === employeeId));
+    const period = records(data.periods).find(item => textValue(item, "id") === query.period);
+    if (!period || textValue(run, "period_id") !== query.period) return payrollFailure();
+    const status = textValue(run, "status");
+    const notPayable = new Set(["reversed", "payment_cancelled"]).has(status);
+    const context = [runId, textValue(period, "name"), textValue(period, "starts_on"), textValue(period, "ends_on"),
+      status, textValue(run, "kind"), textValue(run, "replaces_run_id")];
     const currency = textValue(run, "currency_code", "currency");
     const values = (row: Record<string, unknown>) => {
       const employee = directory.get(textValue(row, "employee_id"));
@@ -51,22 +58,21 @@ export async function GET(request: Request) {
     };
 
     if (format === "csv") {
-      const csv = [columns.map(key => csvPayrollCell(t(key))).join(","),
-        ...rows.map(row => values(row).map((cell, index) => csvPayrollCell(cell, index >= 3)).join(","))].join("\r\n");
+      const csv = [[...contextColumns, ...columns].map(key => csvPayrollCell(t(key))).join(","),
+        ...rows.map(row => [...context.map(cell => csvPayrollCell(cell)), ...values(row).map((cell, index) => csvPayrollCell(cell, index >= 3))].join(","))].join("\r\n");
       return new Response("\uFEFF" + csv, { headers: { ...payrollPrivateHeaders, "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": 'attachment; filename="su-ifms-payroll-register.csv"' } });
     }
 
     if (rows.length !== 1) return payrollFailure("P0002");
     const row = rows[0];
-    const period = records(data.periods).find(item => textValue(item, "id") === query.period);
     const unit = records(data.units).find(item => textValue(item, "id") === query.orgUnit);
     const currentValues = values(row);
     const details = columns.map((key, index) =>
       "<dt>" + safeEscape(t(key)) + "</dt><dd><bdi>" + safeEscape(currentValues[index] || "—") + "</bdi></dd>").join("");
     const breakdown = records(row.components ?? row.breakdown ?? row.lines ?? row.component_breakdown);
     const components = breakdown.map(item => "<tr><td><bdi>" + safeEscape(textValue(item, "label", "code", "component_code")) +
-      "</bdi></td><td>" + safeEscape(payrollDynamicCopy(language, textValue(item, "kind"))) +
+      "</bdi></td><td>" + safeEscape(payrollDynamicCopy(language, textValue(item, "component_kind"))) +
       "</td><td><bdi>" + safeEscape(textValue(item, "amount")) + "</bdi></td></tr>").join("");
     const markup = '<!doctype html><html lang="' + (language === "EN" ? "en" : language === "KU" ? "ckb" : "ar") +
       '" dir="' + (language === "EN" ? "ltr" : "rtl") + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
@@ -76,9 +82,10 @@ export async function GET(request: Request) {
       '</h1><p>' + safeEscape(t("restricted")) + '</p></header><p><bdi>' + safeEscape(textValue(unit, "name", "code")) +
       '</bdi> · <bdi>' + safeEscape(textValue(period, "name")) + '</bdi></p><p><bdi>' + safeEscape(textValue(period, "starts_on")) +
       ' / ' + safeEscape(textValue(period, "ends_on")) + '</bdi> · ' + safeEscape(payrollDynamicCopy(language, textValue(run, "status"))) +
-      '</p><dl>' + details + '</dl><h2>' + safeEscape(t("breakdown")) + '</h2><table><thead><tr><th>' + safeEscape(t("label")) +
+      '</p>' + (notPayable ? '<p><strong>' + safeEscape(t("notPayable")) + '</strong></p>' : '') + '<dl>' + details + '</dl><h2>' + safeEscape(t("breakdown")) + '</h2><table><thead><tr><th>' + safeEscape(t("label")) +
       '</th><th>' + safeEscape(t("kind")) + '</th><th>' + safeEscape(t("amount")) + '</th></tr></thead><tbody>' + components +
-      '</tbody></table><small><bdi>' + safeEscape(runId) + '</bdi></small><small class="print-hint">' + safeEscape(t("printHint")) + '</small></body></html>';
+      '</tbody></table><small>' + safeEscape(t("run")) + ': <bdi>' + safeEscape(runId) + '</bdi></small>' +
+      (context[6] ? '<small>' + safeEscape(t("priorRun")) + ': <bdi>' + safeEscape(context[6]) + '</bdi></small>' : '') + '<small class="print-hint">' + safeEscape(t("printHint")) + '</small></body></html>';
     return new Response(markup, { headers: { ...payrollPrivateHeaders, "Content-Type": "text/html; charset=utf-8",
       "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
       "X-Robots-Tag": "noindex, noarchive", "Referrer-Policy": "no-referrer" } });

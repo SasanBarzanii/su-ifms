@@ -3,6 +3,16 @@ BEGIN;
 INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) VALUES
  ('bbbbbbbb-5000-4000-8000-000000000001','authenticated','authenticated','student-editor@example.invalid','','{}','{}',now(),now()),
  ('bbbbbbbb-5000-4000-8000-000000000002','authenticated','authenticated','student-viewer@example.invalid','','{}','{}',now(),now());
+
+-- Synthetic academic options for this suite; no institutional values are seeded.
+INSERT INTO public.institutional_policy_settings(
+ setting_key,category,label,value_text,value_type,effective_from,version,status,created_by,approved_by,approved_at,approval_reference
+) VALUES (
+ 'student_finance.academic_options','Student Finance','Synthetic academic test options',
+ $academic${"study_levels":[{"value":"Bachelor's"}],"study_modes":[{"value":"morning"},{"value":"parallel"}]}$academic$,
+ 'json',DATE '2000-01-01',1,'active','bbbbbbbb-5000-4000-8000-000000000001','bbbbbbbb-5000-4000-8000-000000000002',now(),'SYNTHETIC-ACADEMIC-OPTIONS'
+);
+
 INSERT INTO public.permissions(module,action,description) VALUES
  ('student_finance','view','synthetic student finance test'),('student_finance','create','synthetic student finance test'),
  ('student_finance','edit','synthetic student finance test'),('student_finance','archive','synthetic student finance test'),

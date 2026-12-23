@@ -168,6 +168,19 @@ describe("Post submitted journal API", () => {
     expect(createClientMock).not.toHaveBeenCalled();
   });
 
+  it("requires a different authorized poster when the database rejects self-approval", async () => {
+    configureClient({
+      postingError: { code: "42501", message: "journal_independent_poster_required" },
+    });
+
+    const response = await POST(createRequest(), routeContext());
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual({
+      error: "A different authorized user must approve and post this journal.",
+    });
+  });
+
   it("rejects an invalid journal ID before database access", async () => {
     const response = await POST(createRequest(), routeContext("not-a-uuid"));
 

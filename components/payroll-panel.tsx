@@ -235,7 +235,8 @@ export default function PayrollPanel({ language, permissions }: { language: stri
   const runOption = (row: PayrollRow) => [translate(value(row, "kind")), value(row, "currency_code", "currency"), translate(status(row)), value(row, "created_at").slice(0, 10)].filter(Boolean).join(" · ");
   const runActions = (names: PayrollAction[], fixed: PayrollRow, row?: PayrollRow) =>
     <div className="space-y-2">
-      {names.filter(action => access(payrollPermissions[action]) && (!row || !isCurrentRecord(row, data.actor) || !action.startsWith("approve"))).map(action =>
+      {names.filter(action => access(payrollPermissions[action]) && (!row || !isCurrentRecord(row, data.actor) || (!action.startsWith("approve") && action !== "return_run")))
+        .filter(action => action !== "return_run" || status(row ?? {}) !== "approved" || value(row, "approved_by") !== data.actor).map(action =>
         <ActionForm key={action} t={t} execute={execute} action={action} fixed={fixed} busy={busy || loading} fields={
           ["reject_run", "return_run", "void_input", "request_reversal", "request_cancel_payment", "close_period", "reopen_period", "revoke_scope_grant"].includes(action) ? [reasonField]
               : ["prepare_payment", "confirm_settlement", "reconcile_run", "reverse_run", "cancel_payment"].includes(action) ? [referenceField] : []} />)}
@@ -250,7 +251,7 @@ export default function PayrollPanel({ language, permissions }: { language: stri
   const runStatus = selectedRun && status(selectedRun);
   const processActions: Record<string, PayrollAction[]> = {
     draft: ["calculate_run"], calculated: ["calculate_run", "submit_run"], returned: ["calculate_run"], rejected: ["calculate_run"],
-    submitted: ["approve_run", "return_run", "reject_run"], approved: ["finalize_run"],
+    submitted: ["approve_run", "return_run", "reject_run"], approved: ["finalize_run", "return_run"],
   };
   const paymentStatus = payments[0] ? status(payments[0]) : "";
   const cancellationPending = !!value(selectedRun, "cancellation_requested_by");
@@ -416,6 +417,8 @@ export default function PayrollPanel({ language, permissions }: { language: stri
       </>}
       {active === "payments" && selectedRun && <>
         <section className={payrollCard}><h4 className="font-semibold">{t("payments")}</h4>
+          {exceptions.filter(row => value(row, "code").startsWith("payroll_attendance_")).map((row, index) =>
+            <p key={index} role="alert" className="text-sm text-amber-900">{translate(value(row, "code"))} <Item text={employee(value(row, "employee_id"))} /></p>)}
           {runActions(paymentActions, { run_id: run })}
           <Rows rows={payments} headings={[t("reference"), t("date"), t("status"), t("amount")]} empty={empty}
             render={row => cells(<Item text={value(row, "settlement_reference", "preparation_reference", "reference", "payment_reference")} />,

@@ -64,6 +64,13 @@ describe("release reporting API boundaries",()=>{
     n:2,p_filters:{start_date:"2025-02-28",end_date:"2025-02-28",statement_version:"2"},p_limit:2000,p_offset:0,p_format:"csv",
    }]);
  });
+ it("returns an actionable denial for a historical statement with a conflicting ledger currency",async()=>{
+   auth.mockResolvedValue({permissions:[...reader,"reports.export_accounting"]});
+   rpc.mockResolvedValueOnce({error:{code:"23514",message:"statement_ledger_currency_mismatch"}});
+   const response=await registers(new Request("http://test.invalid/api/financial-reports/register?report=2&end_date=2025-02-28&format=csv"));
+   expect(response.status).toBe(422);
+   expect(await response.json()).toEqual({error:"statement_ledger_currency_mismatch"});
+ });
  it("blocks dashboard-only users from accounting totals and returns exact strings to authorized roles",async()=>{
    auth.mockResolvedValue({permissions:["dashboard.view"]});
    expect((await dashboard(dashboardRequest)).status).toBe(403);
