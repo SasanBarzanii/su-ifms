@@ -178,6 +178,7 @@ try {
 
   const testNames = [
     "audit_logs_privilege_hardening.sql",
+    "core_permission_catalog.sql",
     "audit_register_scope_and_snapshots.sql",
     "organizational_identity_foundation.sql",
     "planned_budget_read_security.sql",

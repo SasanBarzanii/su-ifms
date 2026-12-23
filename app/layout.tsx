@@ -15,6 +15,9 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+// The request's language preference determines <html>, outside any body-level Suspense boundary.
+export const instant = false;
+
 export const metadata: Metadata = {
   title: "SU-IFMS | Soran University",
   icons: [{ rel: "icon", url: BRAND_ASSETS.university.src, type: "image/png" }],
