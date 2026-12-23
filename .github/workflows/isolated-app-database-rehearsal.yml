@@ -1,0 +1,24 @@
+name: Isolated SU-IFMS integration rehearsal
+on:
+  push:
+    branches: ['qa/financial-integrity-stack']
+permissions:
+  contents: read
+jobs:
+  isolated-app-database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.0.0
+      - run: npm ci
+      - name: Rehearse the database upgrade and exercise the authenticated app
+        run: node scripts/isolated-app-database-rehearsal.mjs
