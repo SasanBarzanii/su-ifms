@@ -77,6 +77,7 @@ try {
  }
  const maker=await actor("fixture-maker"), reviewer=await actor("fixture-reviewer"), outsider=await actor("fixture-outsider");
  psql(`
+ INSERT INTO public.currencies(currency_code,currency_name) VALUES ('XTS','Synthetic Test Currency');
  INSERT INTO public.roles(name,description) VALUES ('Integration maker','Synthetic runner'),('Integration reviewer','Synthetic runner');
  INSERT INTO public.role_permissions(role_id,permission_id)
  SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
