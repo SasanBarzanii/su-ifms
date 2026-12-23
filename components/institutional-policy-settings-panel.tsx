@@ -6,7 +6,7 @@ import { expenseCorrectionPolicyHelp } from "@/src/lib/expense-correction-copy";
 type PolicySetting = {
  id:string; setting_key:string; category:string; label:string; description:string|null;
  value_text:string|null; value_type:"text"|"number"|"boolean"|"date"|"json";
- effective_from:string|null; effective_to:string|null; version:number; status:"draft"|"active"|"superseded"|"withdrawn";
+ effective_from:string|null; effective_to:string|null; operational_effective_to?:string|null; has_operational_interval?:boolean; version:number; status:"draft"|"active"|"superseded"|"withdrawn";
  created_by:string; created_at:string; approved_by:string|null; approved_at:string|null; approval_reference:string|null;
 };
 const words = {
@@ -96,18 +96,21 @@ const feedback = {
   needsValue: "Enter a value and effective start date before approval.", invalidKey: "Enter a valid setting key, category, and display name.", invalidType: "Choose a supported value type.", invalidDecimal: "Enter a valid decimal number.", invalidBoolean: "Enter true or false for a yes/no setting.",
   loading: "Loading university policies…", denied: "You do not have access to these policies.", invalidJson: "The file or pasted text is not valid JSON.", invalidArray: "Use a JSON array of policy records.", invalidCount: "Import between 1 and 100 policy records.", invalidRecords: "Use the required JSON fields and formats for each policy record.", invalidDates: "Enter dates in YYYY-MM-DD format, with the end date on or after the start date.", approvalReference: "Enter a valid approval reference (up to 300 characters).", draftGone: "This draft is no longer available for approval. Refresh the policy list.", noFile: "No file selected.",
   imported: (count: number) => "Policy drafts imported: " + count + ". A different authorized user must approve them.",
+  staleDraft: "A newer version was already approved. Create a new draft if you still need this change.", declared: "Approved dates", operational: "Operational dates", noOperationalDates: "No operational coverage", openEnded: "No end date",
   status: { draft: "Draft", active: "Active", superseded: "Superseded", withdrawn: "Withdrawn" },
  },
  KU: {
   needsValue: "پێش پەسەندکردن، بەها و بەرواری دەستپێکی جێبەجێکردن بنووسە.", invalidKey: "کلیل، پۆل و ناوی پیشاندانی دروست بۆ ڕێکخستنەکە بنووسە.", invalidType: "جۆرێکی پشتگیریکراوی بەها هەڵبژێرە.", invalidDecimal: "ژمارەیەکی دەهەمیی دروست بنووسە.", invalidBoolean: "بۆ بەهای بەڵێ/نەخێر، true یان false بنووسە.",
   loading: "سیاسەتەکانی زانکۆ بار دەکرێن…", denied: "مۆڵەتی دەستگەیشتنت بەم سیاسەتانە نییە.", invalidJson: "پەڕگەکە یان دەقە لکێنراوەکە JSONی دروست نییە.", invalidArray: "لیستێکی JSON لە تۆمارەکانی سیاسەت بەکاربهێنە.", invalidCount: "لە ١ تا ١٠٠ تۆماری سیاسەت هاوردە بکە.", invalidRecords: "خانە و شێوازە پێویستەکانی JSON بۆ هەر تۆمارێکی سیاسەت بەکاربهێنە.", invalidDates: "بەروارەکان بە شێوازی YYYY-MM-DD بنووسە؛ بەرواری کۆتایی دەبێت لە بەرواری دەستپێک یان دوای ئەوە بێت.", approvalReference: "سەرچاوەیەکی دروست بۆ پەسەندکردن بنووسە (تا ٣٠٠ پیت).", draftGone: "ئەم ڕەشنووسە ئیتر بۆ پەسەندکردن بەردەست نییە. لیستی سیاسەتەکان نوێ بکەوە.", noFile: "هیچ پەڕگەیەک هەڵنەبژێردراوە.",
   imported: (count: number) => "ژمارەی ڕەشنووسە هاوردەکراوەکان: " + new Intl.NumberFormat("ckb-IQ").format(count) + ". بەکارهێنەرێکی تری مۆڵەتپێدراو دەبێت پەسەندیان بکات.",
+  staleDraft: "وەشانێکی نوێتر پەسەند کراوە. ئەگەر هێشتا ئەم گۆڕانکارییەت دەوێت، ڕەشنووسێکی نوێ دروست بکە.", declared: "بەروارە پەسەندکراوەکان", operational: "بەروارەکانی جێبەجێکردن", noOperationalDates: "ماوەی جێبەجێکردنی نییە", openEnded: "بێ بەرواری کۆتایی",
   status: { draft: "ڕەشنووس", active: "چالاک", superseded: "جێگرتنەوەی بۆ کراوە", withdrawn: "کشێنراوەتەوە" },
  },
  AR: {
   needsValue: "أدخل القيمة وتاريخ بدء السريان قبل الموافقة.", invalidKey: "أدخل مفتاحًا وفئة واسم عرض صالحًا للإعداد.", invalidType: "اختر نوع قيمة مدعومًا.", invalidDecimal: "أدخل رقمًا عشريًا صالحًا.", invalidBoolean: "أدخل true أو false لإعداد نعم/لا.",
   loading: "جارٍ تحميل سياسات الجامعة…", denied: "ليس لديك صلاحية الوصول إلى هذه السياسات.", invalidJson: "الملف أو النص الملصق ليس بصيغة JSON صالحة.", invalidArray: "استخدم مصفوفة JSON تحتوي على سجلات السياسات.", invalidCount: "استورد ما بين سجل واحد و١٠٠ سجل من السياسات.", invalidRecords: "استخدم الحقول والتنسيقات المطلوبة بصيغة JSON لكل سجل سياسة.", invalidDates: "أدخل التواريخ بصيغة YYYY-MM-DD، واجعل تاريخ الانتهاء في تاريخ البدء أو بعده.", approvalReference: "أدخل مرجع موافقة صالحًا (حتى ٣٠٠ حرف).", draftGone: "هذه المسودة لم تعد متاحة للموافقة. حدّث قائمة السياسات.", noFile: "لم يتم اختيار ملف.",
   imported: (count: number) => "عدد مسودات السياسات المستوردة: " + new Intl.NumberFormat("ar-IQ").format(count) + ". يجب أن يوافق عليها مستخدم مخوّل آخر.",
+  staleDraft: "سبق اعتماد نسخة أحدث. أنشئ مسودة جديدة إذا كنت لا تزال بحاجة إلى هذا التغيير.", declared: "التواريخ المعتمدة", operational: "تواريخ التطبيق الفعلي", noOperationalDates: "لا توجد فترة تطبيق", openEnded: "بلا تاريخ انتهاء",
   status: { draft: "مسودة", active: "نشطة", superseded: "استُبدلت", withdrawn: "مسحوبة" },
  },
 } as const;
@@ -142,8 +145,9 @@ export default function InstitutionalPolicySettingsPanel({permissions,language="
  },[canView,load]);
 
  function policyError(error:{code?:string;message:string}){
-  if(error.code==="42501"||error.message.includes("do not have permission"))return f.denied;
   if(error.message.includes("draft creator cannot approve"))return t.separate;
+  if(error.message.includes("A newer version was already approved"))return f.staleDraft;
+  if(error.code==="42501"||error.message.includes("do not have permission"))return f.denied;
   if(error.message.includes("valid approval reference"))return f.approvalReference;
   if(/existing draft|already been processed|draft was not found|not a draft/i.test(error.message))return f.draftGone;
   if(error.message.includes("Enter a value and effective start date"))return f.needsValue;
@@ -268,6 +272,11 @@ export default function InstitutionalPolicySettingsPanel({permissions,language="
         mappings: [{ event: null, currency: null, debit_account_id: null, credit_account_id: null }],
       }, null, 2))}>{mappingText.insert}</button>
     </div>}
+    {settingKey.trim()==="student_finance.academic_options"&&valueType==="json"&&<div className="md:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+     <p className="text-sm font-semibold text-[#10294b]">{language==="KU"?"هەڵبژاردە ئەکادیمییەکانی خوێندکاران":language==="AR"?"الخيارات الأكاديمية للطلبة":"Student academic options"}</p>
+     <p className="mt-1 text-xs text-slate-600">{language==="KU"?"تەنها ئاست و شێوازە پەسەندکراوەکانی خوێندن زیاد بکە. هەر هەڵبژاردەیەک ناسێنەرێکی جێگیر (value) و ناوی ئیختیاری بە ئینگلیزی، کوردی و عەرەبی هەیە. پێش پەسەندکردن هەردوو لیستەکە تەواو بکە.":language==="AR"?"أضف مستويات وأنماط الدراسة المعتمدة فقط. لكل خيار معرّف ثابت (value) وتسميات اختيارية بالإنجليزية والكردية والعربية. أكمل القائمتين قبل الاعتماد.":"Enter only approved study levels and modes. Each option has a stable value and optional label_en, label_ku and label_ar. Complete both lists before approval."}</p>
+     <pre className="mt-2 overflow-x-auto rounded bg-white p-3 text-xs text-slate-700">{JSON.stringify({study_levels:[],study_modes:[]},null,2)}</pre>
+    </div>}
     {settingKey.trim()==="student_grants.options"&&valueType==="json"&&<div className="md:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3"><p className="text-sm font-semibold text-[#10294b]">{t.studentGrantTemplateTitle}</p><p className="mt-1 text-xs text-slate-600">{t.studentGrantTemplateHint}</p><pre className="mt-2 overflow-x-auto rounded bg-white p-3 text-xs text-slate-700">{t.studentGrantTemplate}</pre></div>}
     {settingKey.trim()==="procurement.requisitions"&&valueType==="json"&&<div className="md:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
       <p className="text-sm text-slate-700">{requisitionPolicyHelp[language as keyof typeof requisitionPolicyHelp] ?? requisitionPolicyHelp.EN}</p>
@@ -324,7 +333,7 @@ export default function InstitutionalPolicySettingsPanel({permissions,language="
    <div className="rounded-xl border bg-white p-5"><h5 className="mb-3 font-semibold text-[#10294b]">{t.active}</h5>
     {active.length===0?<p className="text-sm text-slate-500">{t.none}</p>:<div className="overflow-x-auto"><table className="w-full min-w-[680px] text-sm"><thead className="bg-slate-50 text-start text-xs text-slate-500"><tr><th className="p-2">{t.label}</th><th className="p-2">{t.value}</th><th className="p-2">{t.from}</th><th className="p-2">{t.to}</th><th className="p-2">{t.reference}</th></tr></thead><tbody className="divide-y">{active.map(row=><tr key={row.id}><td className="p-2">{row.label}<span className="block text-xs text-slate-500">{row.setting_key} · v{row.version}</span></td><td className="p-2">{row.value_text}</td><td className="p-2">{row.effective_from}</td><td className="p-2">{row.effective_to??"—"}</td><td className="p-2">{row.approval_reference}</td></tr>)}</tbody></table></div>}
    </div>
-   <div className="rounded-xl border bg-white p-5"><h5 className="mb-3 font-semibold text-[#10294b]">{t.history}</h5><div className="space-y-2">{rows.map(row=><div key={row.id} className="flex flex-wrap justify-between gap-2 border-b py-2 text-sm"><span>{row.setting_key} · v{row.version}</span><span className="text-slate-500">{f.status[row.status]} · {row.created_at.slice(0,10)}</span></div>)}</div></div>
+   <div className="rounded-xl border bg-white p-5"><h5 className="mb-3 font-semibold text-[#10294b]">{t.history}</h5><div className="space-y-2">{rows.map(row=><div key={row.id} className="flex flex-wrap justify-between gap-2 border-b py-2 text-sm"><span>{row.setting_key} · v{row.version}</span><div className="text-slate-500"><p>{f.status[row.status]} · <bdi>{row.created_at.slice(0,10)}</bdi></p>{row.approved_at&&row.has_operational_interval!==undefined&&<p className="mt-1 text-xs">{f.declared}: <bdi>{row.effective_from??"—"}</bdi> – <bdi>{row.effective_to??f.openEnded}</bdi><br/>{f.operational}: {row.has_operational_interval?<><bdi>{row.effective_from??"—"}</bdi> – <bdi>{row.operational_effective_to??f.openEnded}</bdi></>:f.noOperationalDates}</p>}</div></div>)}</div></div>
   </>}
  </section>;
 }

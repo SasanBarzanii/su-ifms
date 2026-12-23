@@ -15,6 +15,9 @@ VALUES (
   '{}'::jsonb, '{}'::jsonb, now(), now()
 );
 
+INSERT INTO auth.users(id,aud,role,email) VALUES
+ ('cccccccc-1000-4000-8000-000000000002','authenticated','authenticated','procurement-checker@example.invalid');
+
 INSERT INTO public.institutional_policy_settings (
   setting_key, category, label, value_text, value_type,
   effective_from, effective_to, version, status,
@@ -25,7 +28,7 @@ VALUES (
   '{"procurement_methods":[],"purchasing_categories":[],"currencies":[],"supplier_requirements":{"require_email":false,"require_phone":false,"require_address":false,"require_tax_id":false}}',
   'json', DATE '2026-01-01', DATE '2026-12-31', 9001, 'active',
   'cccccccc-1000-4000-8000-000000000001',
-  'cccccccc-1000-4000-8000-000000000001',
+  'cccccccc-1000-4000-8000-000000000002',
   now(), 'SYNTHETIC-PROCUREMENT-POLICY'
 );
 
@@ -64,7 +67,7 @@ BEGIN
     '{"procurement_methods":[],"purchasing_categories":[],"currencies":[],"supplier_requirements":{"require_email":true,"require_phone":false,"require_address":false,"require_tax_id":false}}',
     'json', DATE '2027-01-01', NULL, 9002, 'active',
     'cccccccc-1000-4000-8000-000000000001',
-    'cccccccc-1000-4000-8000-000000000001',
+    'cccccccc-1000-4000-8000-000000000002',
     now(), 'SYNTHETIC-PROCUREMENT-POLICY-EMAIL'
   );
 
@@ -96,7 +99,7 @@ BEGIN
         'procurement.options', 'Procurement', 'Synthetic malformed policy',
         v_bad::text, 'json', DATE '2030-01-01', 9100 + v_index, 'active',
         'cccccccc-1000-4000-8000-000000000001',
-        'cccccccc-1000-4000-8000-000000000001',
+        'cccccccc-1000-4000-8000-000000000002',
         now(), 'SYNTHETIC-MALFORMED-POLICY'
       );
     EXCEPTION WHEN check_violation THEN
@@ -109,8 +112,6 @@ BEGIN
 END;
 $assert_fail_closed_supplier_requirements$;
 
-INSERT INTO auth.users(id,aud,role,email) VALUES
- ('cccccccc-1000-4000-8000-000000000002','authenticated','authenticated','procurement-checker@example.invalid');
 INSERT INTO public.permissions(module,action,description) VALUES
  ('procurement','create','Synthetic procurement test'),('procurement','view','Synthetic procurement test')
  ON CONFLICT (module,action) DO NOTHING;
