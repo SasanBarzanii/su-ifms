@@ -36,9 +36,18 @@ describe("authorized financial registers",()=>{
    const report=reportRegisters.find(x=>x.n===4)!;
    const page=printRegisterHtml(report,[{account_name:"<bad>"}],{start_date:"2025-01-01"},"AR");
    expect(page).toContain('dir="rtl"');
-   expect(page).toContain("/brand/soran-university.jpg");
+   expect(page).toContain("/brand/soran-university.png");
    expect(page).toContain("&lt;bad&gt;");
    expect(page).not.toContain("<bad>");
+ });
+ it("keeps mixed-direction identifiers and exact amounts separate in RTL print",()=>{
+   const report=reportRegisters.find(x=>x.n===4)!;
+   for(const language of ["KU","AR"]){
+     const html=printRegisterHtml(report,[{account_code:"DEMO-01/2026",account_name:"هەژمار",debit:"1100.08"}],{},language);
+     expect(html).toContain('<bdi>DEMO-01/2026</bdi>');
+     expect(html).toContain('<bdi>1100.08</bdi>');
+     expect(html).toContain("/brand/saen.png");
+   }
  });
  it("exports exact decimal text and neutralizes formula-style text",()=>{
    const report=reportRegisters.find(x=>x.n===4)!;

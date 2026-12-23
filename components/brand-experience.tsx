@@ -1,50 +1,118 @@
 "use client";
-import { useEffect, useState } from "react";
-import { BRAND } from "@/src/lib/brand";
-import Image from "next/image";
 
-export function KurdistanFlag({ className = "" }: { className?: string }) {
-  return <svg className={className} viewBox="0 0 180 90" role="img" aria-label="Kurdistan flag" xmlns="http://www.w3.org/2000/svg">
-    <rect width="180" height="30" fill="#ed1c24"/><rect y="30" width="180" height="30" fill="#fff"/><rect y="60" width="180" height="30" fill="#009b48"/>
-    <g stroke="#f9d616" strokeWidth="2.8" strokeLinecap="round">{Array.from({length:21},(_,i)=><line key={i} x1="90" y1="31" x2="90" y2="39" transform={`rotate(${i*360/21} 90 45)`}/>)}</g>
-    <circle cx="90" cy="45" r="10.5" fill="#f9d616"/><circle cx="90" cy="45" r="5.4" fill="#fff"/>
-  </svg>;
+import { useEffect, useState, useSyncExternalStore, type CSSProperties } from "react";
+import Image from "next/image";
+import {
+  BRAND_ASSETS, BRAND_LANGUAGE_STORAGE_KEY, BRAND_WELCOME_DURATION_MS,
+  BRAND_WELCOME_STORAGE_KEY, brandCopy, normalizeBrandLanguage, type BrandLanguage,
+} from "@/src/lib/brand";
+
+const LANGUAGE_EVENT = "su-ifms:language-changed";
+let languageFallback: BrandLanguage = "EN";
+
+function storedLanguage(): BrandLanguage {
+  try {
+    const value = window.localStorage.getItem(BRAND_LANGUAGE_STORAGE_KEY);
+    return value === null ? languageFallback : normalizeBrandLanguage(value);
+  } catch {
+    return languageFallback;
+  }
 }
 
-export function BrandMarks({ light = false, compact = false }: { light?: boolean; compact?: boolean }) {
-  const surface=light?"border-white/20 bg-white/[0.06]":"border-[#d6b45a]/50 bg-[#10294b]/[0.04]";
-  const size=compact?"h-10 w-10":"h-[4.25rem] w-[4.25rem]";
-  return <div className="flex shrink-0 items-center gap-2" aria-label="Soran University and Saen identity marks">
-    <div className={`flex ${size} items-center justify-center overflow-hidden rounded-2xl border ${surface} bg-white p-1 shadow-inner`}><Image src="/brand/soran-university.jpg" alt="Soran University official logo" width={96} height={110} priority unoptimized className="h-full w-full object-contain"/></div>
-    <div className={`flex ${size} items-center justify-center overflow-hidden rounded-full border ${surface} bg-white p-1 shadow-inner`}><Image src="/brand/saen.jpg" alt="Saen official emblem" width={96} height={96} priority unoptimized className="h-full w-full object-contain"/></div>
+function subscribeLanguage(onChange: () => void) {
+  window.addEventListener(LANGUAGE_EVENT, onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener(LANGUAGE_EVENT, onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+export function useBrandLanguage(): BrandLanguage {
+  return useSyncExternalStore(subscribeLanguage, storedLanguage, () => "EN" as const);
+}
+
+export function setBrandLanguage(value: string) {
+  languageFallback = normalizeBrandLanguage(value);
+  try { window.localStorage.setItem(BRAND_LANGUAGE_STORAGE_KEY, languageFallback); } catch { /* Keep this tab usable. */ }
+  window.dispatchEvent(new Event(LANGUAGE_EVENT));
+}
+
+const choices = [
+  { id: "EN", label: "English", lang: "en" },
+  { id: "KU", label: "کوردی", lang: "ckb" },
+  { id: "AR", label: "العربية", lang: "ar" },
+] as const;
+
+export function BrandLanguagePicker({ language, onSelect }: { language: BrandLanguage; onSelect?: () => void }) {
+  return <div role="group" aria-label={brandCopy(language).language} className="flex min-w-0 flex-wrap gap-1 rounded-lg border border-slate-200 bg-white p-1">
+    {choices.map(({ id, label, lang }) => <button
+      key={id}
+      type="button"
+      lang={lang}
+      aria-pressed={language === id}
+      onClick={() => { setBrandLanguage(id); onSelect?.(); }}
+      className={`min-h-9 rounded-md px-2 text-xs font-semibold ${language === id ? "bg-[#10294b] text-white" : "text-slate-600 hover:bg-slate-100"}`}
+    >{label}</button>)}
   </div>;
 }
 
-export function BrandLoadingScreen({ overlay = false }: { overlay?: boolean }) {
-  return <div className={overlay?"su-welcome-overlay":"su-loading-page"} role="status" aria-live="polite" aria-label="Loading SU-IFMS">
-    <div className="su-welcome-glow" aria-hidden="true"/>
-    <div className="relative z-10 mx-auto flex w-full max-w-xl flex-col items-center px-6 text-center">
-      <BrandMarks light/>
-      <p className="mt-7 text-[10px] font-bold uppercase tracking-[0.32em] text-[#e4c66e]">{BRAND.institution}</p>
-      <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">{BRAND.shortName}</h1>
-      <p className="mt-2 text-sm text-blue-100/70">{BRAND.name}</p>
-      <p className="mt-6 max-w-md text-sm leading-7 text-blue-100/75">One unified platform for transparent, efficient and accountable university financial management.</p>
-      <p className="mt-5 text-sm italic text-[#e4c66e]">{BRAND.motto}</p>
-      <div className="mt-9 h-1 w-52 overflow-hidden rounded-full bg-white/10"><div className="su-loading-progress h-full rounded-full bg-gradient-to-r from-[#9a7629] via-[#f1d78e] to-[#d6b45a]"/></div>
-      <div className="mt-7 flex items-center gap-3"><KurdistanFlag className="h-6 w-12 overflow-hidden rounded shadow-lg"/><span className="text-[10px] font-medium tracking-[0.18em] text-blue-100/45">KNOWLEDGE · TRUST · ACCOUNTABILITY</span></div>
+export function KurdistanFlag({ className = "w-9", language = "EN" }: { className?: string; language?: string }) {
+  return <Image {...BRAND_ASSETS.flag} alt={brandCopy(language).flag} unoptimized className={`block shrink-0 object-contain ${className} !h-auto`} />;
+}
+
+export function BrandMarks({ light = false, compact = false, primaryOnly = false, language = "EN" }: {
+  light?: boolean; compact?: boolean; primaryOnly?: boolean; language?: string;
+}) {
+  const copy = brandCopy(language);
+  return <div className={`inline-flex max-w-full shrink-0 items-center gap-3 ${light ? "rounded-md bg-[#faf8f2] px-2 py-1" : ""}`}>
+    <Image {...BRAND_ASSETS.university} alt={copy.universityMark} unoptimized
+      className={`block h-auto object-contain ${compact ? "w-10" : "w-16 sm:w-20"}`} />
+    {!primaryOnly && <Image {...BRAND_ASSETS.saen} alt={copy.saenMark} unoptimized
+      className={`block h-auto object-contain ${compact ? "w-7" : "w-11 sm:w-14"}`} />}
+  </div>;
+}
+
+export function BrandLoadingScreen({ overlay = false, language }: { overlay?: boolean; language?: string }) {
+  const stored = useBrandLanguage();
+  const copy = brandCopy(language ?? stored);
+  return <div lang={copy.lang} dir={copy.dir} className={overlay ? "su-welcome-overlay" : "su-loading-page"}
+    style={overlay ? { "--su-welcome-duration": `${BRAND_WELCOME_DURATION_MS}ms` } as CSSProperties : undefined}
+    role="status" aria-live="polite" aria-label={overlay ? copy.welcome : copy.loading}>
+    <div className="su-welcome-glow" aria-hidden="true" />
+    <div className="relative z-10 mx-auto flex w-full max-w-md flex-col items-center px-5 py-7 text-center sm:px-8">
+      <BrandMarks light language={language ?? stored} />
+      <p className="mt-5 text-sm font-semibold text-[#e4c66e] sm:mt-7">{copy.institution}</p>
+      <p className="mt-1 text-3xl font-semibold tracking-tight text-white sm:text-4xl">SU-IFMS</p>
+      <p className="mt-2 text-sm leading-6 text-blue-100/85">{copy.systemName}</p>
+      <div className="mt-6 flex items-center justify-center gap-3 text-[#e4c66e]">
+        <KurdistanFlag language={language ?? stored} className="w-8" />
+        <p className="text-sm font-medium leading-6">{copy.motto}</p>
+      </div>
+      <div aria-hidden="true" className="mt-7 h-1 w-36 overflow-hidden rounded-full bg-white/15">
+        <div className={`${overlay ? "su-welcome-progress" : "su-loading-progress"} h-full rounded-full bg-[#e4c66e]`} />
+      </div>
     </div>
-    <p className="absolute bottom-6 left-0 right-0 z-10 text-center text-[10px] text-blue-100/40">{BRAND.institution} · {BRAND.shortName}</p>
   </div>;
 }
 
 export function BrandWelcome() {
-  const [visible,setVisible]=useState(false);
-  useEffect(()=>{
-    let show=false;
-    try { show=window.sessionStorage.getItem("su-ifms:show-welcome")==="1"; if(show) window.sessionStorage.removeItem("su-ifms:show-welcome"); } catch { show=false; }
-    if(!show)return;
-    const timeout=window.setTimeout(()=>{setVisible(true);window.setTimeout(()=>setVisible(false),1450);},0);
-    return ()=>window.clearTimeout(timeout);
-  },[]);
-  return visible?<BrandLoadingScreen overlay/>:null;
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    let dismiss: number | undefined;
+    // Consume the login marker after the initial effect's cleanup/replay in React Strict Mode.
+    const open = window.setTimeout(() => {
+      try {
+        if (window.sessionStorage.getItem(BRAND_WELCOME_STORAGE_KEY) !== "1") return;
+        window.sessionStorage.removeItem(BRAND_WELCOME_STORAGE_KEY);
+      } catch { return; }
+      setVisible(true);
+      dismiss = window.setTimeout(() => setVisible(false), BRAND_WELCOME_DURATION_MS);
+    }, 0);
+    return () => {
+      window.clearTimeout(open);
+      if (dismiss !== undefined) window.clearTimeout(dismiss);
+    };
+  }, []);
+  return visible ? <BrandLoadingScreen overlay /> : null;
 }

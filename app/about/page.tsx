@@ -1,22 +1,11 @@
-import Link from "next/link";
-import { BRAND } from "@/src/lib/brand";
-import { BrandMarks, KurdistanFlag } from "@/components/brand-experience";
+import type { Metadata } from "next";
+import AboutPanel from "./about-panel";
 
-export const metadata={title:"About SU-IFMS | Soran University",description:"About the Soran University Integrated Financial Management System and its creator."};
-const capabilities=[
- ["Accounting foundation","Chart of Accounts, journal entries, accounting periods and General Ledger."],
- ["University finance","Student Finance, Tuition & Installments, Student Grants and Financial Assistance."],
- ["Institutional operations","Procurement, Expenses & Suppliers, Budgets and Assets."],
- ["Governance and insight","Financial Reports, Audit & Compliance, Settings, Users and Institutional Configuration."]
-];
-export default function AboutPage(){
- return <main className="su-about-shell min-h-screen px-4 py-10 text-[#10294b] sm:px-6 lg:px-8"><div className="mx-auto max-w-5xl">
-  <div className="flex flex-wrap items-center justify-between gap-4"><Link href="/login" className="text-sm font-semibold hover:text-[#9a7629]">← Back to sign in</Link><KurdistanFlag className="h-7 w-[2.625rem] overflow-hidden rounded shadow-sm"/></div>
-  <section className="relative mt-8 overflow-hidden rounded-[2rem] bg-[#10294b] p-8 text-white shadow-2xl sm:p-12"><div className="absolute -right-24 -top-28 h-80 w-80 rounded-full border border-[#d6b45a]/20"/><div className="relative"><BrandMarks light/><p className="mt-9 text-[10px] font-bold uppercase tracking-[0.28em] text-[#e4c66e]">About the platform</p><h1 className="mt-3 max-w-3xl text-3xl font-semibold leading-tight sm:text-5xl">{BRAND.name}</h1><p className="mt-5 max-w-2xl text-sm leading-7 text-blue-100/75">A unified digital environment designed to support transparent, efficient and accountable financial management at Soran University.</p><p className="mt-6 text-sm italic text-[#e4c66e]">{BRAND.motto}</p></div></section>
-  <section className="mt-8 grid gap-5 md:grid-cols-[1.15fr_0.85fr]"><div className="rounded-3xl border border-slate-200 bg-white p-7 shadow-sm sm:p-9"><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#9a7629]">The system</p><h2 className="mt-3 text-2xl font-semibold">One connected financial environment</h2><p className="mt-4 text-sm leading-7 text-slate-600">SU-IFMS brings core accounting, university finance, operational registers, reporting and administrative controls together in one permission-aware application. Its interface supports English, Kurdish and Arabic, including right-to-left presentation for Kurdish and Arabic experiences.</p><div className="mt-7 grid gap-4 sm:grid-cols-2">{capabilities.map(([title,description])=><div key={title} className="rounded-2xl border border-slate-100 bg-slate-50 p-4"><h3 className="text-sm font-bold">{title}</h3><p className="mt-2 text-xs leading-6 text-slate-500">{description}</p></div>)}</div></div>
-   <aside className="rounded-3xl border border-[#e6d9b7] bg-[#fbf8f0] p-7 shadow-sm sm:p-9"><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#9a7629]">System creator</p><div className="mt-6 inline-flex items-center rounded-2xl border border-[#d6b45a]/60 bg-white px-5 py-3 font-serif text-xl font-semibold tracking-[0.12em] text-[#10294b] shadow-sm">S. I. BARZANI</div><h2 className="mt-5 text-2xl font-semibold tracking-tight">{BRAND.creator}</h2><p className="mt-2 text-xs font-bold uppercase tracking-[0.14em] text-[#8a6b24]">{BRAND.creatorTitle}</p><a href={`mailto:${BRAND.creatorEmail}`} className="mt-5 inline-block break-all text-sm font-medium underline decoration-[#d6b45a] underline-offset-4">{BRAND.creatorEmail}</a><p className="mt-6 text-xs leading-6 text-slate-600">Created for Soran University with a focus on institutional identity, clear financial information and responsible system access.</p></aside>
-  </section>
-  <section className="mt-8 grid gap-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:grid-cols-3 sm:p-8"><div><p className="text-xs text-slate-400">System</p><p className="mt-1 font-semibold">{BRAND.shortName}</p></div><div><p className="text-xs text-slate-400">Application version</p><p className="mt-1 font-semibold tabular-nums">{BRAND.version}</p></div><div><p className="text-xs text-slate-400">Interface languages</p><p className="mt-1 font-semibold">English · کوردی · العربية</p></div></section>
-  <footer className="pb-4 pt-8 text-center text-xs leading-6 text-slate-400"><p>© 2026 Soran University · SU-IFMS</p><p>Created by {BRAND.creator} · {BRAND.creatorTitle}</p></footer>
- </div></main>;
+export const metadata: Metadata = {
+  title: "About SU-IFMS | Soran University",
+  description: "About the Soran University Integrated Financial Management System and its creator.",
+};
+
+export default function AboutPage() {
+  return <AboutPanel />;
 }

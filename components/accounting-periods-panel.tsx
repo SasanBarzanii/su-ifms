@@ -10,6 +10,10 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
+import { accountingPeriodMessage, accountingPeriodText, type AccountingPeriodText } from "@/src/lib/accounting-period-copy";
+import { auditActionLabel, auditDescriptionLabel } from "@/src/lib/audit-display";
+import { workspaceCount, workspaceDate, workspaceTimestamp } from "@/src/lib/workspace-format";
+import { workspaceLanguage } from "@/src/lib/workspace-navigation";
 
 type AccountingPeriod = {
   id: string;
@@ -167,6 +171,7 @@ export function periodAuditHistoryReducer(
 }
 
 type AccountingPeriodRegisterProps = {
+  language?: string;
   periods: AccountingPeriod[];
   loading: boolean;
   error: string;
@@ -281,6 +286,7 @@ export async function lockAccountingPeriodRequest(periodId: string) {
 }
 
 export function AccountingPeriodRegister({
+  language = "EN",
   periods,
   loading,
   error,
@@ -311,6 +317,8 @@ export function AccountingPeriodRegister({
   onDraftChange,
   onToggleAuditHistory,
 }: AccountingPeriodRegisterProps) {
+  const t = (key: AccountingPeriodText) => accountingPeriodText(key, language);
+  const message = (value: string, fallback: AccountingPeriodText) => accountingPeriodMessage(value, fallback, language);
   function updateDraft(
     field: keyof PeriodDraft,
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>
@@ -319,11 +327,11 @@ export function AccountingPeriodRegister({
   }
 
   return (
-    <div className="space-y-6">
+    <section {...workspaceLanguage(language)} className="space-y-6">
       <div>
-        <h3 className="font-bold text-[#10294b]">Accounting Period Register</h3>
+        <h3 className="font-bold text-[#10294b]">{t("Accounting Period Register")}</h3>
         <p className="mt-1 text-xs text-slate-500">
-          View accounting periods and their statuses.
+          {t("View accounting periods and their statuses.")}
         </p>
       </div>
 
@@ -332,11 +340,11 @@ export function AccountingPeriodRegister({
           onSubmit={onCreate}
           className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
         >
-          <h4 className="font-bold text-[#10294b]">Create Accounting Period</h4>
+          <h4 className="font-bold text-[#10294b]">{t("Create Accounting Period")}</h4>
           <div className="grid gap-4 md:grid-cols-2">
             <label className="block">
               <span className="mb-2 block text-sm font-semibold">
-                Period Name *
+                {t("Period Name *")}
               </span>
               <input
                 required
@@ -348,7 +356,7 @@ export function AccountingPeriodRegister({
 
             <label className="block">
               <span className="mb-2 block text-sm font-semibold">
-                Financial Year *
+                {t("Financial Year")} *
               </span>
               <input
                 type="number"
@@ -362,7 +370,7 @@ export function AccountingPeriodRegister({
 
             <label className="block">
               <span className="mb-2 block text-sm font-semibold">
-                Period Type *
+                {t("Period Type *")}
               </span>
               <select
                 required
@@ -370,16 +378,16 @@ export function AccountingPeriodRegister({
                 onChange={(event) => updateDraft("period_type", event)}
                 className="w-full rounded-lg border border-slate-300 bg-white p-3"
               >
-                <option value="">Select a period type</option>
-                <option value="monthly">Monthly</option>
-                <option value="quarterly">Quarterly</option>
-                <option value="annual">Annual</option>
+                <option value="">{t("Select a period type")}</option>
+                <option value="monthly">{t("Monthly")}</option>
+                <option value="quarterly">{t("Quarterly")}</option>
+                <option value="annual">{t("Annual")}</option>
               </select>
             </label>
 
             <label className="block">
               <span className="mb-2 block text-sm font-semibold">
-                Start Date *
+                {t("Start Date")} *
               </span>
               <input
                 type="date"
@@ -392,7 +400,7 @@ export function AccountingPeriodRegister({
 
             <label className="block">
               <span className="mb-2 block text-sm font-semibold">
-                End Date *
+                {t("End Date")} *
               </span>
               <input
                 type="date"
@@ -406,12 +414,12 @@ export function AccountingPeriodRegister({
 
           {createError && (
             <p role="alert" className="text-sm text-red-700">
-              {createError}
+              {message(createError, "Unable to create accounting period.")}
             </p>
           )}
           {createSuccess && (
             <p role="status" className="text-sm text-green-700">
-              {createSuccess}
+              {message(createSuccess, "Accounting period created as open.")}
             </p>
           )}
           <button
@@ -419,59 +427,59 @@ export function AccountingPeriodRegister({
             disabled={creating}
             className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#193b66] disabled:opacity-50"
           >
-            {creating ? "Creating..." : "Create Period"}
+            {creating ? t("Creating...") : t("Create Period")}
           </button>
         </form>
       )}
 
       {closeError && (
         <p role="alert" className="text-sm text-red-700">
-          {closeError}
+          {message(closeError, "Unable to close accounting period.")}
         </p>
       )}
       {closeSuccess && (
         <p role="status" className="text-sm text-green-700">
-          {closeSuccess}
+          {message(closeSuccess, "Accounting period closed.")}
         </p>
       )}
       {lockError && (
         <p role="alert" className="text-sm text-red-700">
-          {lockError}
+          {message(lockError, "Unable to lock accounting period.")}
         </p>
       )}
       {lockSuccess && (
         <p role="status" className="text-sm text-green-700">
-          {lockSuccess}
+          {message(lockSuccess, "Accounting period locked.")}
         </p>
       )}
 
       {loading ? (
         <div className="rounded-xl border border-slate-200 bg-white p-12 text-center">
-          Loading accounting periods...
+          {t("Loading accounting periods...")}
         </div>
       ) : error ? (
         <div
           role="alert"
           className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800"
         >
-          {error}
+          {message(error, "Unable to load accounting periods.")}
         </div>
       ) : periods.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">
-          No accounting periods are available.
+          {t("No accounting periods are available.")}
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-          <table className="w-full min-w-[800px] text-left text-sm">
+          <table className="w-full min-w-[800px] text-start text-sm">
             <thead className="bg-slate-100 text-xs text-slate-500">
               <tr>
-                <th className="p-3">Period</th>
-                <th className="p-3">Financial Year</th>
-                <th className="p-3">Start Date</th>
-                <th className="p-3">End Date</th>
-                <th className="p-3">Status</th>
-                <th className="p-3">Audit History</th>
-                <th className="p-3">Period Actions</th>
+                <th scope="col" className="p-3">{t("Period")}</th>
+                <th scope="col" className="p-3">{t("Financial Year")}</th>
+                <th scope="col" className="p-3">{t("Start Date")}</th>
+                <th scope="col" className="p-3">{t("End Date")}</th>
+                <th scope="col" className="p-3">{t("Status")}</th>
+                <th scope="col" className="p-3">{t("Audit History")}</th>
+                <th scope="col" className="p-3">{t("Period Actions")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -483,12 +491,12 @@ export function AccountingPeriodRegister({
                   <Fragment key={period.id}>
                     <tr>
                       <td className="p-3 font-medium text-[#10294b]">
-                        {period.period_name}
+                        <bdi>{period.period_name}</bdi>
                       </td>
-                      <td className="p-3">{period.financial_year}</td>
-                      <td className="p-3">{period.start_date}</td>
-                      <td className="p-3">{period.end_date}</td>
-                      <td className="p-3 capitalize">{period.status}</td>
+                      <td className="p-3">{workspaceCount(period.financial_year, language, false)}</td>
+                      <td className="p-3"><time dateTime={period.start_date}>{workspaceDate(period.start_date, language)}</time></td>
+                      <td className="p-3"><time dateTime={period.end_date}>{workspaceDate(period.end_date, language)}</time></td>
+                      <td className="p-3 capitalize">{t(period.status)}</td>
                       <td className="p-3">
                         {canViewAuditHistory ? (
                           <button
@@ -499,12 +507,12 @@ export function AccountingPeriodRegister({
                             className="font-semibold text-blue-800 underline disabled:opacity-50"
                           >
                             {isAuditHistoryOpen
-                              ? "Hide history"
-                              : "View history"}
+                              ? t("Hide history")
+                              : t("View history")}
                           </button>
                         ) : (
                           <span className="text-xs text-slate-500">
-                            Audit history permission required
+                            {t("Audit history permission required")}
                           </span>
                         )}
                       </td>
@@ -521,8 +529,8 @@ export function AccountingPeriodRegister({
                             className="font-semibold text-red-700 underline disabled:opacity-50"
                           >
                             {closingPeriodId === period.id
-                              ? "Closing..."
-                              : "Close period"}
+                              ? t("Closing...")
+                              : t("Close period")}
                           </button>
                         ) : canClose && period.status === "closed" ? (
                           <button
@@ -536,8 +544,8 @@ export function AccountingPeriodRegister({
                             className="font-semibold text-amber-700 underline disabled:opacity-50"
                           >
                             {lockingPeriodId === period.id
-                              ? "Locking..."
-                              : "Lock period"}
+                              ? t("Locking...")
+                              : t("Lock period")}
                           </button>
                         ) : null}
                         {canReopen && period.status !== "open" && (
@@ -545,9 +553,9 @@ export function AccountingPeriodRegister({
                             type="button"
                             disabled={closingPeriodId !== null || lockingPeriodId !== null || reopeningPeriodId !== null}
                             onClick={() => onReopenPeriod(period.id)}
-                            className="ml-3 font-semibold text-blue-700 underline disabled:opacity-50"
+                            className="ms-3 font-semibold text-blue-700 underline disabled:opacity-50"
                           >
-                            {reopeningPeriodId === period.id ? "Reopening..." : "Reopen period"}
+                            {reopeningPeriodId === period.id ? t("Reopening...") : t("Reopen period")}
                           </button>
                         )}
                         {!((canClose && (period.status === "open" || period.status === "closed")) || (canReopen && period.status !== "open")) && (
@@ -559,18 +567,18 @@ export function AccountingPeriodRegister({
                       <tr>
                         <td colSpan={7} className="bg-slate-50 p-4">
                           {auditHistoryLoading ? (
-                            <p role="status">Loading audit history...</p>
+                            <p role="status">{t("Loading audit history...")}</p>
                           ) : auditHistoryError ? (
                             <p role="alert" className="text-sm text-red-700">
-                              {auditHistoryError}
+                              {message(auditHistoryError, "Unable to load accounting period audit history.")}
                             </p>
                           ) : auditHistoryAvailable === false ? (
                             <p className="text-sm text-amber-800">
-                              You do not have permission to view audit history.
+                              {t("You do not have permission to view audit history.")}
                             </p>
                           ) : auditHistory.length === 0 ? (
                             <p className="text-sm text-slate-500">
-                              No audit history is available for this period.
+                              {t("No audit history is available for this period.")}
                             </p>
                           ) : (
                             <ul className="space-y-3">
@@ -581,18 +589,17 @@ export function AccountingPeriodRegister({
                                 >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <span className="text-xs font-bold uppercase text-blue-800">
-                                      {record.action}
+                                      <bdi title={record.action}>{auditActionLabel(record.action, language)}</bdi>
                                     </span>
                                     <time
                                       className="text-xs text-slate-500"
                                       dateTime={record.created_at}
                                     >
-                                      {record.created_at}
+                                      {workspaceTimestamp(record.created_at, language)}
                                     </time>
                                   </div>
                                   <p className="mt-2 text-sm text-slate-800">
-                                    {record.description ||
-                                      "No description available."}
+                                    {record.description ? <bdi>{auditDescriptionLabel(record.description, language)}</bdi> : t("No description available.")}
                                   </p>
                                 </li>
                               ))}
@@ -608,16 +615,18 @@ export function AccountingPeriodRegister({
           </table>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
 export default function AccountingPeriodsPanel({
+  language = "EN",
   canCreate,
   canClose,
   canReopen,
   canViewAuditHistory,
 }: {
+  language?: string;
   canCreate: boolean;
   canClose: boolean;
   canReopen: boolean;
@@ -808,7 +817,7 @@ export default function AccountingPeriodsPanel({
 
   async function reopenPeriod(periodId: string) {
     if (closingPeriodId !== null || lockingPeriodId !== null || reopeningPeriodId !== null) return;
-    const reason = window.prompt("Enter the reason for reopening this period:")?.trim();
+    const reason = window.prompt(accountingPeriodText("Enter the reason for reopening this period:", language))?.trim();
     if (!reason) return;
     setCloseError("");
     setCloseSuccess("");
@@ -833,6 +842,7 @@ export default function AccountingPeriodsPanel({
 
   return (
     <AccountingPeriodRegister
+      language={language}
       periods={periodList.periods}
       loading={periodList.loading}
       error={periodList.error}

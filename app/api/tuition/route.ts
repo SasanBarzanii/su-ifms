@@ -7,8 +7,8 @@ export async function GET(request:Request){
   if(!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Tuition and student finance view permissions required.",403);
   const u=new URL(request.url),db=await createClient(),q=(u.searchParams.get("q")||"").trim().slice(0,80),policyDate=u.searchParams.get("policy_date")||new Date().toISOString().slice(0,10),studentSearch=q.replace(/[^\p{L}\p{N}\s_-]/gu,"").trim();
   if(!/^\d{4}-\d{2}-\d{2}$/.test(policyDate)||Number.isNaN(new Date(policyDate+"T00:00:00Z").getTime())||new Date(policyDate+"T00:00:00Z").toISOString().slice(0,10)!==policyDate)return fail("Invalid tuition policy date.",400);
-  const studentsQuery=db.from("students").select("id,student_number,full_name,student_enrollments(id,academic_year,faculty_name,department_name,study_level,study_mode,enrollment_start_date,is_current)").is("archived_at",null).order("student_number");
-  if(studentSearch)studentsQuery.or("student_number.ilike.%"+studentSearch+"%,full_name.ilike.%"+studentSearch+"%");
+  const studentsQuery=db.from("students").select("id,student_number,full_name,full_name_ku,full_name_ar,student_enrollments(id,academic_year,faculty_name,department_name,study_level,study_mode,enrollment_start_date,is_current)").is("archived_at",null).order("student_number");
+  if(studentSearch)studentsQuery.or("student_number.ilike.%"+studentSearch+"%,full_name.ilike.%"+studentSearch+"%,full_name_ku.ilike.%"+studentSearch+"%,full_name_ar.ilike.%"+studentSearch+"%");
   const [r,s,f,p,receiptRegister,policy,adjustmentRequests,paymentCorrectionRequests]=await Promise.all([
    db.rpc("get_tuition_register",{p_query:q||null,p_year:u.searchParams.get("year"),p_mode:u.searchParams.get("mode"),p_status:u.searchParams.get("status"),p_start:u.searchParams.get("start_date"),p_end:u.searchParams.get("end_date")}),
    studentsQuery.limit(100),

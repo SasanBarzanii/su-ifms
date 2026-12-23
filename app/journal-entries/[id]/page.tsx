@@ -1,5 +1,6 @@
 "use client";
 
+import { accountingAccountName, accountingStatus, useAccountingUi } from "@/components/accounting-ui-language";
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -61,15 +62,16 @@ type DetailsResponse = {
   error?: string;
 };
 
-function formatDate(value: string) {
+function formatDate(value: string, lang: string) {
   if (!value) return "—";
   const date = new Date(`${value.slice(0, 10)}T00:00:00`);
   return Number.isNaN(date.getTime())
     ? "—"
-    : date.toLocaleDateString("en-GB");
+    : date.toLocaleDateString(lang === "en" ? "en-GB" : lang);
 }
 
 function JournalEntryDetailsContent() {
+  const { t, dir, lang, language } = useAccountingUi();
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const id = params.id;
@@ -149,9 +151,9 @@ function JournalEntryDetailsContent() {
 
   if (loading) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100">
+      <main dir={dir} lang={lang} className="flex min-h-screen items-center justify-center bg-slate-100">
         <p className="text-sm font-medium text-slate-600">
-          Loading journal entry details...
+          {t("Loading journal entry details...")}
         </p>
       </main>
     );
@@ -159,17 +161,17 @@ function JournalEntryDetailsContent() {
 
   if (error || !data) {
     return (
-      <main className="min-h-screen bg-slate-100 p-6">
+      <main dir={dir} lang={lang} className="min-h-screen bg-slate-100 p-6">
         <div className="mx-auto max-w-6xl">
           <Link
             href="/"
             className="text-sm font-semibold text-blue-700 hover:underline"
           >
-            ← Back to Dashboard
+            {t("← Back to Dashboard")}
           </Link>
           <div className="mt-6 rounded-xl border border-red-200 bg-red-50 p-6">
             <p className="font-semibold text-red-800">
-              Unable to display journal entry
+              {t("Unable to display journal entry")}
             </p>
             <p className="mt-2 text-sm text-red-700">
               {error || "Journal entry information was not found."}
@@ -257,17 +259,17 @@ function JournalEntryDetailsContent() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-100 text-slate-800">
+    <main dir={dir} lang={lang} className="min-h-screen bg-slate-100 text-slate-800">
       <header className="bg-[#10294b] px-5 py-6 text-white md:px-8">
         <div className="mx-auto max-w-6xl">
           <Link href="/" className="text-sm text-blue-200 hover:text-white">
-            ← Back to Dashboard
+            {t("← Back to Dashboard")}
           </Link>
           <p className="mt-5 text-xs tracking-widest text-blue-200">
-            SORAN UNIVERSITY · SU-IFMS
+            {t("SORAN UNIVERSITY · SU-IFMS")}
           </p>
           <h1 className="mt-2 text-2xl font-bold md:text-3xl">
-            Journal Entry {entry.entry_number}
+            {t("Journal Entry")} {entry.entry_number}
           </h1>
         </div>
       </header>
@@ -275,23 +277,23 @@ function JournalEntryDetailsContent() {
       <div className="mx-auto max-w-6xl space-y-5 p-5 md:p-8">
         <section className="grid gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <p className="text-xs font-semibold uppercase text-slate-500">Date</p>
+            <p className="text-xs font-semibold uppercase text-slate-500">{t("Date")}</p>
             <p className="mt-2 text-sm font-semibold">
-              {formatDate(entry.entry_date)}
+              {formatDate(entry.entry_date, lang)}
             </p>
           </div>
           <div>
-            <p className="text-xs font-semibold uppercase text-slate-500">Status</p>
-            <p className="mt-2 text-sm font-semibold capitalize">{entry.status}</p>
+            <p className="text-xs font-semibold uppercase text-slate-500">{t("Status")}</p>
+            <p className="mt-2 text-sm font-semibold capitalize">{t(accountingStatus(entry.status))}</p>
           </div>
           <div>
-            <p className="text-xs font-semibold uppercase text-slate-500">Reference</p>
+            <p className="text-xs font-semibold uppercase text-slate-500">{t("Reference")}</p>
             <p className="mt-2 text-sm font-semibold">
               {entry.reference_number || "—"}
             </p>
           </div>
           <div>
-            <p className="text-xs font-semibold uppercase text-slate-500">Period</p>
+            <p className="text-xs font-semibold uppercase text-slate-500">{t("Period")}</p>
             <p className="mt-2 text-sm font-semibold">
               {data.period?.period_name || "Not assigned"}
             </p>
@@ -312,16 +314,16 @@ function JournalEntryDetailsContent() {
 
         {actionPermissions.canReverse && entry.status === "posted" && !entry.reversal_of_id && (
           <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-5">
-            <h2 className="font-bold text-amber-950">Full journal correction</h2>
-            {data.reversal_exists ? <p className="text-sm">A full correction is already linked to this journal.</p> : (
+            <h2 className="font-bold text-amber-950">{t("Full journal correction")}</h2>
+            {data.reversal_exists ? <p className="text-sm">{t("A full correction is already linked to this journal.")}</p> : (
               <>
-                <p className="text-sm text-amber-900">Creates a new draft with opposite lines. The original remains unchanged. Choose an open period and date; submission and posting permissions still apply.</p>
+                <p className="text-sm text-amber-900">{t("Creates a new draft with opposite lines. The original remains unchanged. Choose an open period and date; submission and posting permissions still apply.")}</p>
                 <div className="grid gap-3 md:grid-cols-3">
-                  <label className="text-sm">Correction date<input type="date" value={correctionDate} onChange={(event) => setCorrectionDate(event.target.value)} className="mt-1 w-full rounded border p-2" /></label>
-                  <label className="text-sm">Open period<select value={correctionPeriod} onChange={(event) => setCorrectionPeriod(event.target.value)} className="mt-1 w-full rounded border p-2"><option value="">Choose period</option>{openPeriods.map((period) => <option key={period.id} value={period.id}>{period.period_name} ({period.start_date}–{period.end_date})</option>)}</select></label>
-                  <label className="text-sm">Reason<textarea value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} maxLength={2000} className="mt-1 w-full rounded border p-2" /></label>
+                  <label className="text-sm">{t("Correction date")}<input type="date" value={correctionDate} onChange={(event) => setCorrectionDate(event.target.value)} className="mt-1 w-full rounded border p-2" /></label>
+                  <label className="text-sm">{t("Open period")}<select value={correctionPeriod} onChange={(event) => setCorrectionPeriod(event.target.value)} className="mt-1 w-full rounded border p-2"><option value="">{t("Choose period")}</option>{openPeriods.map((period) => <option key={period.id} value={period.id}>{period.period_name} ({period.start_date}–{period.end_date})</option>)}</select></label>
+                  <label className="text-sm">{t("Reason")}<textarea value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} maxLength={2000} className="mt-1 w-full rounded border p-2" /></label>
                 </div>
-                <button type="button" disabled={correcting || !correctionDate || !correctionPeriod || !correctionReason.trim()} onClick={() => void createFullReversal()} className="rounded bg-amber-900 px-4 py-2 font-semibold text-white disabled:opacity-50">{correcting ? "Creating…" : "Create full corrective draft"}</button>
+                <button type="button" disabled={correcting || !correctionDate || !correctionPeriod || !correctionReason.trim()} onClick={() => void createFullReversal()} className="rounded bg-amber-900 px-4 py-2 font-semibold text-white disabled:opacity-50">{correcting ? t("Creating…") : t("Create full corrective draft")}</button>
                 {correctionError && <p role="alert" className="text-sm text-red-700">{correctionError}</p>}
               </>
             )}
@@ -329,26 +331,26 @@ function JournalEntryDetailsContent() {
         )}
 
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-bold text-[#10294b]">Description</h2>
+          <h2 className="text-lg font-bold text-[#10294b]">{t("Description")}</h2>
           <p className="mt-2 text-sm text-slate-700">
             {entry.description || "—"}
           </p>
           {entry.reversal_of_id && (
             <p className="mt-3 text-sm text-amber-900">
-              Full corrective entry for <Link className="font-semibold underline" href={`/journal-entries/${entry.reversal_of_id}`}>the original journal</Link>. Reason: {entry.reversal_reason}
+              {t("Full corrective entry for")} <Link className="font-semibold underline" href={`/journal-entries/${entry.reversal_of_id}`}>{t("the original journal")}</Link>{t(". Reason:")} {entry.reversal_reason}
             </p>
           )}
         </section>
 
         <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-          <table className="w-full min-w-[700px] text-left text-sm">
+          <table className="w-full min-w-[700px] text-start text-sm">
             <thead className="bg-slate-100 text-xs text-slate-500">
               <tr>
-                <th className="p-3">Line</th>
-                <th className="p-3">Account</th>
-                <th className="p-3">Description</th>
-                <th className="p-3 text-right">Debit</th>
-                <th className="p-3 text-right">Credit</th>
+                <th className="p-3">{t("Line")}</th>
+                <th className="p-3">{t("Account")}</th>
+                <th className="p-3">{t("Description")}</th>
+                <th className="p-3 text-end">{t("Debit")}</th>
+                <th className="p-3 text-end">{t("Credit")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -357,27 +359,27 @@ function JournalEntryDetailsContent() {
                   <td className="p-3">{line.line_number}</td>
                   <td className="p-3">
                     {line.chart_of_accounts
-                      ? `${line.chart_of_accounts.account_code} — ${line.chart_of_accounts.account_name}`
+                      ? `${line.chart_of_accounts.account_code} — ${accountingAccountName(line.chart_of_accounts, language)}`
                       : "—"}
                   </td>
                   <td className="p-3">{line.description || "—"}</td>
-                  <td className="p-3 text-right tabular-nums">
-                    {formatMonetaryAmount(line.debit) ?? "Unable to display"}
+                  <td className="p-3 text-end tabular-nums">
+                    {formatMonetaryAmount(line.debit) ?? t("Unable to display")}
                   </td>
-                  <td className="p-3 text-right tabular-nums">
-                    {formatMonetaryAmount(line.credit) ?? "Unable to display"}
+                  <td className="p-3 text-end tabular-nums">
+                    {formatMonetaryAmount(line.credit) ?? t("Unable to display")}
                   </td>
                 </tr>
               ))}
             </tbody>
             <tfoot className="border-t-2 border-slate-200 bg-slate-50 font-bold">
               <tr>
-                <td colSpan={3} className="p-3 text-right">Entry Total</td>
-                <td className="p-3 text-right">
-                  {totalDebit ?? "Unable to calculate"}
+                <td colSpan={3} className="p-3 text-end">{t("Entry Total")}</td>
+                <td className="p-3 text-end">
+                  {totalDebit ?? t("Unable to calculate")}
                 </td>
-                <td className="p-3 text-right">
-                  {totalCredit ?? "Unable to calculate"}
+                <td className="p-3 text-end">
+                  {totalCredit ?? t("Unable to calculate")}
                 </td>
               </tr>
             </tfoot>
@@ -385,9 +387,9 @@ function JournalEntryDetailsContent() {
         </section>
 
         <p className="text-xs text-slate-400">
-          Posted at: {entry.posted_at
-            ? new Date(entry.posted_at).toLocaleString()
-            : "Not posted"}
+          {t("Posted at:")} {entry.posted_at
+            ? new Date(entry.posted_at).toLocaleString(lang)
+            : t("Not posted")}
         </p>
 
         <JournalEntryAuditHistory key={entry.id} journalEntryId={entry.id} />
@@ -397,12 +399,13 @@ function JournalEntryDetailsContent() {
 }
 
 export default function JournalEntryDetailsPage() {
+  const { t, dir, lang } = useAccountingUi();
   return (
     <Suspense
       fallback={
-        <main className="flex min-h-screen items-center justify-center bg-slate-100">
+        <main dir={dir} lang={lang} className="flex min-h-screen items-center justify-center bg-slate-100">
           <p className="text-sm font-medium text-slate-600">
-            Loading journal entry details...
+            {t("Loading journal entry details...")}
           </p>
         </main>
       }

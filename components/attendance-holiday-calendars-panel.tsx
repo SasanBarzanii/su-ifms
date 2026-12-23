@@ -1,4 +1,6 @@
 "use client";
+
+import { opsError, opsLocale, opsText } from "@/src/lib/operations-copy";
 import {useCallback,useEffect,useState} from "react";
 
 type Language="EN"|"KU"|"AR";
@@ -71,10 +73,10 @@ export default function AttendanceHolidayCalendarsPanel({permissions,language}:{
  }
  const status=(v:string)=>v==="approved"?t.approved:v==="rejected"?t.rejected:t.pending;
  const calendarName=(id:string)=>{const c=calendars.find(x=>x.id===id);return c?c.calendar_code+" · v"+c.version+" · "+(language==="KU"?(c.name_ku||c.name):language==="AR"?(c.name_ar||c.name):c.name):id;};
- if(!canView)return <section className="rounded-2xl border bg-white p-6 text-sm text-slate-600">You do not have permission to view Attendance holiday calendars.</section>;
- return <section className="space-y-5" dir={language==="KU"||language==="AR"?"rtl":"ltr"}>
+ if(!canView)return <section dir={language === "EN" ? "ltr" : "rtl"} lang={opsLocale(language)} className="rounded-2xl border bg-white p-6 text-sm text-slate-600">{opsText(language, "You do not have permission to view Attendance holiday calendars.")}</section>;
+ return <section className="space-y-5" dir={language==="KU"||language==="AR"?"rtl":"ltr"} lang={opsLocale(language)}>
   <header><h3 className="text-lg font-semibold text-[#10294b]">{t.title}</h3><p className="mt-1 text-sm text-slate-600">{t.hint}</p></header>
-  {error?<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>:null}
+  {error?<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{opsError(language, error, "Unable to complete action.")}</p>:null}
   {notice?<p className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>:null}
   {canManage?<form onSubmit={createCalendar} className="space-y-3 rounded-xl border bg-white p-5">
    <h4 className="font-semibold text-[#10294b]">{t.calendarTitle}</h4>

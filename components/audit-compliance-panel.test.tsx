@@ -2,6 +2,7 @@ import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import AuditCompliancePanel from "./audit-compliance-panel";
+import { auditActionLabel, auditDescriptionLabel } from "@/src/lib/audit-display";
 
 type Props = ComponentProps<typeof AuditCompliancePanel>;
 function render(props: Props = {}) {
@@ -28,5 +29,19 @@ describe("Audit & Compliance panel", () => {
 
   it("falls back safely to English for an unknown language", () => {
     expect(render({ language: "xx" })).toContain("Audit &amp; Compliance");
+  });
+});
+
+describe("Localized audit evidence", () => {
+  it("shows translated filter options but preserves exact module values", () => {
+    expect(render({ language: "KU" })).toContain('<option value="accounting">ژمێریاری</option>');
+    expect(render({ language: "AR" })).toContain('<option value="accounting">المحاسبة</option>');
+  });
+
+  it("localizes known system templates and never rewrites operator descriptions or unknown identifiers", () => {
+    expect(auditActionLabel("UPDATE", "AR")).toBe("حُدّث");
+    expect(auditActionLabel("fixture_custom_event", "KU")).toBe("fixture_custom_event");
+    expect(auditDescriptionLabel("UPDATE operation on accounting_periods", "AR")).toBe("حُدّث سجل في الفترات المحاسبية.");
+    expect(auditDescriptionLabel("Operator note as entered", "KU")).toBe("Operator note as entered");
   });
 });

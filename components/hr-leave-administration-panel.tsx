@@ -1,4 +1,5 @@
 "use client";
+import { opsError, opsLocale } from "@/src/lib/operations-copy";
 import {useCallback,useEffect,useState} from "react";
 type Option={value:string;label?:string;label_en?:string;label_ku?:string;label_ar?:string};
 type Employee={id:string;employee_number:string;full_name:string;full_name_ku:string|null;full_name_ar:string|null;archived_at:string|null};
@@ -23,9 +24,9 @@ export default function HrLeaveAdministrationPanel({permissions,language="EN"}:{
  async function submit(e:React.FormEvent){e.preventDefault();setBusy(true);setError("");setNotice("");try{const r=await fetch("/api/hr/leave-requests",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...form,requested_units:Number(form.requested_units)})});const d=await r.json();if(!r.ok)throw Error(d.error||t.failed);setForm({employee_id:"",leave_type:"",measurement_unit:"",requested_units:"",start_date:today,end_date:today,reason:"",notes:""});setShow(false);setNotice(t.saved);await load();}catch(err){setError(err instanceof Error?err.message:t.failed);}finally{setBusy(false);}}
  async function decide(id:string,decision:"approved"|"rejected"|"cancelled"){setBusy(true);setError("");setNotice("");try{const r=await fetch("/api/hr/leave-decisions",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({leave_request_id:id,decision,decision_note:decisionNote[id]??""})});const d=await r.json();if(!r.ok)throw Error(d.error||t.failed);setNotice(t.decided);await load();}catch(err){setError(err instanceof Error?err.message:t.failed);}finally{setBusy(false);}}
  const input="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm";
- return <section dir={rtl?"rtl":"ltr"} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+ return <section dir={rtl?"rtl":"ltr"} lang={opsLocale(language)} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
   <header className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-semibold text-[#10294b]">{t.title}</h3><p className="mt-1 text-xs text-slate-500">{t.hint}</p></div>{permissions.includes("hr.manage_leave_requests")&&<button type="button" onClick={()=>setShow(v=>!v)} className="rounded-lg bg-[#10294b] px-3 py-2 text-sm text-white">{t.add}</button>}</header>
-  {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}{notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+  {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{opsError(language, error, "Unable to complete action.")}</p>}{notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
   {(!policy.leave_types.length||!policy.leave_measurement_units.length)&&<p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">{t.policy}</p>}
   {show&&<form onSubmit={submit} className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
    <label className="text-xs">{t.employee}<select required className={input} value={form.employee_id} onChange={e=>setForm({...form,employee_id:e.target.value})}><option value="">—</option>{employees.filter(e=>!e.archived_at).map(e=><option key={e.id} value={e.id}>{employeeName(e.id)}</option>)}</select></label>

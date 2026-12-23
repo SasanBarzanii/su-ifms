@@ -1,6 +1,7 @@
 
 "use client";
 
+import { accountingAccountName, accountingBalance, accountingType, useAccountingUi } from "@/components/accounting-ui-language";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 
@@ -55,6 +56,7 @@ const initialForm: AccountForm = {
 };
 
 export default function ChartOfAccountsPage() {
+  const { t, dir, lang, language } = useAccountingUi();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountCount, setAccountCount] = useState(0);
   const [accountPage, setAccountPage] = useState(1);
@@ -342,8 +344,8 @@ export default function ChartOfAccountsPage() {
 
       setSuccess(
         isEditing
-          ? `Account ${data.account.account_code} was updated successfully.`
-          : `Account ${data.account.account_code} was created successfully.`
+          ? "Account updated successfully."
+          : "Account created successfully."
       );
 
       setForm(initialForm);
@@ -372,10 +374,10 @@ export default function ChartOfAccountsPage() {
     if (saving || deletingAccountId !== null) return;
 
     const confirmed = window.confirm(
-      `WARNING: You are about to delete this account:\n\n` +
-      `${account.account_code} — ${account.account_name}\n\n` +
-      `This action cannot be undone.\n\n` +
-      `Are you sure you want to continue?`
+      `${t("WARNING: You are about to delete this account:")}\n\n` +
+      `${account.account_code} — ${accountingAccountName(account, language)}\n\n` +
+      `${t("This action cannot be undone.")}\n\n` +
+      t("Are you sure you want to continue?")
     );
 
     if (!confirmed) return;
@@ -417,22 +419,22 @@ export default function ChartOfAccountsPage() {
   }
 
   function parentName(parentId: string | null) {
-    if (!parentId) return "Top-level account";
+    if (!parentId) return t("Top-level account");
 
     const parent = parentOptions.find(
       (account) => account.id === parentId
     );
 
     return parent
-      ? `${parent.account_code} — ${parent.account_name}`
-      : "Parent account";
+      ? `${parent.account_code} — ${accountingAccountName(parent, language)}`
+      : t("Parent account");
   }
 
   if (!permissionsLoaded) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100">
+      <main dir={dir} lang={lang} className="flex min-h-screen items-center justify-center bg-slate-100">
         <p className="text-sm font-medium text-slate-600">
-          Checking your permissions...
+          {t("Checking your permissions...")}
         </p>
       </main>
     );
@@ -440,19 +442,19 @@ export default function ChartOfAccountsPage() {
 
   if (!canView) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100 p-5">
+      <main dir={dir} lang={lang} className="flex min-h-screen items-center justify-center bg-slate-100 p-5">
         <div className="w-full max-w-md rounded-xl border border-red-200 bg-white p-8 text-center shadow-sm">
           <h1 className="text-xl font-bold text-red-700">
-            Access Denied
+            {t("Access Denied")}
           </h1>
           <p className="mt-3 text-sm text-slate-600">
-            You do not have permission to view the Chart of Accounts.
+            {t("You do not have permission to view the Chart of Accounts.")}
           </p>
           <Link
             href="/"
             className="mt-6 inline-block rounded-lg bg-[#10294b] px-5 py-3 text-sm font-semibold text-white"
           >
-            Back to Dashboard
+            {t("Back to Dashboard")}
           </Link>
         </div>
       </main>
@@ -460,26 +462,26 @@ export default function ChartOfAccountsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-100 text-slate-800">
+    <main dir={dir} lang={lang} className="min-h-screen bg-slate-100 text-slate-800">
       <header className="bg-[#10294b] px-5 py-6 text-white md:px-8">
         <div className="mx-auto max-w-7xl">
           <Link
             href="/"
             className="text-sm text-blue-200 hover:text-white"
           >
-            ← Back to Dashboard
+            {t("← Back to Dashboard")}
           </Link>
 
           <p className="mt-5 text-xs tracking-widest text-blue-200">
-            SORAN UNIVERSITY · SU-IFMS
+            {t("SORAN UNIVERSITY · SU-IFMS")}
           </p>
 
           <h1 className="mt-2 text-2xl font-bold md:text-3xl">
-            Chart of Accounts
+            {t("Chart of Accounts")}
           </h1>
 
           <p className="mt-2 text-sm text-blue-100">
-            Manage the institution&apos;s approved financial account structure.
+            {t("Manage the institution's approved financial account structure.")}
           </p>
         </div>
       </header>
@@ -487,21 +489,21 @@ export default function ChartOfAccountsPage() {
       <div className="mx-auto max-w-7xl space-y-6 p-5 md:p-8">
         <section className="grid gap-4 sm:grid-cols-3">
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-sm text-slate-500">Active Accounts</p>
+            <p className="text-sm text-slate-500">{t("Active Accounts")}</p>
             <p className="mt-2 text-3xl font-bold text-[#10294b]">
               {activeCount}
             </p>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-sm text-slate-500">Inactive Accounts</p>
+            <p className="text-sm text-slate-500">{t("Inactive Accounts")}</p>
             <p className="mt-2 text-3xl font-bold text-slate-600">
               {inactiveCount}
             </p>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-sm text-slate-500">Postable Accounts</p>
+            <p className="text-sm text-slate-500">{t("Postable Accounts")}</p>
             <p className="mt-2 text-3xl font-bold text-emerald-700">
               {postableCount}
             </p>
@@ -512,10 +514,10 @@ export default function ChartOfAccountsPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold text-[#10294b]">
-                Account Register
+                {t("Account Register")}
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                Search, review, edit, and manage registered accounts.
+                {t("Search, review, edit, and manage registered accounts.")}
               </p>
             </div>
 
@@ -526,7 +528,7 @@ export default function ChartOfAccountsPage() {
                 disabled={loading || deletingAccountId !== null}
                 className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"
               >
-                Refresh
+                {t("Refresh")}
               </button>
 
               {canCreate && (
@@ -536,7 +538,7 @@ export default function ChartOfAccountsPage() {
                   disabled={deletingAccountId !== null}
                   className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#193b66] disabled:opacity-50"
                 >
-                  {showForm ? "Close Form" : "+ Create Account"}
+                  {showForm ? t("Close Form") : t("+ Create Account")}
                 </button>
               )}
 
@@ -547,7 +549,7 @@ export default function ChartOfAccountsPage() {
                   disabled={saving}
                   className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50"
                 >
-                  Close Form
+                  {t("Close Form")}
                 </button>
               )}
             </div>
@@ -563,20 +565,20 @@ export default function ChartOfAccountsPage() {
                 <div>
                   <h3 className="text-lg font-bold text-[#10294b]">
                     {editingAccountId
-                      ? "Edit Account"
-                      : "Register New Account"}
+                      ? t("Edit Account")
+                      : t("Register New Account")}
                   </h3>
                   <p className="mt-1 text-sm text-slate-600">
                     {editingAccountId
-                      ? "Update the account details. Changes are subject to the account hierarchy rules."
-                      : "Enter the account details from the institution's approved Chart of Accounts."}
+                      ? t("Update the account details. Changes are subject to the account hierarchy rules.")
+                      : t("Enter the account details from the institution's approved Chart of Accounts.")}
                   </p>
                 </div>
 
                 <div className="grid gap-4 md:grid-cols-2">
                   <label className="block">
                     <span className="mb-2 block text-sm font-semibold">
-                      Account Code *
+                      {t("Account Code *")}
                     </span>
                     <input
                       required
@@ -585,14 +587,14 @@ export default function ChartOfAccountsPage() {
                       onChange={(e) =>
                         updateForm("account_code", e.target.value)
                       }
-                      placeholder="Official account code"
+                      placeholder={t("Official account code")}
                       className="w-full rounded-lg border border-slate-300 bg-white p-3"
                     />
                   </label>
 
                   <label className="block">
                     <span className="mb-2 block text-sm font-semibold">
-                      Account Type *
+                      {t("Account Type *")}
                     </span>
                     <select
                       required
@@ -602,7 +604,7 @@ export default function ChartOfAccountsPage() {
                     >
                       {accountTypes.map((item) => (
                         <option key={item} value={item}>
-                          {item.charAt(0).toUpperCase() + item.slice(1)}
+                          {t(accountingType(item))}
                         </option>
                       ))}
                     </select>
@@ -610,7 +612,7 @@ export default function ChartOfAccountsPage() {
 
                   <label className="block md:col-span-2">
                     <span className="mb-2 block text-sm font-semibold">
-                      English Account Name *
+                      {t("English Account Name *")}
                     </span>
                     <input
                       required
@@ -619,14 +621,14 @@ export default function ChartOfAccountsPage() {
                       onChange={(e) =>
                         updateForm("account_name", e.target.value)
                       }
-                      placeholder="Official English account name"
+                      placeholder={t("Official English account name")}
                       className="w-full rounded-lg border border-slate-300 bg-white p-3"
                     />
                   </label>
 
                   <label className="block">
                     <span className="mb-2 block text-sm font-semibold">
-                      Kurdish Sorani Name
+                      {t("Kurdish Sorani Name")}
                     </span>
                     <input
                       dir="rtl"
@@ -642,7 +644,7 @@ export default function ChartOfAccountsPage() {
 
                   <label className="block">
                     <span className="mb-2 block text-sm font-semibold">
-                      Arabic Account Name
+                      {t("Arabic Account Name")}
                     </span>
                     <input
                       dir="rtl"
@@ -658,7 +660,7 @@ export default function ChartOfAccountsPage() {
 
                   <label className="block">
                     <span className="mb-2 block text-sm font-semibold">
-                      Normal Balance *
+                      {t("Normal Balance *")}
                     </span>
                     <select
                       value={form.normal_balance}
@@ -667,14 +669,14 @@ export default function ChartOfAccountsPage() {
                       }
                       className="w-full rounded-lg border border-slate-300 bg-white p-3"
                     >
-                      <option value="debit">Debit</option>
-                      <option value="credit">Credit</option>
+                      <option value="debit">{t("Debit")}</option>
+                      <option value="credit">{t("Credit")}</option>
                     </select>
                   </label>
 
                   <label className="block">
                     <span className="mb-2 block text-sm font-semibold">
-                      Parent Account
+                      {t("Parent Account")}
                     </span>
                     <select
                       value={form.parent_id}
@@ -683,23 +685,21 @@ export default function ChartOfAccountsPage() {
                       }
                       className="w-full rounded-lg border border-slate-300 bg-white p-3"
                     >
-                      <option value="">No parent (top-level)</option>
+                      <option value="">{t("No parent (top-level)")}</option>
                       {availableParents.map((account) => (
                         <option key={account.id} value={account.id}>
-                          {account.account_code} — {account.account_name}
+                          {account.account_code} — {accountingAccountName(account, language)}
                         </option>
                       ))}
                     </select>
                     <p className="mt-1 text-xs text-slate-500">
-                      Only active, non-postable parent accounts of the same
-                      type are listed. The current account cannot be its own
-                      parent.
+                      {t("Only active, non-postable parent accounts of the same type are listed. The current account cannot be its own parent.")}
                     </p>
                   </label>
 
                   <label className="block md:col-span-2">
                     <span className="mb-2 block text-sm font-semibold">
-                      Description
+                      {t("Description")}
                     </span>
                     <textarea
                       rows={3}
@@ -708,7 +708,7 @@ export default function ChartOfAccountsPage() {
                       onChange={(e) =>
                         updateForm("description", e.target.value)
                       }
-                      placeholder="Optional account description"
+                      placeholder={t("Optional account description")}
                       className="w-full rounded-lg border border-slate-300 bg-white p-3"
                     />
                   </label>
@@ -726,10 +726,10 @@ export default function ChartOfAccountsPage() {
                     />
                     <span>
                       <span className="block text-sm font-semibold">
-                        Postable Account
+                        {t("Postable Account")}
                       </span>
                       <span className="text-xs text-slate-500">
-                        Can receive journal entry postings.
+                        {t("Can receive journal entry postings.")}
                       </span>
                     </span>
                   </label>
@@ -745,10 +745,10 @@ export default function ChartOfAccountsPage() {
                     />
                     <span>
                       <span className="block text-sm font-semibold">
-                        Active Account
+                        {t("Active Account")}
                       </span>
                       <span className="text-xs text-slate-500">
-                        Available for normal system operations.
+                        {t("Available for normal system operations.")}
                       </span>
                     </span>
                   </label>
@@ -761,7 +761,7 @@ export default function ChartOfAccountsPage() {
                     disabled={saving}
                     className="rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 disabled:opacity-50"
                   >
-                    Cancel
+                    {t("Cancel")}
                   </button>
 
                   <button
@@ -771,11 +771,11 @@ export default function ChartOfAccountsPage() {
                   >
                     {saving
                       ? editingAccountId
-                        ? "Saving Changes..."
-                        : "Creating..."
+                        ? t("Saving Changes...")
+                        : t("Creating...")
                       : editingAccountId
-                        ? "Save Changes"
-                        : "Create Account"}
+                        ? t("Save Changes")
+                        : t("Create Account")}
                   </button>
                 </div>
               </form>
@@ -786,7 +786,7 @@ export default function ChartOfAccountsPage() {
               role="alert"
               className="mt-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
             >
-              {error}
+              {t(error)}
             </div>
           )}
 
@@ -795,7 +795,7 @@ export default function ChartOfAccountsPage() {
               role="status"
               className="mt-5 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800"
             >
-              {success}
+              {t(success)}
             </div>
           )}
 
@@ -803,7 +803,7 @@ export default function ChartOfAccountsPage() {
             <input
               value={search}
               onChange={(e) => { setAccountPage(1); setSearch(e.target.value); }}
-              placeholder="Search code or account name..."
+              placeholder={t("Search code or account name...")}
               className="w-full rounded-lg border border-slate-300 p-3"
             />
 
@@ -812,10 +812,10 @@ export default function ChartOfAccountsPage() {
               onChange={(e) => { setAccountPage(1); setType(e.target.value); }}
               className="w-full rounded-lg border border-slate-300 bg-white p-3"
             >
-              <option value="">All account types</option>
+              <option value="">{t("All account types")}</option>
               {accountTypes.map((item) => (
                 <option key={item} value={item}>
-                  {item.charAt(0).toUpperCase() + item.slice(1)}
+                  {t(accountingType(item))}
                 </option>
               ))}
             </select>
@@ -825,17 +825,17 @@ export default function ChartOfAccountsPage() {
               onChange={(e) => { setAccountPage(1); setStatus(e.target.value); }}
               className="w-full rounded-lg border border-slate-300 bg-white p-3"
             >
-              <option value="">All account statuses</option>
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
+              <option value="">{t("All account statuses")}</option>
+              <option value="active">{t("Active")}</option>
+              <option value="inactive">{t("Inactive")}</option>
             </select>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3" aria-label="Chart of Accounts pagination">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3" aria-label={t("Chart of Accounts pagination")}>
             <p className="text-sm text-slate-600">
               {accountCount === 0
-                ? "No matching accounts"
-                : `Showing ${(accountPage - 1) * accountPageSize + 1}–${(accountPage - 1) * accountPageSize + accounts.length} of ${accountCount} matching accounts`}
+                ? t("No matching accounts")
+                : `${t("Showing")} ${(accountPage - 1) * accountPageSize + 1}–${(accountPage - 1) * accountPageSize + accounts.length} ${t("of")} ${accountCount} ${t("Matching accounts").toLocaleLowerCase()}`}
             </p>
             <div className="flex gap-2">
               <button
@@ -844,7 +844,7 @@ export default function ChartOfAccountsPage() {
                 disabled={loading || accountPage <= 1}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50"
               >
-                Previous
+                {t("Previous")}
               </button>
               <button
                 type="button"
@@ -852,23 +852,23 @@ export default function ChartOfAccountsPage() {
                 disabled={loading || !hasMoreAccounts}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50"
               >
-                Next
+                {t("Next")}
               </button>
             </div>
           </div>
 
           <div className="mt-6 overflow-x-auto">
-            <table className="w-full min-w-[1150px] text-left text-sm">
+            <table className="w-full min-w-[1150px] text-start text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                  <th className="px-4 py-3">Account Code</th>
-                  <th className="px-4 py-3">Account Name</th>
-                  <th className="px-4 py-3">Type</th>
-                  <th className="px-4 py-3">Normal Balance</th>
-                  <th className="px-4 py-3">Parent Account</th>
-                  <th className="px-4 py-3">Posting</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Actions</th>
+                  <th className="px-4 py-3">{t("Account Code")}</th>
+                  <th className="px-4 py-3">{t("Account Name")}</th>
+                  <th className="px-4 py-3">{t("Type")}</th>
+                  <th className="px-4 py-3">{t("Normal Balance")}</th>
+                  <th className="px-4 py-3">{t("Parent Account")}</th>
+                  <th className="px-4 py-3">{t("Posting")}</th>
+                  <th className="px-4 py-3">{t("Status")}</th>
+                  <th className="px-4 py-3">{t("Actions")}</th>
                 </tr>
               </thead>
 
@@ -879,18 +879,17 @@ export default function ChartOfAccountsPage() {
                       colSpan={8}
                       className="px-4 py-12 text-center text-slate-500"
                     >
-                      Loading accounts...
+                      {t("Loading accounts...")}
                     </td>
                   </tr>
                 ) : accounts.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="px-4 py-12 text-center">
                       <p className="font-semibold text-slate-700">
-                        No accounts found
+                        {t("No accounts found")}
                       </p>
                       <p className="mt-2 text-sm text-slate-500">
-                        No accounts match these filters. Register accounts
-                        using the institution&apos;s approved account list.
+                        {t("No accounts match these filters. Register accounts using the institution's approved account list.")}
                       </p>
                     </td>
                   </tr>
@@ -906,9 +905,9 @@ export default function ChartOfAccountsPage() {
 
                       <td className="px-4 py-4">
                         <div className="font-medium">
-                          {account.account_name}
+                          {accountingAccountName(account, language)}
                         </div>
-                        {account.account_name_ku && (
+                        {language === "EN" && account.account_name_ku && (
                           <div
                             className="mt-1 text-xs text-slate-500"
                             dir="rtl"
@@ -919,11 +918,11 @@ export default function ChartOfAccountsPage() {
                       </td>
 
                       <td className="px-4 py-4 capitalize">
-                        {account.account_type}
+                        {t(accountingType(account.account_type))}
                       </td>
 
                       <td className="px-4 py-4 capitalize">
-                        {account.normal_balance}
+                        {t(accountingBalance(account.normal_balance))}
                       </td>
 
                       <td className="px-4 py-4 text-xs text-slate-600">
@@ -931,7 +930,7 @@ export default function ChartOfAccountsPage() {
                       </td>
 
                       <td className="px-4 py-4">
-                        {account.is_postable ? "Postable" : "Non-postable"}
+                        {t(account.is_postable ? "Postable" : "Non-postable")}
                       </td>
 
                       <td className="px-4 py-4">
@@ -942,7 +941,7 @@ export default function ChartOfAccountsPage() {
                               : "bg-slate-100 text-slate-600"
                           }`}
                         >
-                          {account.is_active ? "Active" : "Inactive"}
+                          {t(account.is_active ? "Active" : "Inactive")}
                         </span>
                       </td>
 
@@ -952,7 +951,7 @@ export default function ChartOfAccountsPage() {
                             href={`/chart-of-accounts/${account.id}`}
                             className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
                           >
-                            Details
+                            {t("Details")}
                           </Link>
 
                           {canEdit && (
@@ -964,7 +963,7 @@ export default function ChartOfAccountsPage() {
                               }
                               className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50"
                             >
-                              Edit
+                              {t("Edit")}
                             </button>
                           )}
 
@@ -978,8 +977,8 @@ export default function ChartOfAccountsPage() {
                               className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-50"
                             >
                               {deletingAccountId === account.id
-                                ? "Deleting..."
-                                : "Delete"}
+                                ? t("Deleting...")
+                                : t("Delete")}
                             </button>
                           )}
                         </div>
@@ -992,7 +991,7 @@ export default function ChartOfAccountsPage() {
           </div>
 
           <p className="mt-4 text-xs text-slate-400">
-            SU-IFMS · Soran University · Development Preview
+            {t("SU-IFMS · Soran University · Development Preview")}
           </p>
         </section>
       </div>

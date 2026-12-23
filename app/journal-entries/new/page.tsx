@@ -1,6 +1,7 @@
 
 "use client";
 
+import { accountingAccountName, useAccountingUi } from "@/components/accounting-ui-language";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 
@@ -45,6 +46,7 @@ function money(value: number) {
 }
 
 export default function NewJournalEntryPage() {
+  const { t, dir, lang, language } = useAccountingUi();
   const pendingRequest = useRef<{ fingerprint: string; key: string } | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [periods, setPeriods] = useState<Period[]>([]);
@@ -255,17 +257,17 @@ export default function NewJournalEntryPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-100 text-slate-800">
+    <main dir={dir} lang={lang} className="min-h-screen bg-slate-100 text-slate-800">
       <header className="border-b border-slate-200 bg-[#10294b] px-5 py-5 text-white md:px-8">
         <div className="mx-auto max-w-6xl">
           <p className="text-xs tracking-widest text-blue-200">
-            SORAN UNIVERSITY · SU-IFMS
+            {t("SORAN UNIVERSITY · SU-IFMS")}
           </p>
           <h1 className="mt-2 text-2xl font-bold">
-            Create Journal Entry
+            {t("Create Journal Entry")}
           </h1>
           <p className="mt-1 text-sm text-blue-100">
-            General Ledger · Double-entry accounting
+            {t("General Ledger · Double-entry accounting")}
           </p>
         </div>
       </header>
@@ -275,24 +277,24 @@ export default function NewJournalEntryPage() {
           href="/"
           className="inline-flex rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-[#10294b] hover:bg-slate-50"
         >
-          ← Back to Dashboard
+          {t("← Back to Dashboard")}
         </Link>
 
         {loading ? (
           <div className="rounded-xl border bg-white p-10 text-center">
-            Loading accounts and accounting periods...
+            {t("Loading accounts and accounting periods...")}
           </div>
         ) : (
           <form onSubmit={saveDraft} className="space-y-6">
             <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
               <h2 className="mb-5 text-lg font-bold text-[#10294b]">
-                Journal Information
+                {t("Journal Information")}
               </h2>
 
               <div className="grid gap-5 md:grid-cols-2">
                 <label className="block">
                   <span className="mb-2 block text-sm font-semibold">
-                    Journal Date *
+                    {t("Journal Date *")}
                   </span>
                   <input
                     type="date"
@@ -305,20 +307,20 @@ export default function NewJournalEntryPage() {
 
                 <label className="block">
                   <span className="mb-2 block text-sm font-semibold">
-                    Reference Number
+                    {t("Reference Number")}
                   </span>
                   <input
                     value={reference}
                     onChange={(e) => setReference(e.target.value)}
                     maxLength={100}
-                    placeholder="Optional reference"
+                    placeholder={t("Optional reference")}
                     className="w-full rounded-lg border border-slate-300 p-3"
                   />
                 </label>
 
                 <label className="block md:col-span-2">
                   <span className="mb-2 block text-sm font-semibold">
-                    Description *
+                    {t("Description *")}
                   </span>
                   <textarea
                     required
@@ -326,30 +328,30 @@ export default function NewJournalEntryPage() {
                     onChange={(e) => setDescription(e.target.value)}
                     maxLength={2000}
                     rows={3}
-                    placeholder="Describe the purpose of this journal entry"
+                    placeholder={t("Describe the purpose of this journal entry")}
                     className="w-full rounded-lg border border-slate-300 p-3"
                   />
                 </label>
 
                 <label className="block md:col-span-2">
                   <span className="mb-2 block text-sm font-semibold">
-                    Accounting Period
+                    {t("Accounting Period")}
                   </span>
                   <select
                     value={periodId}
                     onChange={(e) => setPeriodId(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 bg-white p-3"
                   >
-                    <option value="">No period assigned yet</option>
+                    <option value="">{t("No period assigned yet")}</option>
                     {periods.map((period) => (
                       <option key={period.id} value={period.id}>
                         {period.period_name} · {period.financial_year} (
-                        {period.start_date} to {period.end_date})
+                        {period.start_date}{t("to")} {period.end_date})
                       </option>
                     ))}
                   </select>
                   <p className="mt-2 text-xs text-slate-500">
-                    A period must be assigned before this entry can be submitted.
+                    {t("A period must be assigned before this entry can be submitted.")}
                   </p>
                 </label>
               </div>
@@ -359,10 +361,10 @@ export default function NewJournalEntryPage() {
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-bold text-[#10294b]">
-                    Journal Lines
+                    {t("Journal Lines")}
                   </h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    Enter the debit and credit sides of the transaction.
+                    {t("Enter the debit and credit sides of the transaction.")}
                   </p>
                 </div>
 
@@ -372,15 +374,13 @@ export default function NewJournalEntryPage() {
                   disabled={accounts.length === 0}
                   className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#193b66] disabled:opacity-50"
                 >
-                  + Add Line
+                  {t("+ Add Line")}
                 </button>
               </div>
 
               {accounts.length === 0 ? (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
-                  No active, postable accounts are available. Add the
-                  institution&apos;s approved Chart of Accounts before creating
-                  journal entries.
+                  {t("No active, postable accounts are available. Add the institution's approved Chart of Accounts before creating journal entries.")}
                 </div>
               ) : (
                 <div className="space-y-5">
@@ -391,7 +391,7 @@ export default function NewJournalEntryPage() {
                     >
                       <div className="mb-4 flex items-center justify-between">
                         <h3 className="font-bold text-[#10294b]">
-                          Line {index + 1}
+                          {t("Line")} {index + 1}
                         </h3>
 
                         <button
@@ -400,14 +400,14 @@ export default function NewJournalEntryPage() {
                           disabled={lines.length <= 2}
                           className="text-sm font-semibold text-red-600 disabled:opacity-30"
                         >
-                          Remove
+                          {t("Remove")}
                         </button>
                       </div>
 
                       <div className="grid gap-4 md:grid-cols-2">
                         <label className="block md:col-span-2">
                           <span className="mb-2 block text-sm font-semibold">
-                            Account *
+                            {t("Account *")}
                           </span>
                           <select
                             required
@@ -417,10 +417,10 @@ export default function NewJournalEntryPage() {
                             }
                             className="w-full rounded-lg border border-slate-300 bg-white p-3"
                           >
-                            <option value="">Select an account</option>
+                            <option value="">{t("Select an account")}</option>
                             {accounts.map((account) => (
                               <option key={account.id} value={account.id}>
-                                {account.account_code} — {account.account_name}
+                                {account.account_code} — {accountingAccountName(account, language)}
                               </option>
                             ))}
                           </select>
@@ -428,7 +428,7 @@ export default function NewJournalEntryPage() {
 
                         <label className="block md:col-span-2">
                           <span className="mb-2 block text-sm font-semibold">
-                            Line Description
+                            {t("Line Description")}
                           </span>
                           <input
                             value={line.description}
@@ -436,14 +436,14 @@ export default function NewJournalEntryPage() {
                               updateLine(line.id, "description", e.target.value)
                             }
                             maxLength={1000}
-                            placeholder="Optional line description"
+                            placeholder={t("Optional line description")}
                             className="w-full rounded-lg border border-slate-300 bg-white p-3"
                           />
                         </label>
 
                         <label className="block">
                           <span className="mb-2 block text-sm font-semibold">
-                            Debit
+                            {t("Debit")}
                           </span>
                           <input
                             type="number"
@@ -460,7 +460,7 @@ export default function NewJournalEntryPage() {
 
                         <label className="block">
                           <span className="mb-2 block text-sm font-semibold">
-                            Credit
+                            {t("Credit")}
                           </span>
                           <input
                             type="number"
@@ -483,14 +483,14 @@ export default function NewJournalEntryPage() {
 
             <section className="grid gap-4 sm:grid-cols-2">
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <p className="text-sm text-slate-500">Total Debit</p>
+                <p className="text-sm text-slate-500">{t("Total Debit")}</p>
                 <p className="mt-2 text-2xl font-bold text-[#10294b]">
                   {money(totalDebit)}
                 </p>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <p className="text-sm text-slate-500">Total Credit</p>
+                <p className="text-sm text-slate-500">{t("Total Credit")}</p>
                 <p className="mt-2 text-2xl font-bold text-[#10294b]">
                   {money(totalCredit)}
                 </p>
@@ -506,18 +506,18 @@ export default function NewJournalEntryPage() {
             >
               {balanced
                 ? "✓ Journal entry is balanced."
-                : "Journal entry is not balanced yet. Debit and credit totals must match."}
+                : t("Journal entry is not balanced yet. Debit and credit totals must match.")}
             </div>
 
             {error && (
               <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-                {error}
+                {t(error)}
               </div>
             )}
 
             {success && (
               <div className="break-all rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800">
-                {success}
+                {t(success)}
               </div>
             )}
 
@@ -526,7 +526,7 @@ export default function NewJournalEntryPage() {
                 href="/"
                 className="rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700"
               >
-                Cancel
+                {t("Cancel")}
               </Link>
 
               <button
@@ -539,14 +539,14 @@ export default function NewJournalEntryPage() {
                 }
                 className="rounded-lg bg-[#10294b] px-6 py-3 text-sm font-bold text-white hover:bg-[#193b66] disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {saving ? "Saving..." : "Save as Draft"}
+                {saving ? t("Saving...") : t("Save as Draft")}
               </button>
             </div>
           </form>
         )}
 
         <footer className="border-t border-slate-200 pt-5 text-center text-xs text-slate-400">
-          SU-IFMS · Soran University · Development Preview
+          {t("SU-IFMS · Soran University · Development Preview")}
         </footer>
       </div>
     </main>

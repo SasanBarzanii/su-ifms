@@ -1,3 +1,4 @@
+import { brandCopy, PRINT_BRAND_CSS, printBrandMarks } from "@/src/lib/brand";
 import { isStatementNumber, statementSetups, statementUsesAsOf } from "@/src/lib/reports/statement-setup";
 import { isIsoDate, UUID_REGEX } from "@/src/lib/journal-entry-validation";
 
@@ -185,10 +186,52 @@ export function readRegisterQuery(url: string) {
 }
 
 export const monetaryReportColumns = new Set(["revenue","expense","net_result","gross_amount","observed","threshold","debit","credit","net_movement","planned_amount","posted_expense","provisional_difference","opening_balance","closing_balance","amount","allocated","reserved","committed","spent","available","gross_pay","deductions","net_pay","employer_contributions","staff_cost","acquisition_cost","accumulated_depreciation","carrying_amount","disposal_proceeds","invoice_amount","settled_amount","reopened_amount","outstanding_amount","collected_amount","corrected_amount","net_collected"]);
+const registerAccountTypes: Readonly<Record<string, Localized>> = {
+ asset:["Asset","سامان","أصل"],
+ liability:["Liability","پابەندی","التزام"],
+ equity:["Equity","مافی خاوەندارێتی","حقوق الملكية"],
+ revenue:["Revenue","داهات","إيراد"],
+ expense:["Expense","خەرجی","مصروف"],
+};
+const registerStatuses: Readonly<Record<string, Localized>> = {
+ draft:["Draft","ڕەشنووس","مسودة"],
+ submitted:["Submitted","پێشکەشکراو","مقدم"],
+ posted:["Posted","گوازراوەتەوە بۆ دەفتەر","مرحل"],
+ approved:["Approved","پەسەندکراو","معتمد"],
+ rejected:["Rejected","ڕەتکراوەتەوە","مرفوض"],
+ reversed:["Reversed","پێچەوانە کراوەتەوە","معكوس"],
+ voided:["Voided","پوچەڵکراوەتەوە","مبطل"],
+ cancelled:["Cancelled","هەڵوەشاوە","ملغى"],
+ open:["Open","کراوە","مفتوح"],
+ closed:["Closed","داخراو","مغلق"],
+ locked:["Locked","قفڵکراو","مقفل"],
+ active:["Active","چالاک","نشط"],
+ inactive:["Inactive","ناچالاک","غير نشط"],
+ received:["Received","وەرگیراوە","مستلم"],
+ partially_received:["Partially received","بەشێکی وەرگیراوە","مستلم جزئياً"],
+ issued:["Issued","دەرکراوە","صادر"],
+ disposed:["Disposed","لە تۆمار دەرکراوە","مستبعد"],
+ in_service:["In service","لە خزمەتدایە","في الخدمة"],
+};
+const registerEvents: Readonly<Record<string, Localized>> = {
+ settlement:["Settlement","یەکلاکردنەوە","تسوية"],
+ confirmed_return:["Confirmed return","گەڕاندنەوەی پشتڕاستکراوە","مرتجع مؤكد"],
+};
+const registerDisplayValues: Readonly<Record<string, Readonly<Record<string, Localized>>>> = {
+ account_type: registerAccountTypes,
+ status: registerStatuses,
+ journal_status: registerStatuses,
+ event: registerEvents,
+};
+
 export function registerCell(row:Record<string,unknown>, column:string, language:string) {
   const selected = column === "account_name" ? row[language === "KU" ? "account_name_ku" : language === "AR" ? "account_name_ar" : "account_name"] : undefined;
   const value = (typeof selected === "string" && selected.trim()) ? selected : row[column];
   if ((column==="section"||column==="threshold_breached")&&typeof value==="string"&&Object.hasOwn(statementValues,value))return tReport(statementValues[value],language);
+  const displayValues = Object.hasOwn(registerDisplayValues,column) ? registerDisplayValues[column] : undefined;
+  if ((language === "KU" || language === "AR") && displayValues && typeof value === "string" && Object.hasOwn(displayValues,value)) {
+    return tReport(displayValues[value],language);
+  }
   if (column==="statement_line"&&value===null)return tReport(["Total","کۆ","الإجمالي"],language);
   return typeof value === "string" || (typeof value === "number" && Number.isSafeInteger(value)) ? String(value) : "";
 }
@@ -213,17 +256,17 @@ export const privateReportHeaders={"Cache-Control":"private, no-store, max-age=0
 const escapeHtml=(value:string)=>value.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]??c));
 
 export function printRegisterHtml(report:Register,rows:Record<string,unknown>[],filters:Record<string,string>,language:string) {
- const locale=language==="KU"?{lang:"ckb",dir:"rtl"}:language==="AR"?{lang:"ar",dir:"rtl"}:{lang:"en",dir:"ltr"};
- const institution=tReport(["Soran University","زانکۆی سۆران","جامعة سوران"],language);
+ const locale=brandCopy(language);
  const title=escapeHtml(tReport(report.name,language));
  const scope=Object.entries(filters).filter(([key])=>key!=="org_unit_id").map(([key,value])=>`<bdi>${escapeHtml(tReport(reportFields[key],language))}: ${escapeHtml(value)}</bdi>`).join(" · ");
  return `<!doctype html><html lang="${locale.lang}" dir="${locale.dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <title>${title} · SU-IFMS</title><style>
  @page{size:A4 landscape;margin:13mm}body{font:14px Arial,sans-serif;color:#172b45;padding:20px}
- header{display:flex;align-items:center;gap:16px;border-bottom:2px solid #d6b45a}img{width:62px;height:62px;object-fit:contain}
+ header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;border-bottom:2px solid #d6b45a}
+ ${PRINT_BRAND_CSS}
  table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #d3dbe6;text-align:start;padding:6px;overflow-wrap:anywhere}
  th{background:#eef2f7}thead{display:table-header-group}tr,header{break-inside:avoid}@media print{body{padding:0}}
- </style></head><body><header><img src="/brand/soran-university.jpg" alt=""><div><strong>${escapeHtml(institution)} · SU-IFMS</strong><h1>${title}</h1></div></header>
+ </style></head><body><header>${printBrandMarks(language)}<div><strong>${escapeHtml(locale.institution)} · SU-IFMS</strong><h1>${title}</h1></div></header>
  <p>${scope}</p><p>${escapeHtml(reportAssurance(report,language))}</p>
  ${report.note?`<p>${escapeHtml(tReport(report.note,language))}</p>`:""}<table><thead><tr>${report.columns.map(c=>`<th scope="col">${escapeHtml(tReport(reportFields[c],language))}</th>`).join("")}</tr></thead>
  <tbody>${rows.map(row=>`<tr>${report.columns.map(c=>`<td><bdi>${escapeHtml(registerCell(row,c,language))}</bdi></td>`).join("")}</tr>`).join("")}</tbody></table></body></html>`;

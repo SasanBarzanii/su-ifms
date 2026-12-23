@@ -10,6 +10,8 @@ The five remaining named financial reports use independently reviewed, dated inp
 
 ## Development acceptance follow-up
 
+The [mobile, localization, and branding follow-up](operations/owner-acceptance-polish.md) records changes on `dev/uat-polish`, with the original development preview retained. Check the exact branch head and preview protection before retesting. Neither source changes nor synthetic browser evidence imply owner acceptance or production readiness.
+
 See [report and money-workflow acceptance](operations/report-acceptance-closure.md). It reconciles the recovered 63-report catalogue with the current verified data sources, documents which institutional prerequisites prevent five named reports, and records the independently controlled historical supplier-invoice remediation.
 
 ## Final development verification

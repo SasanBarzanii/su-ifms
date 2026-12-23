@@ -12,7 +12,7 @@ export async function GET(request:Request){
   const supabase=await createClient();
   let query=supabase.from("students").select("id,student_number,full_name,full_name_ku,full_name_ar,email,phone,admission_date,archived_at,created_at,student_enrollments(id,academic_year,faculty_name,department_name,study_level,study_mode,enrollment_start_date,enrollment_end_date,is_current,created_at)").order("created_at",{ascending:false}).limit(500);
   query=showArchived?query.not("archived_at","is",null):query.is("archived_at",null);
-  if(term)query=query.or("student_number.ilike.%"+term+"%,full_name.ilike.%"+term+"%");
+  if(term)query=query.or(["student_number","full_name","full_name_ku","full_name_ar"].map(column=>column+".ilike.%"+term+"%").join(","));
   const {data,error}=await query;
   if(error){console.error("Student register query failed.");return NextResponse.json({error:"Unable to retrieve student records."},{status:500});}
   const students=(data??[]).map(s=>({...s,student_enrollments:[...(s.student_enrollments??[])].sort((a,b)=>b.academic_year.localeCompare(a.academic_year)||b.created_at.localeCompare(a.created_at))}));

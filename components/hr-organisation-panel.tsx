@@ -1,4 +1,5 @@
 "use client";
+import { opsError, opsLocale } from "@/src/lib/operations-copy";
 import {useCallback,useEffect,useState} from "react";
 type Option={value:string;label?:string;label_en?:string;label_ku?:string;label_ar?:string};
 type Employee={id:string;employee_number:string;full_name:string;full_name_ku:string|null;full_name_ar:string|null;archived_at:string|null};
@@ -22,9 +23,9 @@ export default function HrOrganisationPanel({permissions,language="EN"}:{permiss
  const unit=(id:string)=>{const x=units.find(v=>v.id===id);return x?(language==="KU"&&x.name_ku?x.name_ku:language==="AR"&&x.name_ar?x.name_ar:x.name):"—";};
  async function submit(url:string,data:unknown,reset:()=>void){setBusy(true);setError("");setNotice("");try{const r=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)});const d=await r.json();if(!r.ok)throw Error(d.error||t.failed);reset();setShowUnit(false);setShowAssignment(false);setNotice(t.saved);await load();}catch(e){setError(e instanceof Error?e.message:t.failed);}finally{setBusy(false);}}
  const input="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm";
- return <section dir={rtl?"rtl":"ltr"} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+ return <section dir={rtl?"rtl":"ltr"} lang={opsLocale(language)} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
   <header><h3 className="font-semibold text-[#10294b]">{t.title}</h3><p className="mt-1 text-xs text-slate-500">{t.hint}</p></header>
-  {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}{notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+  {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{opsError(language, error, "Unable to complete action.")}</p>}{notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
   <div className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold text-[#10294b]">{t.units}</h4>{permissions.includes("hr.manage_org_structure")&&<button type="button" onClick={()=>setShowUnit(v=>!v)} className="rounded-lg bg-[#10294b] px-3 py-2 text-sm text-white">{t.addUnit}</button>}</div>
   {showUnit&&<form className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();void submit("/api/hr/organisational-units",u,()=>setU({unit_code:"",unit_type:"",name:"",name_ku:"",name_ar:"",parent_unit_id:"",effective_from:today,effective_to:"",is_active:true,notes:""}));}}>
    <label className="text-xs">{t.code}<input required maxLength={50} className={input} value={u.unit_code} onChange={e=>setU({...u,unit_code:e.target.value})}/></label>

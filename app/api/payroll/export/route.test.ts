@@ -72,6 +72,10 @@ describe("payroll reports", () => {
     expect(body).toContain('lang="ckb" dir="rtl"');
     expect(body).toContain("=Employee &lt;Payroll&gt;");
     expect(body).toContain("پسوولەی مووچە");
+    expect(body).toContain("/brand/soran-university.png");
+    expect(body).toContain("/brand/saen.png");
+    expect(body).toContain("<bdi>SYNTHETIC-1</bdi>");
+    expect(body).toContain("<bdi>900719925474099.01</bdi>");
     expect(body).not.toContain("Not in selected run");
   });
 

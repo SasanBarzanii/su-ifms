@@ -1,3 +1,4 @@
+import { brandCopy } from "@/src/lib/brand";
 import { tReport } from "@/src/lib/reporting-workspace";
 
 export const workspaceModuleLabels = {
@@ -40,7 +41,7 @@ export const shellLabels={
  contact:["Contact your system administrator to review your permissions.","بۆ پێداچوونەوە بە دەسەڵاتەکانت، پەیوەندی بە بەڕێوەبەری سیستەمەوە بکە.","اتصل بمسؤول النظام لمراجعة صلاحياتك."],
  exchange:["Exchange-rate administration","بەڕێوەبردنی نرخی ئاڵوگۆڕ","إدارة أسعار الصرف"],
  about:["About SU-IFMS","دەربارەی SU-IFMS","نبذة عن SU-IFMS"],createdBy:["Created by","دروستکراوە لەلایەن","طوّره"],
- slogan:["From Human Building towards Nation Building","لە بنیاتنانی مرۆڤەوە بەرەو بنیاتنانی نەتەوە","من بناء الإنسان إلى بناء الوطن"],
+ slogan:[brandCopy("EN").motto,brandCopy("KU").motto,brandCopy("AR").motto],
  profileLoading:["Loading profile…","بارکردنی پرۆفایل…","جارٍ تحميل الملف الشخصي…"],
  unavailable:["Profile unavailable","پرۆفایل بەردەست نییە","الملف الشخصي غير متاح"],
  noRole:["No role assigned","هیچ ڕۆڵێک دیاری نەکراوە","لم يُعيّن دور"],

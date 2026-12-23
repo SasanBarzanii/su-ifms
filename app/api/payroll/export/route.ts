@@ -1,3 +1,4 @@
+import { brandCopy, PRINT_BRAND_CSS, printBrandMarks } from "@/src/lib/brand";
 import { requirePermission } from "@/src/lib/authorization";
 import { createClient } from "@/src/lib/supabase-server";
 import { csvPayrollCell, isPayrollRow, isUuid, payrollFailure, payrollPrivateHeaders, payrollQuery, records, textValue } from "@/src/lib/payroll-ui-contract";
@@ -70,8 +71,8 @@ export async function GET(request: Request) {
     const markup = '<!doctype html><html lang="' + (language === "EN" ? "en" : language === "KU" ? "ckb" : "ar") +
       '" dir="' + (language === "EN" ? "ltr" : "rtl") + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>SU-IFMS · ' + safeEscape(t("payslip")) + '</title><style>' +
-      'body{max-width:52rem;margin:1.5rem auto;padding:0 1rem;font:1rem/1.5 system-ui,sans-serif;color:#10294b}header{border-block-end:2px solid #d6b45a;margin-block-end:1rem}img{width:4rem;height:4rem;object-fit:contain}dl{display:grid;grid-template-columns:minmax(8rem,1fr) 2fr;gap:.4rem}dd{margin:0;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse}td,th{text-align:start;padding:.4rem;border-block-end:1px solid #cad5e2}small{display:block;margin-block-start:1rem}@media print{.print-hint{display:none}body{margin:0;padding:0}}' +
-      '</style></head><body><header><img src="/brand/soran-university.jpg" alt=""><div>SU-IFMS</div><h1>' + safeEscape(t("payslip")) +
+      'body{max-width:52rem;margin:1.5rem auto;padding:0 1rem;font:1rem/1.5 system-ui,sans-serif;color:#10294b}header{border-block-end:2px solid #d6b45a;margin-block-end:1rem}dl{display:grid;grid-template-columns:minmax(8rem,1fr) 2fr;gap:.4rem}dd{margin:0;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse}td,th{text-align:start;padding:.4rem;border-block-end:1px solid #cad5e2}small{display:block;margin-block-start:1rem}@media print{.print-hint{display:none}body{margin:0;padding:0}}' +
+      PRINT_BRAND_CSS + '</style></head><body><header>' + printBrandMarks(language) + '<div>' + safeEscape(brandCopy(language).institution) + ' · SU-IFMS</div><h1>' + safeEscape(t("payslip")) +
       '</h1><p>' + safeEscape(t("restricted")) + '</p></header><p><bdi>' + safeEscape(textValue(unit, "name", "code")) +
       '</bdi> · <bdi>' + safeEscape(textValue(period, "name")) + '</bdi></p><p><bdi>' + safeEscape(textValue(period, "starts_on")) +
       ' / ' + safeEscape(textValue(period, "ends_on")) + '</bdi> · ' + safeEscape(payrollDynamicCopy(language, textValue(run, "status"))) +

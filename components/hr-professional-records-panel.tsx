@@ -1,4 +1,5 @@
 "use client";
+import { opsError, opsLocale } from "@/src/lib/operations-copy";
 import {useCallback,useEffect,useState} from "react";
 type Opt={value:string;label?:string;label_en?:string;label_ku?:string;label_ar?:string};
 type Employee={id:string;employee_number:string;full_name:string;full_name_ku:string|null;full_name_ar:string|null;archived_at:string|null};
@@ -21,9 +22,9 @@ export default function HrProfessionalRecordsPanel({permissions,language="EN"}:{
  const input="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm";
  async function save(e:React.FormEvent){e.preventDefault();setBusy(true);setError("");setNotice("");try{const r=await fetch("/api/hr/professional-records",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...form,hours:form.hours?Number(form.hours):null,valid_until:form.valid_until||null})});const d=await r.json();if(!r.ok)throw Error(d.error||t.failed);setForm({employee_id:"",record_type:"qualification",record_category:"",title:"",institution_or_provider:"",field_of_study:"",completed_on:today,valid_until:"",hours:"",result_or_grade:"",notes:""});setShow(false);setNotice(t.saved);await load();}catch(e){setError(e instanceof Error?e.message:t.failed);}finally{setBusy(false);}}
  if(!permissions.includes("hr.view")||!permissions.includes("hr.view_professional_records"))return null;
- return <section dir={rtl?"rtl":"ltr"} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+ return <section dir={rtl?"rtl":"ltr"} lang={opsLocale(language)} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
   <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold text-[#10294b]">{t.title}</h3><p className="mt-1 text-xs text-slate-500">{t.hint}</p></div>{canCreate&&<button type="button" onClick={()=>setShow(v=>!v)} className="rounded-lg bg-[#10294b] px-3 py-2 text-sm text-white">{t.add}</button>}</div>
-  {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}{notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+  {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{opsError(language, error, "Unable to complete action.")}</p>}{notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
   {show&&<form onSubmit={save} className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
    <label className="text-xs">{t.employee}<select required className={input} value={form.employee_id} onChange={e=>setForm({...form,employee_id:e.target.value})}><option value="">—</option>{employees.map(e=><option key={e.id} value={e.id}>{e.employee_number} · {e.full_name}</option>)}</select></label>
    <label className="text-xs">{t.category}<select required className={input} value={form.record_category} onChange={e=>setForm({...form,record_category:e.target.value})}><option value="">—</option>{options.map(o=><option key={o.value} value={o.value}>{label(o)}</option>)}</select></label>
