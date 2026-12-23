@@ -91,6 +91,8 @@ export const statementError = {
  statement_stale_version:["A newer revision has already been approved.","وەشانی نوێتر پەسەند کراوە.","سبق اعتماد إصدار أحدث."],
  statement_changed_since_draft:["The underlying figures changed. Compare the source and prepare a new draft.","ژمارەکانی سەرچاوە گۆڕاون؛ سەرچاوە بپشکنە و ڕەشنووسێکی نوێ دروست بکە.","تغيرت الأرقام الأساسية. راجع المصدر وأعد مسودة جديدة."],
  statement_invalid_csv:["Use the blank CSV template and keep its column names.","قاڵبی بەتاڵی CSV بەکاربهێنە و ناوی ستوونەکان مەگۆڕە.","استخدم قالب CSV الفارغ واحتفظ بأسماء الأعمدة."],
+ statement_ledger_currency_missing:["Configure the authoritative ledger currency before using this official statement.","پێش بەکارهێنانی ئەم بەیاننامە فەرمییە، دراوی پەسەندکراوی دەفتەری گشتی دیاری بکە.","اضبط عملة دفتر الأستاذ المعتمدة قبل استخدام هذه القائمة المالية الرسمية."],
+ statement_ledger_currency_mismatch:["Use the approved ledger currency. This statement does not convert currencies.","دراوی پەسەندکراوی دەفتەری گشتی بەکاربهێنە. ئەم بەیاننامەیە دراو ناگۆڕێت.","استخدم عملة دفتر الأستاذ المعتمدة. هذه القائمة لا تحوّل العملات."],
  statement_invalid_currency:["Enter the approved three-letter currency code.","کۆدی سێ پیتی دراوی پەسەندکراو بنووسە.","أدخل رمز العملة المعتمد المكوّن من ثلاثة أحرف."],
  statement_invalid_date:["Use a valid calendar date.","بەروارێکی دروست بەکاربهێنە.","استخدم تاريخاً تقويمياً صالحاً."],
  statement_invalid_period:["Use a period of up to 366 days, or one date for a snapshot.","ماوەیەک تا ٣٦٦ ڕۆژ یان یەک بەروار بۆ تۆماری بەرواردار بەکاربهێنە.","استخدم فترة لا تتجاوز 366 يوماً، أو تاريخاً واحداً للكشف المؤرخ."],

@@ -56,6 +56,7 @@ INSERT INTO auth.users (
 INSERT INTO public.permissions (module, action, description) VALUES
   ('accounting', 'view', 'Synthetic R1 test'),
   ('accounting', 'create', 'Synthetic R1 test'),
+  ('accounting', 'edit', 'Synthetic R1 test'),
   ('accounting', 'approve', 'Synthetic R1 test'),
   ('accounting', 'reverse', 'Synthetic R1 test'),
   ('accounting', 'close_period', 'Synthetic R1 test'),
@@ -70,7 +71,7 @@ INSERT INTO public.roles (name, description) VALUES
 INSERT INTO public.role_permissions (role_id, permission_id)
 SELECT r.id, p.id
 FROM public.roles r JOIN public.permissions p ON
-  (r.name = 'r1-create-test-role' AND (p.module, p.action) IN (('accounting','view'),('accounting','create'),('accounting','delete'),('accounting','reverse'),('accounting','close_period'),('accounting','reopen_period'),('audit','view')))
+  (r.name = 'r1-create-test-role' AND (p.module, p.action) IN (('accounting','view'),('accounting','create'),('accounting','edit'),('accounting','approve'),('accounting','delete'),('accounting','reverse'),('accounting','close_period'),('accounting','reopen_period'),('audit','view')))
   OR (r.name = 'r1-approve-test-role' AND (p.module, p.action) IN (('accounting','view'),('accounting','approve')))
   OR (r.name = 'r1-read-test-role' AND (p.module, p.action) = ('accounting','view'));
 INSERT INTO public.user_roles (user_id, role_id)
@@ -350,9 +351,22 @@ BEGIN
   UPDATE public.journal_entries SET status = 'submitted' WHERE id = v_id;
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   IF v_rows <> 1 THEN RAISE EXCEPTION 'authorized create actor could not submit draft'; END IF;
-  UPDATE public.journal_entries SET status = 'submitted' WHERE id = v_id;
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
-  IF v_rows <> 0 THEN RAISE EXCEPTION 'replayed submission changed a non-draft entry'; END IF;
+  BEGIN
+    UPDATE public.journal_entries SET status = 'submitted' WHERE id = v_id;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    IF v_rows <> 0 THEN RAISE EXCEPTION 'replayed submission changed a non-draft entry'; END IF;
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'Invalid journal status transition: submitted to submitted.' THEN RAISE; END IF;
+  END;
+  IF NOT public.has_permission('accounting','approve') THEN
+    RAISE EXCEPTION 'Combined-role journal creator fixture lacks approval permission';
+  END IF;
+  BEGIN
+    UPDATE public.journal_entries SET status='posted' WHERE id=v_id;
+    RAISE EXCEPTION 'The maker also posted an ordinary journal';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM <> 'journal_independent_poster_required' THEN RAISE; END IF;
+  END;
 END;
 $submission$;
 
@@ -397,6 +411,44 @@ BEGIN
 
 END;
 $posting_and_ledger$;
+
+-- Classification locks are independent of application validation and preserve
+-- ordinary labeling changes for posted accounts.
+RESET ROLE;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', true);
+DO $posted_account_classification$
+DECLARE v_id uuid:='22222222-2222-4222-8222-222222222222'; v_rows integer;
+BEGIN
+  IF NOT public.has_permission('accounting','edit') THEN
+    RAISE EXCEPTION 'Posted-account test fixture lacks edit permission';
+  END IF;
+  IF NOT (SELECT posting_classification_anchor FROM public.chart_of_accounts WHERE id=v_id) THEN
+    RAISE EXCEPTION 'Posting did not anchor the account classification';
+  END IF;
+  BEGIN
+    UPDATE public.chart_of_accounts SET account_type='liability' WHERE id=v_id;
+    RAISE EXCEPTION 'A posted revenue account could be reclassified';
+  EXCEPTION WHEN check_violation THEN
+    IF SQLERRM <> 'posted_account_classification_locked' THEN RAISE; END IF;
+  END;
+  BEGIN
+    UPDATE public.chart_of_accounts SET account_code='R1-HISTORIC-RENAME' WHERE id=v_id;
+    RAISE EXCEPTION 'A posted account code changed';
+  EXCEPTION WHEN check_violation THEN
+    IF SQLERRM <> 'posted_account_classification_locked' THEN RAISE; END IF;
+  END;
+  UPDATE public.chart_of_accounts SET description='Synthetic permitted label metadata' WHERE id=v_id;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows <> 1 THEN RAISE EXCEPTION 'Non-financial metadata edits no longer work'; END IF;
+  UPDATE public.chart_of_accounts SET account_type='expense'
+   WHERE id='33333333-3333-4333-8333-333333333333';
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows <> 1 THEN RAISE EXCEPTION 'Unused accounts could not be reclassified'; END IF;
+END;
+$posted_account_classification$;
+
+
 RESET ROLE;
 
 -- A read-only actor cannot invoke the corrective workflow through its narrow
@@ -479,19 +531,18 @@ RESET ROLE;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', true);
 DO $submit_reversal$
-DECLARE v_id uuid; v_rows integer; v_denied boolean := false;
+DECLARE v_id uuid; v_rows integer;
 BEGIN
   v_id := current_setting('test.r1_reversal_id')::uuid;
   UPDATE public.journal_entries SET status = 'submitted' WHERE id = v_id;
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   IF v_rows <> 1 THEN RAISE EXCEPTION 'reversal creator could not submit the corrective draft'; END IF;
   BEGIN
-    UPDATE public.journal_entries SET status = 'posted' WHERE id = v_id;
-    GET DIAGNOSTICS v_rows = ROW_COUNT;
-    v_denied := v_rows = 0;
-  EXCEPTION WHEN OTHERS THEN v_denied := true;
+    UPDATE public.journal_entries SET status='posted' WHERE id=v_id;
+    RAISE EXCEPTION 'The maker also posted its corrective journal';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM <> 'journal_independent_poster_required' THEN RAISE; END IF;
   END;
-  IF NOT v_denied THEN RAISE EXCEPTION 'correction creator approved and posted their own transaction'; END IF;
 END;
 $submit_reversal$;
 RESET ROLE;

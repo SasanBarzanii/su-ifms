@@ -3,12 +3,18 @@
 import { useState, type FormEvent } from "react";
 
 type Line = { id: string; description: string; unit: string; quantity: string; unit_price: string; remaining: string; gross_amount: string };
-type Action = "save_lines" | "submit" | "approve" | "reject" | "cancel" | "receive";
+type Action = "save_lines" | "submit" | "approve" | "reject" | "cancel" | "receive" | "request_close" | "approve_close" | "reject_close";
+type FinancialClose = {
+  id: string; reference: string; evidence: string; mine: boolean;
+  requested_at: string; decision: "approved" | "rejected" | null; decision_reference: string | null;
+  decided_at: string | null; remaining: string; invoice_total: string; release_event_id: string | null;
+};
 type Order = {
   id: string; number: string; currency: string; status: "draft" | "submitted" | "approved" | "completed" | "cancelled"; total: string | null;
   maker: boolean; submitter: boolean; approver: boolean; payment_terms: string | null; allocation_id: string | null;
   lines: Line[]; terms_options: { value: string; label_en?: string; label_ku?: string; label_ar?: string }[];
   events: { action: Action; reference: string | null; occurred_at: string; version: number | null }[];
+  financial_closes?: FinancialClose[];
   receipts: { id: string; reference: string; evidence: string | null; received_on: string }[];
 };
 type EditableLine = { key: string; description: string; unit: string; quantity: string; unit_price: string };
@@ -18,9 +24,20 @@ const words = {
     title: "Purchase order workflow", purchaseOrder: "Purchase order", open: "Open order", busy: "Working…", description: "Description", unit: "Unit",
     quantity: "Quantity", price: "Unit price", remaining: "Quantity outstanding", total: "Total", terms: "Payment terms", allocation: "Budget allocation ID",
     add: "Add line", remove: "Remove", reference: "Reference", receiptDate: "Receipt date", evidence: "Receipt evidence", history: "Order history", receipts: "Receipts",
-    actions: { save_lines: "Save lines", submit: "Submit", approve: "Approve", reject: "Reject", cancel: "Cancel order", receive: "Record receipt" },
+    actions: { save_lines: "Save lines", submit: "Submit", approve: "Approve", reject: "Reject", cancel: "Cancel order", receive: "Record receipt",
+      request_close: "Request financial closure", approve_close: "Approve closure", reject_close: "Reject closure" },
+    closeTitle: "Financial closure", closeHelp: "Request closure after all goods are received and every invoice is matched and resolved. Closure releases any unused commitment; it does not pay invoices.",
+    closeEvidence: "Reconciliation evidence reference", closePending: "Awaiting decision", closeApproved: "Financially closed", closeRejected: "Closure rejected",
+    closeInvoiceTotal: "Approved invoice total", closeResidual: "Commitment to release", closeReleased: "Commitment released",
+
     states: { draft: "Draft", submitted: "Submitted", approved: "Approved", completed: "Received in full", cancelled: "Cancelled" },
     errors: {
+      procurement_close_receiving: "Receive all ordered quantities before requesting financial closure.",
+      procurement_close_pending_invoices: "Approve matched invoices or cancel unresolved invoice records before closing.",
+      procurement_close_unmatched: "Match the full accepted quantity on each receipt to approved invoices before closing.",
+      procurement_close_budget_mismatch: "The commitment and invoice budget events do not reconcile. Review the linked budget records.",
+      procurement_close_conflict: "A closure request already exists or this reference has already been used.",
+      procurement_close_changed: "The financial evidence changed. Reject this request and submit a new review.",
       procurement_forbidden: "You do not have permission for this purchase order operation.", procurement_missing: "The purchase order is unavailable.",
       procurement_lines: "Add eligible purchase order lines and quantities.", procurement_terms: "Choose approved payment terms effective on the order date.",
       procurement_precision: "Check the quantities, prices and approved precision rule.", procurement_transition: "The order status, reference or date does not allow this operation.",
@@ -40,9 +57,20 @@ const words = {
     title: "کاری فەرمانی کڕین", purchaseOrder: "فەرمانی کڕین", open: "کردنەوەی فەرمان", busy: "چاوەڕوان بە…", description: "وەسف", unit: "یەکە",
     quantity: "بڕ", price: "نرخی یەکە", remaining: "بڕی ماوە", total: "کۆی گشتی", terms: "مەرجەکانی پارەدان", allocation: "ناسنامەی تەرخانکراوی بودجە",
     add: "زیادکردنی هێڵ", remove: "لابردن", reference: "بەڵگە", receiptDate: "بەرواری وەرگرتن", evidence: "بەڵگەی وەرگرتن", history: "مێژووی فەرمان", receipts: "وەرگرتنەکان",
-    actions: { save_lines: "پاشەکەوتکردنی هێڵەکان", submit: "پێشکەشکردن", approve: "پەسەندکردن", reject: "ڕەتکردنەوە", cancel: "هەڵوەشاندنەوەی فەرمان", receive: "تۆمارکردنی وەرگرتن" },
+    actions: { save_lines: "پاشەکەوتکردنی هێڵەکان", submit: "پێشکەشکردن", approve: "پەسەندکردن", reject: "ڕەتکردنەوە", cancel: "هەڵوەشاندنەوەی فەرمان", receive: "تۆمارکردنی وەرگرتن",
+      request_close: "داوای داخستنی دارایی", approve_close: "پەسەندکردنی داخستن", reject_close: "ڕەتکردنەوەی داخستن" },
+    closeTitle: "داخستنی دارایی", closeHelp: "دوای وەرگرتنی هەموو کاڵاکان و هاوتاکردن و یەکلاییکردنەوەی هەموو پسوولەکان، داوای داخستن بکە. داخستن پابەندیی بەکارنەهاتووی بودجە ئازاد دەکات، بەڵام پارەی پسوولەکان نادات.",
+    closeEvidence: "ژمارەی بەڵگەی هاوتاکردن", closePending: "چاوەڕێی بڕیارە", closeApproved: "لە ڕووی داراییەوە داخراوە", closeRejected: "داخستن ڕەت کرایەوە",
+    closeInvoiceTotal: "کۆی پسوولە پەسەندکراوەکان", closeResidual: "پابەندیی ئازادکراو لە کاتی داخستن", closeReleased: "پابەندیی ئازادکراو",
+
     states: { draft: "ڕەشنووس", submitted: "پێشکەشکراو", approved: "پەسەندکراو", completed: "بە تەواوی وەرگیراوە", cancelled: "هەڵوەشێنراوەتەوە" },
     errors: {
+      procurement_close_receiving: "پێش داواکردنی داخستنی دارایی هەموو بڕە داواکراوەکان وەربگرە.",
+      procurement_close_pending_invoices: "پێش داخستن پسوولە هاوتاکراوەکان پەسەند بکە یان تۆمارە هەڵنەبژێردراوەکان هەڵبوەشێنەوە.",
+      procurement_close_unmatched: "پێش داخستن هەموو بڕە وەرگیراوەکانی هەر بەڵگەیەک لەگەڵ پسوولە پەسەندکراوەکان هاوتا بکە.",
+      procurement_close_budget_mismatch: "پابەندیی بودجە لەگەڵ تۆمارە داراییەکانی پسوولە هاوتا نییە. تۆمارەکانی بودجە بپشکنە.",
+      procurement_close_conflict: "داواکاریی داخستن هەیە یان ئەم ژمارەی بەڵگەیە پێشتر بەکارهاتووە.",
+      procurement_close_changed: "بەڵگەی دارایی گۆڕاوە. ئەم داواکارییە ڕەت بکەوە و داواکارییەکی نوێ بنێرە.",
       procurement_forbidden: "مۆڵەتی ئەم کاری فەرمانی کڕینەت نییە.", procurement_missing: "فەرمانی کڕین بەردەست نییە.",
       procurement_lines: "هێڵ و بڕی دروستی فەرمانی کڕین زیاد بکە.", procurement_terms: "مەرجی پارەدانی پەسەندکراو لە بەرواری فەرمان هەڵبژێرە.",
       procurement_precision: "بڕ، نرخ و ڕێسای وردیی پەسەندکراو بپشکنە.", procurement_transition: "دۆخ، بەڵگە یان بەرواری فەرمان ڕێ بە کردارەکە نادات.",
@@ -62,9 +90,20 @@ const words = {
     title: "سير عمل أمر الشراء", purchaseOrder: "أمر الشراء", open: "فتح الأمر", busy: "جارٍ التنفيذ…", description: "الوصف", unit: "الوحدة",
     quantity: "الكمية", price: "سعر الوحدة", remaining: "الكمية المتبقية", total: "الإجمالي", terms: "شروط الدفع", allocation: "معرّف مخصص الموازنة",
     add: "إضافة بند", remove: "إزالة", reference: "المرجع", receiptDate: "تاريخ الاستلام", evidence: "دليل الاستلام", history: "سجل الأمر", receipts: "عمليات الاستلام",
-    actions: { save_lines: "حفظ البنود", submit: "تقديم", approve: "اعتماد", reject: "رفض", cancel: "إلغاء الأمر", receive: "تسجيل الاستلام" },
+    actions: { save_lines: "حفظ البنود", submit: "تقديم", approve: "اعتماد", reject: "رفض", cancel: "إلغاء الأمر", receive: "تسجيل الاستلام",
+      request_close: "طلب الإقفال المالي", approve_close: "اعتماد الإقفال", reject_close: "رفض الإقفال" },
+    closeTitle: "الإقفال المالي", closeHelp: "اطلب الإقفال بعد استلام جميع الأصناف ومطابقة جميع الفواتير والبتّ فيها. يحرّر الإقفال الالتزام غير المستخدم ولا يسدد الفواتير.",
+    closeEvidence: "مرجع مستند المطابقة", closePending: "بانتظار القرار", closeApproved: "مقفل ماليًا", closeRejected: "رُفض الإقفال",
+    closeInvoiceTotal: "إجمالي الفواتير المعتمدة", closeResidual: "الالتزام المقرر تحريره", closeReleased: "الالتزام المحرّر",
+
     states: { draft: "مسودة", submitted: "مقدّم", approved: "معتمد", completed: "مستلم بالكامل", cancelled: "ملغى" },
     errors: {
+      procurement_close_receiving: "استلم كل الكميات المطلوبة قبل طلب الإقفال المالي.",
+      procurement_close_pending_invoices: "اعتمد الفواتير المطابقة أو ألغِ سجلات الفواتير غير المحسومة قبل الإقفال.",
+      procurement_close_unmatched: "طابق كل الكميات المقبولة في كل إيصال استلام مع فواتير معتمدة قبل الإقفال.",
+      procurement_close_budget_mismatch: "الالتزام وحركات الموازنة المرتبطة بالفواتير لا تتطابق. راجع سجلات الموازنة المرتبطة.",
+      procurement_close_conflict: "يوجد طلب إقفال قائم أو سبق استخدام هذا المرجع.",
+      procurement_close_changed: "تغيّرت الأدلة المالية. ارفض هذا الطلب وقدّم طلبًا جديدًا.",
       procurement_forbidden: "ليست لديك صلاحية لهذه العملية على أمر الشراء.", procurement_missing: "أمر الشراء غير متاح.",
       procurement_lines: "أضف بنوداً وكميات صالحة لأمر الشراء.", procurement_terms: "اختر شروط دفع معتمدة وسارية في تاريخ الأمر.",
       procurement_precision: "تحقق من الكميات والأسعار وقاعدة الدقة المعتمدة.", procurement_transition: "حالة الأمر أو مرجعه أو تاريخه لا يسمح بهذه العملية.",
@@ -197,6 +236,31 @@ export default function PurchaseOrderWorkflowPanel({ orders, language, permissio
         </label>)}
         <button disabled={busy} className={`${button} self-end`}>{t.actions.receive}</button>
       </form>}
+      {order.status === "completed" && <section className="space-y-3 rounded border p-3">
+        <h4 className="font-medium">{t.closeTitle}</h4>
+        <p className="text-sm">{t.closeHelp}</p>
+        {!order.financial_closes?.some((item) => item.decision !== "rejected") && can("request_financial_close") &&
+          <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => transact(event, "request_close")}>
+            <label>{t.reference}<input name="reference" required maxLength={160} className={field}/></label>
+            <label>{t.closeEvidence}<input name="evidence" required maxLength={500} className={field}/></label>
+            <button className={button} disabled={busy}>{t.actions.request_close}</button>
+          </form>}
+        {(order.financial_closes ?? []).map((item) => <article key={item.id} className="space-y-2 border-t pt-2 text-sm">
+          <p className="font-medium">{item.decision === "approved" ? t.closeApproved : item.decision === "rejected" ? t.closeRejected : t.closePending}</p>
+          <p>{t.reference}: <bdi>{item.reference} · {item.requested_at.slice(0,10)}</bdi></p>
+          <p>{t.closeEvidence}: <bdi>{item.evidence}</bdi></p>
+          <p>{t.closeInvoiceTotal}: <bdi>{item.invoice_total} {order.currency}</bdi></p>
+          <p>{item.decision === "approved" ? t.closeReleased : t.closeResidual}: <bdi>{item.remaining} {order.currency}</bdi></p>
+          {item.decision_reference && <p>{t.reference}: <bdi>{item.decision_reference} · {item.decided_at?.slice(0,10)}</bdi></p>}
+          {!item.decision && !item.mine && !order.maker && !order.submitter && can("approve_financial_close") &&
+            <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => transact(event, "approve_close")}>
+              <input type="hidden" name="close_id" value={item.id}/>
+              <label>{t.reference}<input name="reference" required maxLength={160} className={field}/></label>
+              <button className={button} value="approve_close" disabled={busy}>{t.actions.approve_close}</button>
+              <button className={button} value="reject_close" disabled={busy}>{t.actions.reject_close}</button>
+            </form>}
+        </article>)}
+      </section>}
       {order.receipts.length > 0 && <div><h4 className="font-medium">{t.receipts}</h4>
         {order.receipts.map((receipt) => <p key={receipt.id}><bdi>{receipt.received_on} · {receipt.reference} {receipt.evidence}</bdi></p>)}</div>}
       {order.events.length > 0 && <div><h4 className="font-medium">{t.history}</h4>

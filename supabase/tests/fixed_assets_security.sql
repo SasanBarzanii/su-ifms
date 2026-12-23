@@ -70,7 +70,7 @@ INSERT INTO public.roles(name,description) VALUES('fixed-assets-checker-test-rol
 INSERT INTO public.role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
 WHERE (r.name='fixed-assets-test-role' AND (p.module,p.action) IN
- (('assets','manage_lifecycle'),('assets','approve_lifecycle'),('accounting','view'),('accounting','create')))
+ (('assets','manage_lifecycle'),('assets','approve_lifecycle'),('accounting','view'),('accounting','create'),('accounting','approve')))
  OR (r.name='fixed-assets-checker-test-role' AND (p.module,p.action) IN
  (('assets','view'),('assets','approve_lifecycle'),('accounting','view'),('accounting','approve')));
 INSERT INTO public.user_roles(user_id,role_id)
@@ -156,8 +156,32 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',maker::text,true);
  journal:=public.generate_source_journal('asset_acquisition',v_id);
  UPDATE public.journal_entries SET status='submitted' WHERE id=journal;
+ BEGIN
+  UPDATE public.journal_entries SET status='posted' WHERE id=journal;
+  RAISE EXCEPTION 'The maker also posted the source-generated journal';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM <> 'journal_independent_poster_required' THEN RAISE; END IF;
+ END;
  PERFORM set_config('request.jwt.claim.sub',checker::text,true);
  UPDATE public.journal_entries SET status='posted' WHERE id=journal;
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+
+ -- Old clients may send null or blank for the field left unchanged.
+ request_id:=public.request_asset_lifecycle(v_id,'transfer',jsonb_build_object(
+  'event_date','2026-02-01','location','New location','custodian',null,'evidence','MOVE','request_id',gen_random_uuid()));
+ PERFORM set_config('request.jwt.claim.sub',checker::text,true);
+ PERFORM public.decide_asset_lifecycle(v_id,request_id,'approved','MOVE-APPROVAL');
+ IF NOT EXISTS(SELECT FROM public.fixed_assets WHERE id=v_id AND location='New location' AND custodian_name='Test custodian') THEN
+  RAISE EXCEPTION 'Location-only transfer changed the custodian';
+ END IF;
+ PERFORM set_config('request.jwt.claim.sub',maker::text,true);
+ request_id:=public.request_asset_lifecycle(v_id,'transfer',jsonb_build_object(
+  'event_date','2026-02-02','clear_custodian',true,'evidence','CLEAR','request_id',gen_random_uuid()));
+ PERFORM set_config('request.jwt.claim.sub',checker::text,true);
+ PERFORM public.decide_asset_lifecycle(v_id,request_id,'approved','CLEAR-APPROVAL');
+ IF NOT EXISTS(SELECT FROM public.fixed_assets WHERE id=v_id AND location='New location' AND custodian_name IS NULL) THEN
+  RAISE EXCEPTION 'Explicit custodian clearing failed or changed the location';
+ END IF;
  PERFORM set_config('request.jwt.claim.sub',maker::text,true);
 
  request_id:=public.request_asset_lifecycle(v_id,'depreciate',jsonb_build_object(
@@ -219,7 +243,18 @@ BEGIN
  WHERE module='assets' AND table_name='fixed_assets'
   AND record_id IN (SELECT id FROM public.fixed_assets WHERE asset_tag='LOCAL-ASSET-001')
   AND action IN('CREATE','UPDATE','DISPOSE');
- IF v_count<>3 THEN RAISE EXCEPTION 'Expected create, update and disposal audit events; found %',v_count; END IF;
+ IF v_count<>5 OR (SELECT count(DISTINCT action) FROM public.audit_logs
+   WHERE module='assets' AND table_name='fixed_assets' AND action IN('CREATE','UPDATE','DISPOSE')
+   AND record_id IN (SELECT id FROM public.fixed_assets WHERE asset_tag='LOCAL-ASSET-001'))<>3 THEN
+   RAISE EXCEPTION 'Expected create, three updates and disposal audit events; found %',v_count;
+ END IF;
+ IF NOT EXISTS (SELECT FROM public.audit_logs
+   WHERE module='assets' AND action='transfer_approved'
+     AND record_id IN (SELECT id FROM public.fixed_assets WHERE asset_tag='LOCAL-ASSET-001')
+     AND old_values->>'custodian'='Test custodian' AND new_values->>'location'='New location'
+     AND new_values->'custodian'='null'::jsonb) THEN
+   RAISE EXCEPTION 'Explicit clearance was not recorded in transfer decision audit';
+ END IF;
  IF EXISTS(SELECT 1 FROM public.audit_logs WHERE module='assets' AND record_id IN (SELECT id FROM public.fixed_assets WHERE asset_tag='LOCAL-ASSET-001')
   AND coalesce(new_values::text,'') ILIKE '%ASSET-DOC-001%') THEN
   RAISE EXCEPTION 'Supporting document reference leaked into audit metadata';

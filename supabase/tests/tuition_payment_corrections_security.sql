@@ -7,12 +7,23 @@ VALUES
  ('cccccccc-6000-4000-8000-000000000042','authenticated','authenticated','tuition-correction-approver@example.invalid','','{}','{}',now(),now()),
  ('cccccccc-6000-4000-8000-000000000043','authenticated','authenticated','tuition-correction-viewer@example.invalid','','{}','{}',now(),now());
 
+-- Synthetic academic options for this suite; no institutional values are seeded.
+INSERT INTO public.institutional_policy_settings(
+ setting_key,category,label,value_text,value_type,effective_from,version,status,created_by,approved_by,approved_at,approval_reference
+) VALUES (
+ 'student_finance.academic_options','Student Finance','Synthetic academic test options',
+ $academic${"study_levels":[{"value":"Bachelor"}],"study_modes":[{"value":"morning"}]}$academic$,
+ 'json',DATE '2000-01-01',1,'active','cccccccc-6000-4000-8000-000000000041','cccccccc-6000-4000-8000-000000000042',now(),'SYNTHETIC-ACADEMIC-OPTIONS'
+);
+
+
 INSERT INTO public.permissions(module,action,description) VALUES
  ('tuition','view','test'),('tuition','manage_schedules','test'),('tuition','approve_schedules','test'),
  ('tuition','approve_plans','test'),('tuition','create_accounts','test'),('tuition','record_payments','test'),
  ('tuition','request_payment_corrections','test'),('tuition','approve_payment_corrections','test'),
  ('tuition','record_payment_correction_execution','test'),('tuition','confirm_payment_correction_settlement','test'),
  ('accounting','view','test'),('accounting','create','test'),('accounting','edit','test'),('accounting','approve','test'),
+ ('reports','view','test'),('reports','view_student_finance','test'),
  ('student_finance','view','test'),('student_finance','create','test'),('student_finance','manage_enrollments','test')
 ON CONFLICT(module,action) DO NOTHING;
 
@@ -86,7 +97,9 @@ WHERE (r.name='tuition-correction-maker-test' AND (p.module,p.action) IN
        (('accounting','view'),('accounting','create'),('accounting','edit'),('accounting','approve'),('policy_settings','manage')))
    OR (r.name='tuition-correction-approver-test' AND (p.module,p.action) IN
        (('accounting','view'),('accounting','approve'),('policy_settings','approve')))
-   OR (r.name='tuition-correction-viewer-test' AND (p.module,p.action) = ('accounting','view'));
+     OR (r.name='tuition-correction-viewer-test' AND (p.module,p.action) = ('accounting','view'))
+   OR (r.name IN('tuition-correction-maker-test','tuition-correction-approver-test')
+     AND (p.module,p.action) IN (('reports','view'),('reports','view_student_finance')));
 
 SELECT set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
 
@@ -112,7 +125,7 @@ DO $workflow$
 DECLARE
  v_student uuid;v_schedule uuid;v_plan uuid;v_account uuid;v_installment uuid;
  v_payments uuid[]:=ARRAY[]::uuid[];v_id uuid;v_req1 uuid;v_req2 uuid;v_reversal uuid;v_void uuid;v_cancel uuid;v_reject uuid;
- v_register jsonb;v_receipt jsonb;v_receipts jsonb;v_requests jsonb;v_self_denied boolean:=false;
+ v_report jsonb; v_register jsonb;v_receipt jsonb;v_receipts jsonb;v_requests jsonb;v_self_denied boolean:=false;
  v_i integer;v_execution uuid;v_settlement uuid;
  v_mapping uuid; v_journal uuid; v_source_rows jsonb;
  -- Anchor the synthetic plan to enrollment rather than the CI runner's date.
@@ -141,7 +154,7 @@ BEGIN
  v_account:=public.assess_student_tuition(v_student,v_schedule,v_plan);
  SELECT id INTO v_installment FROM public.tuition_installments WHERE account_id=v_account AND installment_type='scheduled';
  FOR v_i IN 1..4 LOOP
-  v_id:=public.record_tuition_payment(v_installment,1000,DATE '2026-12-22','cash','SYNTHETIC-CORRECTION-PAY-'||v_i);
+  v_id:=public.record_tuition_payment(v_installment,1000,DATE '2026-12-22','cash','SYNTHETIC-CORRECTION-PAY-'||v_i,gen_random_uuid());
   v_payments:=array_append(v_payments,v_id);
  END LOOP;
 
@@ -324,6 +337,22 @@ BEGIN
   WHERE x->>'installment_id'=v_installment::text AND x->>'paid_amount'='2000.00' AND x->>'outstanding_amount'='2000.00') THEN
   RAISE EXCEPTION 'Net Tuition balance did not account for refunds and reversals correctly: %',v_register;
  END IF;
+ v_report:=public.get_tuition_financial_report_page(19,NULL,NULL,'2026-2027',1,0);
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_report->'rows') x WHERE x->>'row_id'=v_installment::text
+   AND (x->>'outstanding_amount')::numeric=2000)
+   OR (v_report->'totals'->>'collected')::numeric IS DISTINCT FROM 2000 THEN
+  RAISE EXCEPTION 'The outstanding report did not agree with the correction-aware Tuition register: %',v_report;
+ END IF;
+ v_report:=public.get_tuition_financial_report_page(17,NULL,NULL,'2026-2027',1,0);
+ IF (v_report->'totals'->>'collected')::numeric IS DISTINCT FROM 2000 THEN
+  RAISE EXCEPTION 'Collections report totals did not net all effective movements across pages: %',v_report;
+ END IF;
+ v_report:=public.get_tuition_financial_report_page(23,NULL,NULL,'2026-2027',1,0);
+ IF (v_report->>'count')::integer<>4 OR jsonb_array_length(v_report->'rows')<>1
+   OR (v_report->'totals'->>'collected')::numeric IS DISTINCT FROM 2000 THEN
+  RAISE EXCEPTION 'Receipt pagination/correction totals did not reconcile: %',v_report;
+ END IF;
+
 
  v_receipts:=public.get_tuition_receipt_register(NULL,'2026-2027',NULL,NULL);
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_receipts->'by_currency') x
@@ -399,7 +428,7 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',checker::text,true);
  PERFORM public.policy_settings_approve(v_mapping,'SYNTHETIC-ACCRUAL-APPROVAL');
  PERFORM set_config('request.jwt.claim.sub',maker::text,true);
- payment:=public.record_tuition_payment(installment,1,CURRENT_DATE,'cash','SYNTHETIC-ACCRUAL-RECEIPT');
+ payment:=public.record_tuition_payment(installment,1,CURRENT_DATE,'cash','SYNTHETIC-ACCRUAL-RECEIPT',gen_random_uuid());
  BEGIN
   PERFORM public.generate_source_journal('tuition_receipt',payment);
   RAISE EXCEPTION 'An accrual receipt bypassed the assessment posting requirement';

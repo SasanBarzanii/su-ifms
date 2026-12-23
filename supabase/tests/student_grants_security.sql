@@ -6,6 +6,16 @@ INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,ra
  ('bbbbbbbb-6000-4000-8000-000000000002','authenticated','authenticated','grant-viewer@example.invalid','','{}','{}',now(),now()),
  ('bbbbbbbb-6000-4000-8000-000000000003','authenticated','authenticated','grant-program-viewer@example.invalid','','{}','{}',now(),now());
 
+-- Synthetic academic options for this suite; no institutional values are seeded.
+INSERT INTO public.institutional_policy_settings(
+ setting_key,category,label,value_text,value_type,effective_from,version,status,created_by,approved_by,approved_at,approval_reference
+) VALUES (
+ 'student_finance.academic_options','Student Finance','Synthetic academic test options',
+ $academic${"study_levels":[{"value":"Bachelor's"}],"study_modes":[{"value":"morning"}]}$academic$,
+ 'json',DATE '2000-01-01',1,'active','bbbbbbbb-6000-4000-8000-000000000001','bbbbbbbb-6000-4000-8000-000000000002',now(),'SYNTHETIC-ACADEMIC-OPTIONS'
+);
+
+
 INSERT INTO public.permissions(module,action,description) VALUES
  ('student_finance','view','synthetic grant test'),('student_finance','create','synthetic grant test'),
  ('student_finance','manage_enrollments','synthetic grant test'),
@@ -39,11 +49,36 @@ INSERT INTO public.institutional_policy_settings(
  created_by,created_at,approved_by,approved_at,approval_reference
 ) VALUES (
  'student_grants.options','Student Grants','Synthetic grant options','Test-only configuration; no institutional values are seeded.',
- '{"grant_types":[{"value":"synthetic_grant","label_en":"Synthetic grant"}],"funding_sources":[{"value":"synthetic_funder","label_en":"Synthetic funder"}],"administration_modes":[{"value":"synthetic_admin","label_en":"Synthetic administration"}],"payment_frequencies":[{"value":"synthetic_periodic","label_en":"Synthetic periodic","requires_period":true},{"value":"synthetic_missing_period_rule","label_en":"Missing period rule"}],"currencies":[{"value":"TST","label_en":"Test currency"},{"value":"ALT","label_en":"Alternate test currency"}],"payer_types":[{"value":"synthetic_payer","label_en":"Synthetic payer"},{"value":"synthetic_other_payer","label_en":"Other synthetic payer"}],"payment_channels":[{"value":"synthetic_channel","label_en":"Synthetic channel"}],"payer_compatibility":{"synthetic_admin|synthetic_funder":["synthetic_payer"]}}',
+ '{"grant_types":[{"value":"synthetic_grant","label_en":"Synthetic grant"}],"funding_sources":[{"value":"synthetic_funder","label_en":"Synthetic funder"}],"administration_modes":[{"value":"synthetic_admin","label_en":"Synthetic administration"}],"payment_frequencies":[{"value":"synthetic_periodic","label_en":"Synthetic periodic","requires_period":true,"entitlement_periods":[{"start_date":"2026-09-01","end_date":"2026-09-30"},{"start_date":"2026-10-01","end_date":"2026-10-31"}]},{"value":"synthetic_missing_period_rule","label_en":"Missing period rule"}],"currencies":[{"value":"TST","label_en":"Test currency"},{"value":"ALT","label_en":"Alternate test currency"}],"payer_types":[{"value":"university","label_en":"Synthetic university payer"},{"value":"synthetic_payer","label_en":"Synthetic payer"},{"value":"synthetic_other_payer","label_en":"Other synthetic payer"}],"payment_channels":[{"value":"synthetic_channel","label_en":"Synthetic channel"}],"payer_compatibility":{"synthetic_admin|synthetic_funder":["synthetic_payer","university"]}}',
  'json',DATE '2026-01-01',DATE '2026-12-31',1,'active',
  'bbbbbbbb-6000-4000-8000-000000000001',now(),
  'bbbbbbbb-6000-4000-8000-000000000002',now(),'SYNTHETIC-GRANT-POLICY-01'
 );
+
+INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
+SELECT ('bbbbbbbb-6000-4000-8000-00000000000'||i)::uuid,'authenticated','authenticated',
+ 'synthetic-grant-recoveries-'||i||'@example.invalid','','{}','{}',now(),now() FROM generate_series(4,5) i;
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT u.id,r.id FROM auth.users u CROSS JOIN public.roles r
+WHERE r.name='student-grants-manager-test' AND u.email LIKE 'synthetic-grant-recoveries-%@example.invalid';
+INSERT INTO public.permissions(module,action,description)
+VALUES ('accounting','view','Synthetic grant test'),('accounting','create','Synthetic grant test'),('accounting','approve','Synthetic grant test')
+ON CONFLICT (module,action) DO NOTHING;
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE r.name='student-grants-manager-test' AND p.module='accounting' AND p.action IN ('view','create','approve');
+INSERT INTO public.currencies(currency_code,currency_name)
+VALUES ('TST','Synthetic grant ledger currency') ON CONFLICT DO NOTHING;
+INSERT INTO public.chart_of_accounts(id,account_code,account_name,account_type,normal_balance,is_postable,is_active) VALUES
+ ('bbbbbbbb-6000-4000-8000-000000000010','TST-GRANT-EXP','Synthetic grant expense','expense','debit',true,true),
+ ('bbbbbbbb-6000-4000-8000-000000000011','TST-GRANT-CASH','Synthetic grant cash','asset','debit',true,true);
+INSERT INTO public.accounting_periods(id,period_name,financial_year,period_type,start_date,end_date,status)
+VALUES ('bbbbbbbb-6000-4000-8000-000000000012','Synthetic October grant accounting','2026','monthly',DATE '2026-10-01',DATE '2026-10-31','open');
+INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,
+ created_by,approved_by,approved_at,approval_reference) VALUES
+ ('student_grants.accounting_mappings','Student Grants','Synthetic accounting grant options',
+  '{"ledger_currency":"TST","posting_date_rule":"source_date","recovery_cash_account_id":"bbbbbbbb-6000-4000-8000-000000000011","mappings":[{"event":"grant_disbursement","currency":"TST","debit_account_id":"bbbbbbbb-6000-4000-8000-000000000010","credit_account_id":"bbbbbbbb-6000-4000-8000-000000000011"}]}',
+  'json',DATE '2026-01-01',1,'active','bbbbbbbb-6000-4000-8000-000000000001','bbbbbbbb-6000-4000-8000-000000000004',now(),'SYNTHETIC-GRANT-ACCOUNTING');
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
@@ -141,6 +176,25 @@ BEGIN
    1,'TST',DATE '2026-09-30','synthetic_payer','synthetic_channel','PAYMENT-TEST-04','Bank statement reference BANK-TEST-04');
  EXCEPTION WHEN SQLSTATE '22023' THEN v_rejected:=true; END;
  IF NOT v_rejected THEN RAISE EXCEPTION 'Grant disbursement above the approved period amount was accepted'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM public.student_grant_disbursements WHERE id=v_payment AND entitlement_period_id IS NOT NULL) THEN
+  RAISE EXCEPTION 'The grant disbursement did not preserve its approved entitlement association';
+ END IF;
+ v_rejected:=false;
+ BEGIN
+  PERFORM public.record_student_grant_disbursement(v_award,DATE '2026-09-02',DATE '2026-09-30',
+   75000,'TST',DATE '2026-09-30','synthetic_payer','synthetic_channel','PAYMENT-TEST-OVERLAP','Bank statement reference BANK-TEST-OVERLAP');
+ EXCEPTION WHEN SQLSTATE '22023' THEN
+  IF SQLERRM <> 'GRANT_ENTITLEMENT_PERIOD_NOT_APPROVED' THEN RAISE; END IF;
+  v_rejected:=true;
+ END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'An overlap outside the approved entitlement was accepted'; END IF;
+ v_rejected:=false;
+ BEGIN
+  PERFORM public.record_student_grant_disbursement(v_award,DATE '2026-10-01',DATE '2026-10-31',
+   1.005,'TST',DATE '2026-10-31','synthetic_payer','synthetic_channel','PAYMENT-TEST-PRECISION','Synthetic precision check');
+ EXCEPTION WHEN SQLSTATE '22023' THEN v_rejected:=true; END;
+ IF NOT v_rejected THEN RAISE EXCEPTION 'Unsupported grant payment precision was accepted'; END IF;
+
 
  v_rejected:=false;
  BEGIN
@@ -156,7 +210,85 @@ BEGIN
  IF NOT v_rejected THEN RAISE EXCEPTION 'Authenticated client directly updated an award'; END IF;
 END;
 $grant_workflow$;
+
+DO $grant_recoveries$
+DECLARE
+ award_id uuid; payment_id uuid; original uuid; recovery uuid; correction uuid;
+ maker text:='bbbbbbbb-6000-4000-8000-000000000001';
+ checker text:='bbbbbbbb-6000-4000-8000-000000000004';
+ verifier text:='bbbbbbbb-6000-4000-8000-000000000005';
+BEGIN
+ SELECT id INTO award_id FROM public.student_grant_awards WHERE approval_reference='Approval decision reference AWARD-TEST-01';
+ IF award_id IS NULL THEN SELECT id INTO STRICT award_id FROM public.student_grant_awards; END IF;
+ payment_id:=public.record_student_grant_disbursement(award_id,DATE '2026-10-01',DATE '2026-10-31',50,'TST',DATE '2026-10-31',
+   'university','synthetic_channel','SYNTHETIC-UNIVERSITY-ORIGINAL','SYNTHETIC-PAYMENT-EVIDENCE');
+ original:=public.generate_source_journal('grant_disbursement',payment_id,DATE '2026-10-31');
+ UPDATE public.journal_entries SET status='submitted' WHERE id=original;
+ PERFORM set_config('request.jwt.claim.sub',checker,true);
+ UPDATE public.journal_entries SET status='posted' WHERE id=original;
+ PERFORM set_config('request.jwt.claim.sub',maker,true);
+
+ recovery:=public.transition_student_grant_recovery('request',payment_id,30,'Synthetic recovery reason','RECOVERY-REQUEST');
+ IF public.transition_student_grant_recovery('request',payment_id,30,'Synthetic recovery reason','RECOVERY-REQUEST')<>recovery THEN
+  RAISE EXCEPTION 'Recovery creation retry was not idempotent.';
+ END IF;
+ BEGIN
+  PERFORM public.transition_student_grant_recovery('request',payment_id,21,'Another recovery','OVER-CAP');
+  RAISE EXCEPTION 'Recovery request exceeded the original recorded disbursement.';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ BEGIN
+  PERFORM public.transition_student_grant_recovery('approve',recovery,NULL,NULL,'FORGED-DECISION');
+  RAISE EXCEPTION 'Recovery requester approved their own request.';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+
+ PERFORM set_config('request.jwt.claim.sub',checker,true);
+ PERFORM public.transition_student_grant_recovery('approve',recovery,NULL,NULL,'SYNTHETIC-INDEPENDENT-DECISION');
+ BEGIN
+  PERFORM public.transition_student_grant_recovery('confirm',recovery,NULL,NULL,'FORGED-CASH',DATE '2026-10-31');
+  RAISE EXCEPTION 'Recovery approver confirmed their own decision.';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claim.sub',verifier,true);
+ PERFORM public.transition_student_grant_recovery('confirm',recovery,NULL,NULL,'SYNTHETIC-RECOVERY-CASH',DATE '2026-10-31');
+ IF public.transition_student_grant_recovery('confirm',recovery,NULL,NULL,'SYNTHETIC-RECOVERY-CASH',DATE '2026-10-31')<>recovery THEN
+  RAISE EXCEPTION 'Recovery confirmation retry was not idempotent.';
+ END IF;
+ PERFORM set_config('request.jwt.claim.sub',maker,true);
+ correction:=public.generate_student_grant_recovery_journal(recovery,DATE '2026-10-31');
+ IF public.generate_student_grant_recovery_journal(recovery,DATE '2026-10-31')<>correction OR NOT EXISTS(
+  SELECT 1 FROM public.journal_entries WHERE id=correction AND status='draft') THEN
+  RAISE EXCEPTION 'Recovery did not generate one independently postable journal draft.';
+ END IF;
+ IF (SELECT amount FROM public.student_grant_disbursements WHERE id=payment_id)<>50 THEN
+  RAISE EXCEPTION 'Recovery edited the original payment.';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.list_student_grant_recoveries(50,0)) r
+  WHERE (r->>'id')::uuid=recovery AND r->>'journal_status'='draft' AND r->'amount'=to_jsonb('30.00'::text)) THEN
+  RAISE EXCEPTION 'Recovery is missing from the authorized reconciliation register.';
+ END IF;
+ PERFORM set_config('test.grant_recovery_id',recovery::text,true);
+ PERFORM set_config('test.grant_recovery_original',original::text,true);
+END;
+$grant_recoveries$;
 RESET ROLE;
+
+DO $grant_recovery_journal$
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM private.financial_journal_links j
+  JOIN public.journal_entry_lines d ON d.journal_entry_id=j.journal_id AND d.debit=30
+  JOIN public.journal_entry_lines c ON c.journal_entry_id=j.journal_id AND c.credit=30
+  WHERE j.kind='grant_recovery' AND j.event_id=current_setting('test.grant_recovery_id')::uuid
+  AND j.receipt_journal_id=current_setting('test.grant_recovery_original')::uuid
+  AND d.account_id='bbbbbbbb-6000-4000-8000-000000000011'
+  AND c.account_id='bbbbbbbb-6000-4000-8000-000000000010') THEN
+  RAISE EXCEPTION 'The recovery journal did not debit approved recovery cash and credit the original account.';
+ END IF;
+ IF (SELECT count(*) FROM public.audit_logs WHERE record_id=current_setting('test.grant_recovery_id')::uuid
+    AND action IN ('grant_recovery_request','grant_recovery_approve','grant_recovery_confirm'))<>3 THEN
+  RAISE EXCEPTION 'Recovery stages were missing or duplicated in the audit trail.';
+ END IF;
+END;
+$grant_recovery_journal$;
+
 
 DO $grant_audit$
 DECLARE v_events integer;

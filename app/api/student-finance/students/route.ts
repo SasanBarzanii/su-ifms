@@ -33,7 +33,7 @@ export async function POST(request:Request){
    p_faculty_name:d.faculty_name,p_department_name:d.department_name,p_study_level:d.study_level,p_study_mode:d.study_mode,
    p_enrollment_start_date:d.enrollment_start_date,p_is_current:d.is_current
   });
-  if(error){if(error.code==="23505")return NextResponse.json({error:"That student number is already registered."},{status:409});if(error.code==="42501")return NextResponse.json({error:"You are not authorized to create this student record."},{status:403});console.error("Student creation RPC failed.");return NextResponse.json({error:"Unable to create the student record. Check the student and enrollment details."},{status:400});}
+  if(error){if(error.code==="PA001"||error.code==="PA002")return NextResponse.json({error:error.code==="PA001"?"No approved Student Finance academic options apply on this date. Configure and approve them in Institutional Configuration.":"Select a study level and study mode approved for the effective date."},{status:400});if(error.code==="23505")return NextResponse.json({error:"That student number is already registered."},{status:409});if(error.code==="42501")return NextResponse.json({error:"You are not authorized to create this student record."},{status:403});console.error("Student creation RPC failed.");return NextResponse.json({error:"Unable to create the student record. Check the student and enrollment details."},{status:400});}
   return NextResponse.json({success:true,id:data,message:"Student record and initial enrollment created."},{status:201});
  }catch{return NextResponse.json({error:"Unable to create the student record."},{status:500});}
 }

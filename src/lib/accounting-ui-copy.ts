@@ -155,6 +155,8 @@ export const accountingUiCopy: Readonly<Record<string, readonly [string, string]
   "Loading journal entry details...": ["وردەکارییەکانی تۆمار بار دەکرێن…", "جارٍ تحميل تفاصيل القيد…"],
   "Unable to display journal entry": ["نەتوانرا تۆمارەکە پیشان بدرێت", "تعذّر عرض قيد اليومية"],
   "Journal entry information was not found.": ["زانیارییەکانی تۆمار نەدۆزرایەوە.", "لم يُعثر على بيانات قيد اليومية."],
+  "A different authorized user must approve and post this journal.": ["بەکارهێنەرێکی تری مۆڵەتپێدراو دەبێت ئەم تۆمارە پەسەند بکات و بیگوازێتەوە.", "يجب أن يعتمد هذا القيد ويرحّله مستخدم مخوّل آخر."],
+  "An account used in posted journals cannot change code, type, normal balance, parent or posting eligibility.": ["ناتوانرێ کۆد، جۆر، سروشتی باڵانس، هەژماری سەرەکی یان شایستەیی تۆمارکردنی هەژمارێک بگۆڕدرێت کە لە تۆمارە گوازراوەکان بەکارهاتووە.", "لا يمكن تغيير رمز الحساب أو نوعه أو رصيده الطبيعي أو حسابه الرئيسي أو أهليته للترحيل بعد استخدامه في قيود مرحّلة."],
   "Unable to post the journal entry.": ["نەتوانرا تۆمارەکە بگوازرێتەوە.", "تعذّر ترحيل قيد اليومية."],
   "Unable to submit the journal entry.": ["نەتوانرا تۆمارەکە بنێردرێت.", "تعذّر إرسال قيد اليومية."],
   "Unable to create corrective journal.": ["نەتوانرا تۆماری ڕاستکردنەوە دروست بکرێت.", "تعذّر إنشاء قيد التصحيح."],

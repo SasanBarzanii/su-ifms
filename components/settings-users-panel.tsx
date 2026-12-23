@@ -13,6 +13,7 @@ type AdminAudit = { id: string; action: string; table_name: string | null; recor
 
 const copy = {
   EN: {
+    userSearch: "Search by name, email, or user ID", findUsers: "Search", clearUsers: "Clear", previousUsers: "Previous", nextUsers: "Next", matchingUsers: "matching users",
     policyRestricted: "Restricted", policyUnavailable: "This account does not have access to university policy settings.",
     back: "All settings", usersHint: "View users and their assigned roles.", rolesHint: "Review roles and the access they grant.", auditHint: "Review administrative and policy changes.", policyHint: "Set up or import university policies.", policyReadHint: "Review university policies and their status.",
     title: "Settings & Users", subtitle: "Manage registered users, roles and access permissions.",
@@ -28,6 +29,7 @@ const copy = {
     sensitive: "Granting administrative permissions requires the separate system-administration permission.",
   },
   KU: {
+    userSearch: "گەڕان بەپێی ناو، ئیمەیڵ یان ناسنامەی بەکارهێنەر", findUsers: "گەڕان", clearUsers: "پاککردنەوە", previousUsers: "پێشوو", nextUsers: "دواتر", matchingUsers: "بەکارهێنەری هاوتا",
     policyRestricted: "سنووردار", policyUnavailable: "ئەم هەژمارەیە مۆڵەتی دەستگەیشتنی بە ڕێکخستنەکانی سیاسەتی زانکۆ نییە.",
     back: "هەموو ڕێکخستنەکان", usersHint: "بەکارهێنەران و ڕۆڵە دیاریکراوەکانیان ببینە.", rolesHint: "ڕۆڵەکان و مۆڵەتەکانی دەستگەیشتنیان بپشکنە.", auditHint: "گۆڕانکارییەکانی بەڕێوەبردن و سیاسەتەکان بپشکنە.", policyHint: "سیاسەتەکانی زانکۆ دابنێ یان هاوردەیان بکە.", policyReadHint: "سیاسەتەکانی زانکۆ و دۆخیان بپشکنە.",
     title: "ڕێکخستنەکان و بەکارهێنەران", subtitle: "بەڕێوەبردنی بەکارهێنەران، ڕۆڵەکان و مۆڵەتەکانی دەستگەیشتن.",
@@ -43,6 +45,7 @@ const copy = {
     sensitive: "دیاریکردنی مۆڵەتی بەڕێوەبەری پێویستی بە مۆڵەتی جیاوازی بەڕێوەبردنی سیستەم هەیە.",
   },
   AR: {
+    userSearch: "البحث بالاسم أو البريد الإلكتروني أو معرّف المستخدم", findUsers: "بحث", clearUsers: "مسح", previousUsers: "السابق", nextUsers: "التالي", matchingUsers: "مستخدم مطابق",
     policyRestricted: "وصول مقيّد", policyUnavailable: "لا يملك هذا الحساب صلاحية الوصول إلى إعدادات سياسات الجامعة.",
     back: "جميع الإعدادات", usersHint: "اعرض المستخدمين والأدوار المسندة إليهم.", rolesHint: "راجع الأدوار والصلاحيات التي تمنحها.", auditHint: "راجع التغييرات الإدارية وتعديلات السياسات.", policyHint: "اضبط سياسات الجامعة أو استوردها.", policyReadHint: "راجع سياسات الجامعة وحالتها.",
     title: "الإعدادات والمستخدمون", subtitle: "إدارة المستخدمين والأدوار وصلاحيات الوصول.",
@@ -59,6 +62,8 @@ const copy = {
   },
 } as const;
 
+const USER_PAGE_SIZE = 50;
+
 export default function SettingsUsersPanel({ permissions, language = "EN" }: { permissions: string[]; language?: string }) {
   const t = copy[language as keyof typeof copy] ?? copy.EN;
   const rtl = language === "KU" || language === "AR";
@@ -68,6 +73,10 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
   const canLoadAssignableRoles = canManageUsers === true;
   const locale = language === "KU" ? "ckb-IQ" : language === "AR" ? "ar-IQ" : "en";
   const [users, setUsers] = useState<User[]>([]);
+  const [usersTotal, setUsersTotal] = useState(0);
+  const [usersOffset, setUsersOffset] = useState(0);
+  const [usersSearch, setUsersSearch] = useState("");
+  const [usersSearchDraft, setUsersSearchDraft] = useState("");
   const [roles, setRoles] = useState<Role[]>([]);
   const [availablePermissions, setAvailablePermissions] = useState<Permission[]>([]);
   const [auditEntries, setAuditEntries] = useState<AdminAudit[]>([]);
@@ -100,12 +109,21 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
     try {
       if (activeTab === "users") {
         const [{ data, error: rpcError }, availableRoles] = await Promise.all([
-          supabase.rpc("admin_list_users"),
+          supabase.rpc("admin_page_users", { p_search: usersSearch, p_offset: usersOffset, p_limit: USER_PAGE_SIZE }),
           canLoadAssignableRoles ? supabase.rpc("admin_list_roles") : Promise.resolve(null),
         ]);
         if (rpcError || availableRoles?.error) throw new Error(t.error);
         if (!isCurrent()) return;
-        setUsers((data ?? []) as User[]);
+        const page = data as { rows?: User[]; total?: number } | null;
+        if (!page || !Array.isArray(page.rows) || typeof page.total !== "number" || !Number.isSafeInteger(page.total)) throw new Error(t.error);
+        if (usersOffset > 0 && usersOffset >= page.total) {
+          setUsersOffset(Math.max(0, Math.floor((page.total - 1) / USER_PAGE_SIZE)) * USER_PAGE_SIZE);
+          return;
+        }
+        const displayedUsers = page.rows;
+        setUsers(displayedUsers);
+        setUsersTotal(page.total);
+        setSelectedUser((previous) => displayedUsers.some((user) => user.user_id === previous) ? previous : "");
         if (availableRoles) setRoles((availableRoles.data ?? []) as Role[]);
       } else if (activeTab === "audit") {
         const { data, error: auditError } = await supabase
@@ -137,11 +155,14 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
         }
       }
     } catch {
-      if (isCurrent()) setError(t.error);
+      if (isCurrent()) {
+        if (activeTab === "users") { setUsers([]); setUsersTotal(0); setSelectedUser(""); }
+        setError(t.error);
+      }
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, [activeTab, canLoadAssignableRoles, supabase, t.error]);
+  }, [activeTab, canLoadAssignableRoles, supabase, t.error, usersOffset, usersSearch]);
 
   useEffect(() => {
     if (!activeTab || activeTab === "policies") return;
@@ -166,6 +187,15 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
     setLoading(section !== null && section !== "policies");
     setError("");
     setMessage("");
+  }
+
+  function browseUsers(search: string, offset: number) {
+    if (search === usersSearch && offset === usersOffset) return;
+    loadSequence.current += 1;
+    setLoading(true);
+    setSelectedUser("");
+    setUsersSearch(search);
+    setUsersOffset(offset);
   }
 
   const currentRole = roles.find((role) => role.id === selectedRole);
@@ -277,6 +307,15 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
         </div>
         {activeTab !== "policies" && <button type="button" onClick={() => void load()} disabled={loading || busy} className="min-h-11 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">{t.refresh}</button>}
       </div>
+      {activeTab === "users" && (
+        <form onSubmit={(event) => { event.preventDefault(); browseUsers(usersSearchDraft.trim(), 0); }} className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-4">
+          <label className="min-w-0 flex-1 basis-56 text-sm font-medium">{t.userSearch}
+            <input type="search" maxLength={200} value={usersSearchDraft} onChange={(event) => setUsersSearchDraft(event.target.value)} className="mt-1 block w-full rounded-lg border p-2" />
+          </label>
+          <button type="submit" disabled={loading || busy} className="min-h-11 rounded-lg border px-4 text-sm font-semibold disabled:opacity-50">{t.findUsers}</button>
+          <button type="button" disabled={loading || busy || (!usersSearchDraft && !usersSearch)} onClick={() => { setUsersSearchDraft(""); browseUsers("", 0); }} className="min-h-11 rounded-lg border px-4 text-sm font-semibold disabled:opacity-50">{t.clearUsers}</button>
+        </form>
+      )}
       {loading ? <p className="rounded-xl bg-white p-6 text-sm text-slate-500">{t.loading}</p> : null}
       {message ? <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p> : null}
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
@@ -308,6 +347,13 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
               </tr>)}</tbody>
             </table>
             {users.length === 0 && <p className="p-5 text-sm text-slate-500">{t.noUsers}</p>}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-slate-600" role="status">{usersTotal > 0 ? <><bdi>{new Intl.NumberFormat(locale).format(usersOffset + 1)}–{new Intl.NumberFormat(locale).format(usersOffset + users.length)} / {new Intl.NumberFormat(locale).format(usersTotal)}</bdi> {t.matchingUsers}</> : <>0 {t.matchingUsers}</>}</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy || usersOffset === 0} onClick={() => browseUsers(usersSearch, Math.max(0, usersOffset - USER_PAGE_SIZE))} className="min-h-11 rounded-lg border px-4 text-sm font-semibold disabled:opacity-50">{t.previousUsers}</button>
+              <button type="button" disabled={busy || usersOffset + USER_PAGE_SIZE >= usersTotal} onClick={() => browseUsers(usersSearch, usersOffset + USER_PAGE_SIZE)} className="min-h-11 rounded-lg border px-4 text-sm font-semibold disabled:opacity-50">{t.nextUsers}</button>
+            </div>
           </div>
         </div>
       )}

@@ -94,6 +94,8 @@ export function studentFinanceName(base: string, sorani: string | null | undefin
 }
 
 const errorTranslations: Readonly<Record<string, readonly [string, string]>> = {
+  "No approved Student Finance academic options apply on this date. Configure and approve them in Institutional Configuration.":["بۆ ئەم بەروارە هیچ هەڵبژاردەیەکی ئەکادیمی پەسەندکراو نییە. لە ڕێکخستنە دامەزراوەییەکان دایانبنێ و پەسەندیان بکە.","لا توجد خيارات أكاديمية معتمدة لهذا التاريخ. اضبطها واعتمدها في الإعدادات المؤسسية."],
+  "Select a study level and study mode approved for the effective date.":["ئاست و شێوازی خوێندنی پەسەندکراو بۆ بەرواری جێبەجێبوون دیاری بکە.","اختر مستوى ونمط دراسة معتمدين لتاريخ السريان."],
   "That student number is already registered.":["ئەم ژمارەی خوێندکارە پێشتر تۆمار کراوە.","هذا الرقم الطلابي مسجل مسبقاً."],
   "Student not found or archived.":["تۆماری خوێندکار نەدۆزرایەوە یان ئەرشیف کراوە.","سجل الطالب غير موجود أو مؤرشف."],
   "Student not found or already archived.":["تۆماری خوێندکار نەدۆزرایەوە یان پێشتر ئەرشیف کراوە.","سجل الطالب غير موجود أو مؤرشف مسبقاً."],

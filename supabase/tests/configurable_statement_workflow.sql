@@ -30,6 +30,23 @@ INSERT INTO public.organizational_units(id) VALUES ('bc000000-0000-4000-8000-000
 INSERT INTO public.organizational_unit_versions(id,organizational_unit_id,organizational_unit_type_id,unit_code,unit_name)
  VALUES ('bc000000-0000-4000-8000-000000000033','bc000000-0000-4000-8000-000000000032','bc000000-0000-4000-8000-000000000031','SYN-D','Synthetic department');
 
+-- No institutional currency exists on the clean disposable database until
+-- this fixture explicitly establishes one.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','bc000000-0000-4000-8000-000000000001',true);
+DO $$
+BEGIN
+ BEGIN
+  PERFORM public.financial_statement_create(2,'2025-02-28','2025-02-28','SYN-MISSING-LEDGER',
+    '{"ledger_currency":"IQD","certified_complete":true}');
+  RAISE EXCEPTION 'Statement draft used an assumed ledger currency.';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM<>'statement_ledger_currency_missing' THEN RAISE; END IF;
+ END;
+END $$;
+RESET ROLE;
+INSERT INTO private.financial_journal_currency(currency) VALUES ('IQD');
+
 SET LOCAL ROLE authenticated;
 DO $$
 DECLARE
@@ -41,7 +58,7 @@ DECLARE
  j1 uuid;j2 uuid;j3 uuid; n1 text;n2 text;l1 text;l2 text; i2 uuid;i3 uuid;i60 uuid;i62 uuid;i63 uuid;replacement uuid; rejected uuid; second_balance uuid; indirect uuid;
  period jsonb:='{"start_date":"2025-02-01","end_date":"2025-02-28"}';
  snap jsonb:='{"start_date":"2025-02-28","end_date":"2025-02-28"}';
- b jsonb:='{"opening_date":"2025-01-31","opening_basis":"external_closing_snapshot","ledger_currency":"XYZ","certified_complete":true,
+ b jsonb:='{"opening_date":"2025-01-31","opening_basis":"external_closing_snapshot","ledger_currency":"IQD","certified_complete":true,
   "mappings":[{"account_code":"SYN-STAT-A","section":"assets","line":"Cash","opening_balance":"100.00"},
   {"account_code":"SYN-STAT-Q","section":"net_assets","line":"Fund","opening_balance":"-100.00"},
   {"account_code":"SYN-STAT-R","section":"unclosed_result","line":"Current result","opening_balance":"0"},
@@ -83,18 +100,26 @@ BEGIN
  BEGIN
   PERFORM public.financial_statement_create(2,'2025-02-28','2025-02-28','SYN-NOT-MAPPED',b #- '{mappings,3}'); RAISE EXCEPTION 'Unmapped ledger movement got into workflow';
  EXCEPTION WHEN check_violation THEN IF SQLERRM<>'statement_unmapped_posted_accounts' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.financial_statement_create(2,'2025-02-28','2025-02-28','SYN-WRONG-CURRENCY',jsonb_set(b,'{ledger_currency}','"USD"'));
+  RAISE EXCEPTION 'Balance sheet draft accepted conflicting currency.';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'statement_ledger_currency_mismatch' THEN RAISE; END IF; END;
  i2:=public.financial_statement_create(2,'2025-02-28','2025-02-28','SYN-BALANCED',b);
  second_balance:=public.financial_statement_create(2,'2025-02-28','2025-02-28','SYN-NEW-DRAFT',b);
  BEGIN
   PERFORM public.financial_statement_decide(i2,true,'SYN-SELF'); RAISE EXCEPTION 'Creator approved own draft.';
  EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'statement_independent_reviewer_required' THEN RAISE; END IF; END;
- cf:=jsonb_build_object('method','direct','certified_complete',true,'ledger_currency','XYZ','opening_cash','100','closing_cash','1100.08',
+ cf:=jsonb_build_object('method','direct','certified_complete',true,'ledger_currency','IQD','opening_cash','100','closing_cash','1100.08',
   'cash_accounts',jsonb_build_array('SYN-STAT-A'),'movements',jsonb_build_array(
   jsonb_build_object('journal_number',n1,'activity','Synthetic receipts','amount','1000.15','evidence','SYN-CASH-R1'),
   jsonb_build_object('journal_number',n2,'activity','Synthetic payments','amount','-0.07','evidence','SYN-CASH-E1')));
  BEGIN
   PERFORM public.financial_statement_create(3,'2025-02-01','2025-02-28','SYN-CASH-UNMATCHED',jsonb_set(cf,'{closing_cash}','"1100.09"')); RAISE EXCEPTION 'Nonreconciling cash snapshot accepted';
  EXCEPTION WHEN check_violation THEN IF SQLERRM<>'statement_cash_not_reconciled' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.financial_statement_create(3,'2025-02-01','2025-02-28','SYN-WRONG-CURRENCY',jsonb_set(cf,'{ledger_currency}','"USD"'));
+  RAISE EXCEPTION 'Cash flow draft accepted conflicting currency.';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'statement_ledger_currency_mismatch' THEN RAISE; END IF; END;
  i3:=public.financial_statement_create(3,'2025-02-01','2025-02-28','SYN-CASH-RECON',cf);
  indirect:=public.financial_statement_create(3,'2025-02-01','2025-02-28','SYN-CASH-INDIRECT',
    cf||'{"method":"indirect","operating_activities":["Synthetic receipts","Synthetic payments"],"operating_adjustments":[]}');
@@ -103,12 +128,16 @@ BEGIN
    cf||'{"method":"indirect","operating_activities":["Synthetic receipts"],"operating_adjustments":[]}');
   RAISE EXCEPTION 'Nonreconciling indirect method accepted.';
  EXCEPTION WHEN check_violation THEN IF SQLERRM<>'statement_cash_indirect_not_reconciled' THEN RAISE; END IF; END;
- d:=jsonb_build_object('certified_complete',true,'ledger_currency','XYZ','department_type','synthetic_dept','attribution',jsonb_build_array(
+ d:=jsonb_build_object('certified_complete',true,'ledger_currency','IQD','department_type','synthetic_dept','attribution',jsonb_build_array(
    jsonb_build_object('journal_number',n1,'line_number',l1,'unit_version_id',unit_version,'amount','1000.15'),
    jsonb_build_object('journal_number',n2,'line_number',l2,'unit_version_id',unit_version,'amount','-0.07')));
  BEGIN
   PERFORM public.financial_statement_create(60,'2025-02-01','2025-02-28','SYN-DEPT-UNMATCHED',jsonb_set(d,'{attribution,0,amount}','"1000.09"')); RAISE EXCEPTION 'Invalid department allocation accepted';
  EXCEPTION WHEN check_violation THEN IF SQLERRM<>'statement_department_attribution_mismatch' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.financial_statement_create(60,'2025-02-01','2025-02-28','SYN-WRONG-CURRENCY',jsonb_set(d,'{ledger_currency}','"USD"'));
+  RAISE EXCEPTION 'Department result draft accepted conflicting currency.';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'statement_ledger_currency_mismatch' THEN RAISE; END IF; END;
  i60:=public.financial_statement_create(60,'2025-02-01','2025-02-28','SYN-DEPARTMENT',d);
  BEGIN
   PERFORM public.financial_statement_create(62,'2025-02-28','2025-02-28','SYN-DOUBLE',jsonb_set(o,'{obligations}',(o->'obligations')||(o->'obligations')));
@@ -177,6 +206,37 @@ BEGIN
  BEGIN
   PERFORM public.get_approved_statement_page(2,snap,100,0,'view'); RAISE EXCEPTION 'Non-accounting operator viewed confidential financial data.';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+RESET ROLE;
+-- Synthetic old packages, created before the ledger-currency rule: reject
+-- approval and normal publication, but preserve their original audit evidence.
+INSERT INTO private.financial_statement_packages
+ (report_number,period_start,period_end,version,source_reference,payload,preview_rows,created_by,status,
+  decided_by,decided_at,decision_reference,result_rows)
+VALUES
+ (2,'2025-02-28','2025-02-28',99,'SYN-OLD-APPROVED','{"ledger_currency":"USD","certified_complete":true}','[]',
+  'bc000000-0000-4000-8000-000000000001','approved','bc000000-0000-4000-8000-000000000002',now(),'SYN-OLD-DECISION','[]'),
+ (2,'2025-02-28','2025-02-28',100,'SYN-OLD-DRAFT','{"ledger_currency":"USD","certified_complete":true}','[]',
+  'bc000000-0000-4000-8000-000000000001','draft',NULL,NULL,NULL,NULL);
+SELECT set_config('test.old_bad_statement_id',(SELECT id::text FROM private.financial_statement_packages
+ WHERE report_number=2 AND period_start='2025-02-28' AND period_end='2025-02-28' AND version=100),true);
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','bc000000-0000-4000-8000-000000000002',true);
+DO $$
+DECLARE bad_id uuid:=current_setting('test.old_bad_statement_id')::uuid;
+BEGIN
+ BEGIN
+  PERFORM public.financial_statement_decide(bad_id,true,'SYN-CHECK-CURRENCY-AGAIN');
+  RAISE EXCEPTION 'Previously drafted conflicting currency was approved.';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'statement_ledger_currency_mismatch' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.get_approved_statement_page(2,'{"start_date":"2025-02-28","end_date":"2025-02-28","statement_version":99}',100,0,'view');
+  RAISE EXCEPTION 'Historically mislabelled statement was published.';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'statement_ledger_currency_mismatch' THEN RAISE; END IF; END;
+ IF public.financial_statement_detail(bad_id)->'payload'->>'ledger_currency' IS DISTINCT FROM 'USD' THEN
+  RAISE EXCEPTION 'Historical mislabelled package evidence was lost.';
+ END IF;
 END $$;
 RESET ROLE;
 ROLLBACK;

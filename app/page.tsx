@@ -731,12 +731,16 @@ export default function Home() {
                 canManagePrograms={permissions?.includes("student_grants.manage_programs") ?? false}
                 canAward={permissions?.includes("student_grants.award") ?? false}
                 canRecordDisbursements={permissions?.includes("student_grants.record_disbursements") ?? false}
+                canRequestRecovery={permissions?.includes("student_grants.request_recovery") ?? false}
+                canApproveRecovery={permissions?.includes("student_grants.approve_recovery") ?? false}
+                canConfirmRecovery={permissions?.includes("student_grants.confirm_recovery") ?? false}
+                canJournalRecovery={["accounting.view","accounting.create"].every(scope=>permissions.includes(scope))}
               />
             ) : displayedActive === "Financial Reports" ? (
               <>
                 <FinancialRegisterPanel language={language} permissions={permissions} />
                 {["reports.view","reports.view_student_finance","student_finance.view","tuition.view"].every(scope=>permissions.includes(scope)) &&
-                  <div id="tuition-registers"><TuitionReportsPanel language={language} canView /></div>}
+                  <div id="tuition-registers"><TuitionReportsPanel language={language} canView canExport={permissions.includes("reports.export_student_finance")} /></div>}
               </>
             ) : displayedActive === "Procurement" ? (
               <div className="space-y-6">

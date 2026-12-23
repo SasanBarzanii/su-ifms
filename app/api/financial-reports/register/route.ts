@@ -31,6 +31,9 @@ export async function GET(request:Request) {
     });
     if (error) {
       if(error.code==="23514"&&error.message==="statement_approved_package_required") return reject("report_statement_setup_required",422);
+      if (statement && error.code==="23514" &&
+        (error.message==="statement_ledger_currency_missing" || error.message==="statement_ledger_currency_mismatch" ||
+         error.message==="statement_invalid_currency")) return reject(error.message,422);
       if(error.code==="22023") return reject("report_invalid_filters",400);
       if(error.code==="23514"&&error.message==="report_other_income_policy_required") return reject("report_policy_required",422);
       return reject(error.code==="42501"?"report_forbidden":"report_query_failed",error.code==="42501"?403:500);

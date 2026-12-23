@@ -1,7 +1,7 @@
 import {NextResponse} from "next/server";
 import {createClient} from "@/src/lib/supabase-server";
 import {requirePermission} from "@/src/lib/authorization";
-const uuid=(v:string)=>/^[0-9a-f-]{36}$/i.test(v),fail=(error:string,status=400)=>NextResponse.json({error},{status});
+const uuid=(v:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v),fail=(error:string,status=400)=>NextResponse.json({error},{status});
 export async function GET(request:Request){
  try{
   if(!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Tuition and student finance view permissions required.",403);
@@ -36,7 +36,7 @@ export async function POST(request:Request){
  case "approve_adjustment":if(!(await requirePermission("tuition","approve_adjustments"))||!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Adjustment approval permission required.",403);if(!uuid(s("id"))||s("approval_reference").length<1||s("approval_reference").length>120)return fail("A valid adjustment request and approval reference are required.");r=await db.rpc("approve_tuition_adjustment_request",{p_request:s("id"),p_approval_reference:s("approval_reference")});break;
  case "reject_adjustment":if(!(await requirePermission("tuition","approve_adjustments"))||!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Adjustment approval permission required.",403);if(!uuid(s("id"))||s("rejection_reason").trim().length<5||s("rejection_reason").length>1000)return fail("A valid adjustment request and rejection reason are required.");r=await db.rpc("reject_tuition_adjustment_request",{p_request:s("id"),p_rejection_reason:s("rejection_reason")});break;
  case "cancel_adjustment":if(!(await requirePermission("tuition","adjust"))||!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Adjustment request permission required.",403);if(!uuid(s("id")))return fail("Invalid adjustment request.");r=await db.rpc("cancel_tuition_adjustment_request",{p_request:s("id")});break;
- case "payment":if(!(await requirePermission("tuition","record_payments")))return fail("Payment permission required.",403);if(!uuid(s("installment_id")))return fail("Select an installment.");r=await db.rpc("record_tuition_payment",{p_installment:s("installment_id"),p_amount:s("amount"),p_date:s("payment_date"),p_method:s("payment_method"),p_reference:s("reference_number")||null});break;
+ case "payment":if(!(await requirePermission("tuition","record_payments")))return fail("Payment permission required.",403);if(!uuid(s("installment_id"))||!uuid(s("request_id")))return fail("A valid installment and payment request ID are required.");if(!/^\d{1,16}(\.\d{1,2})?$/.test(s("amount"))||!/[1-9]/.test(s("amount")))return fail("Enter a positive amount with at most two decimal places.");r=await db.rpc("record_tuition_payment",{p_installment:s("installment_id"),p_amount:s("amount"),p_date:s("payment_date"),p_method:s("payment_method"),p_reference:s("reference_number")||null,p_request_id:s("request_id")});break;
  case "request_payment_correction":{
   if(!(await requirePermission("tuition","request_payment_corrections"))||!(await requirePermission("tuition","view"))||!(await requirePermission("student_finance","view")))return fail("Payment-correction request permission required.",403);
   if(!uuid(s("payment_id")))return fail("Select a valid original payment.");
@@ -72,6 +72,6 @@ export async function POST(request:Request){
   if(!uuid(s("id")))return fail("Invalid correction request.");
   r=await db.rpc("cancel_tuition_payment_correction",{p_request:s("id")});break;
  default:return fail("Unknown tuition action.");}
- if(r.error){if(r.error.code==="42501")return fail("Not authorized.",403);if(r.error.code==="23505")return fail("Tuition record already exists.",409);return fail("Tuition action failed validation.");}return NextResponse.json({success:true,id:r.data});
+ if(r.error){if(b.action==="schedule"&&r.error.code==="PA001")return fail("No approved Student Finance academic options apply on this date. Configure and approve them in Institutional Configuration.");if(b.action==="schedule"&&r.error.code==="PA002")return fail("Select a study level and study mode approved for the effective date.");if(r.error.code==="42501")return fail("Not authorized.",403);if(r.error.code==="23505")return fail(b.action==="payment"?"This payment request was already recorded with different details. Check the receipt register before retrying.":"Tuition record already exists.",409);return fail("Tuition action failed validation.");}return NextResponse.json({success:true,id:r.data});
  }catch{return fail("Unable to complete tuition action.",500);}
 }

@@ -154,6 +154,14 @@ export async function POST(request: Request, context: RouteContext) {
       .maybeSingle();
 
     if (postingError) {
+      if (postingError.code === "42501" &&
+        postingError.message === "journal_independent_poster_required") {
+        return NextResponse.json(
+          { error: "A different authorized user must approve and post this journal." },
+          { status: 403 }
+        );
+      }
+
       console.error("Journal posting database update failed.");
       return NextResponse.json(
         { error: "Unable to post the journal entry." },

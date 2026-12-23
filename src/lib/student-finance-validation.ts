@@ -1,4 +1,4 @@
-export type StudentStudyMode = "morning" | "parallel" | "evening";
+export type StudentStudyMode = string;
 export type StudentCreateInput = {
  student_number:string;full_name:string;full_name_ku:string|null;full_name_ar:string|null;
  email:string|null;phone:string|null;admission_date:string;academic_year:string;
@@ -10,7 +10,6 @@ export type EnrollmentInput = {
  academic_year:string;faculty_name:string;department_name:string;study_level:string;
  study_mode:StudentStudyMode;enrollment_start_date:string;enrollment_end_date:string|null;is_current:boolean;
 };
-const STUDENT_MODES = ["morning","parallel","evening"] as const;
 function object(value:unknown):Record<string,unknown>|null {
  return value!==null&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null;
 }
@@ -41,11 +40,11 @@ function enrollmentFields(v:Record<string,unknown>):EnrollmentInput|null {
  const academic_year=v.academic_year,faculty_name=v.faculty_name,department_name=v.department_name,study_level=v.study_level,study_mode=v.study_mode,enrollment_start_date=v.enrollment_start_date,is_current=v.is_current===undefined?true:v.is_current;
  const end=v.enrollment_end_date===undefined||v.enrollment_end_date===null||v.enrollment_end_date===""?null:v.enrollment_end_date;
  if(!isValidAcademicYear(academic_year)||!required(faculty_name,200)||!required(department_name,200)||!required(study_level,60)
-  ||typeof study_mode!=="string"||!STUDENT_MODES.includes(study_mode as StudentStudyMode)
+  ||!required(study_mode,60)
   ||!isValidIsoDate(enrollment_start_date)||(end!==null&&!isValidIsoDate(end))
   ||(end!==null&&typeof end==="string"&&end<(enrollment_start_date as string))||typeof is_current!=="boolean")return null;
  return {academic_year,faculty_name:faculty_name.trim(),department_name:department_name.trim(),study_level:study_level.trim(),
-  study_mode:study_mode as StudentStudyMode,enrollment_start_date,enrollment_end_date:end as string|null,is_current};
+  study_mode:study_mode.trim(),enrollment_start_date,enrollment_end_date:end as string|null,is_current};
 }
 export function validateStudentCreate(value:unknown):{data:StudentCreateInput|null;error?:string} {
  const v=object(value);if(!v)return {data:null,error:"Invalid student details."};

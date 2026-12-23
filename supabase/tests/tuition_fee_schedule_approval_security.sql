@@ -5,6 +5,16 @@ VALUES
  ('bbbbbbbb-6000-4000-8000-000000000021','authenticated','authenticated','fee-manager@example.invalid','','{}','{}',now(),now()),
  ('bbbbbbbb-6000-4000-8000-000000000022','authenticated','authenticated','fee-approver@example.invalid','','{}','{}',now(),now());
 
+-- Synthetic academic options for this suite; no institutional values are seeded.
+INSERT INTO public.institutional_policy_settings(
+ setting_key,category,label,value_text,value_type,effective_from,version,status,created_by,approved_by,approved_at,approval_reference
+) VALUES (
+ 'student_finance.academic_options','Student Finance','Synthetic academic test options',
+ $academic${"study_levels":[{"value":"Master's"}],"study_modes":[{"value":"morning"}]}$academic$,
+ 'json',DATE '2000-01-01',1,'active','bbbbbbbb-6000-4000-8000-000000000021','bbbbbbbb-6000-4000-8000-000000000022',now(),'SYNTHETIC-ACADEMIC-OPTIONS'
+);
+
+
 INSERT INTO public.institutional_policy_settings(
  setting_key,category,label,value_text,value_type,effective_from,effective_to,version,status,
  created_by,approved_by,approved_at,approval_reference
@@ -284,6 +294,14 @@ BEGIN
     RAISE EXCEPTION 'Fee schedule creator with approval permission approved their own schedule';
   END IF;
 
+  -- Approving a later period must not take the historical fee out of service.
+  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
+  v_revision:=public.create_tuition_fee_schedule(
+    '2026-2027','Faculty of Science','Computer Science','Master''s','morning',
+    1250000,'IQD',DATE '2027-03-01',DATE '2027-04-30','FUTURE-FEE-CHECK');
+  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000022',true);
+  PERFORM public.activate_tuition_fee_schedule(v_revision,'FUTURE-FEE-APPROVAL');
+  PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000021',true);
   PERFORM public.assess_student_tuition(v_student,v_schedule,v_plan);
   IF (SELECT count(*) FROM public.tuition_installment_plan_lines WHERE plan_id=v_plan)<>1
      OR (SELECT sum(percentage) FROM public.tuition_installment_plan_lines WHERE plan_id=v_plan)<>100
