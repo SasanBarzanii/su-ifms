@@ -1,32 +1,51 @@
 import {NextResponse} from "next/server";
 import {createClient} from "@/src/lib/supabase-server";
+import {attendanceRegisterPage,attendanceRegisterPageSize} from "@/src/lib/attendance-register-page";
 import {requirePermission} from "@/src/lib/authorization";
 const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const dateOk=(v:unknown)=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
 const forbidden=(error:unknown)=>error&&typeof error==="object"&&"code" in error&&(error as {code:string}).code==="42501";
 const invalid=(error:unknown)=>error&&typeof error==="object"&&"code" in error&&["P0001","23514","22P02","23505"].includes((error as {code:string}).code);
-export async function GET(){
+export async function GET(request?:Request){
  try{
   if(!(await requirePermission("attendance","view"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance and HR view permissions are required."},{status:403});
   const s=await createClient();
-  const [v,vd,a,ad,p,pd,i,id,oe,oed,c,e]=await Promise.all([
-   s.from("attendance_financial_classification_values").select("*").order("classification_type").order("classification_code").limit(2000),
-   s.from("attendance_financial_classification_value_decisions").select("*").limit(2000),
-   s.from("attendance_employee_financial_classifications").select("*").order("created_at",{ascending:false}).limit(5000),
-   s.from("attendance_employee_financial_classification_decisions").select("*").limit(5000),
-   s.from("attendance_financial_policy_versions").select("*").order("created_at",{ascending:false}).limit(2000),
-   s.from("attendance_financial_policy_decisions").select("*").limit(2000),
-   s.from("attendance_financial_impacts").select("*").order("created_at",{ascending:false}).limit(2000),
-   s.from("attendance_financial_impact_decisions").select("*").limit(2000),
-   s.from("attendance_financial_other_events").select("*").order("created_at",{ascending:false}).limit(2000),
-   s.from("attendance_financial_other_event_decisions").select("*").limit(2000),
-   s.from("currencies").select("currency_code,currency_name").order("currency_code"),
-   s.from("hr_employees").select("id,employee_number,full_name").is("archived_at",null).order("employee_number").limit(5000)
+  const vPage=attendanceRegisterPage(request,"values_page");
+  const aPage=attendanceRegisterPage(request,"assignments_page");
+  const pPage=attendanceRegisterPage(request,"policies_page");
+  const iPage=attendanceRegisterPage(request,"impacts_page");
+  const oPage=attendanceRegisterPage(request,"otherEvents_page");
+  if(!vPage||!aPage||!pPage||!iPage||!oPage)return NextResponse.json({error:"Invalid page."},{status:400});
+  const [v,a,p,i,o,c]=await Promise.all([
+   s.from("attendance_financial_classification_values").select("*").order("created_at",{ascending:false}).order("id",{ascending:false}).range(vPage.offset,vPage.end),
+   s.from("attendance_employee_financial_classifications").select("*").order("created_at",{ascending:false}).order("id",{ascending:false}).range(aPage.offset,aPage.end),
+   s.from("attendance_financial_policy_versions").select("*").order("created_at",{ascending:false}).order("id",{ascending:false}).range(pPage.offset,pPage.end),
+   s.from("attendance_financial_impacts").select("*").order("created_at",{ascending:false}).order("id",{ascending:false}).range(iPage.offset,iPage.end),
+   s.from("attendance_financial_other_events").select("*").order("created_at",{ascending:false}).order("id",{ascending:false}).range(oPage.offset,oPage.end),
+   s.from("currencies").select("currency_code,currency_name").order("currency_code")
   ]);
-  const err=v.error||vd.error||a.error||ad.error||p.error||pd.error||i.error||id.error||oe.error||oed.error||c.error||e.error;if(err)throw err;
-  const map=(rows:Array<{id?:string;classification_value_id?:string;assignment_id?:string;policy_version_id?:string;impact_id?:string;calculation_run_id?:string}>,key:string)=>new Map(rows.map(x=>[(x as Record<string,string>)[key],x]));
-  const vm=map(vd.data??[],"classification_value_id"),am=map(ad.data??[],"assignment_id"),pm=map(pd.data??[],"policy_version_id"),im=map(id.data??[],"impact_id"),oem=map(oed.data??[],"other_event_id");
-  return NextResponse.json({success:true,values:(v.data??[]).map(x=>({...x,decision:vm.get(x.id)??null})),assignments:(a.data??[]).map(x=>({...x,decision:am.get(x.id)??null})),policies:(p.data??[]).map(x=>({...x,decision:pm.get(x.id)??null})),impacts:(i.data??[]).map(x=>({...x,decision:im.get(x.id)??null})),otherEvents:(oe.data??[]).map(x=>({...x,decision:oem.get(x.id)??null})),currencies:c.data??[],employees:e.data??[]},{headers:{"Cache-Control":"no-store"}});
+  const error=v.error||a.error||p.error||i.error||o.error||c.error;if(error)throw error;
+  const vRows=(v.data??[]).slice(0,attendanceRegisterPageSize);
+  const aRows=(a.data??[]).slice(0,attendanceRegisterPageSize);
+  const pRows=(p.data??[]).slice(0,attendanceRegisterPageSize);
+  const iRows=(i.data??[]).slice(0,attendanceRegisterPageSize);
+  const oRows=(o.data??[]).slice(0,attendanceRegisterPageSize);
+  const [vd,ad,pd,id,od,e,labels]=await Promise.all([
+   vRows.length?s.from("attendance_financial_classification_value_decisions").select("*").in("classification_value_id",vRows.map(x=>x.id)):{data:[],error:null},
+   aRows.length?s.from("attendance_employee_financial_classification_decisions").select("*").in("assignment_id",aRows.map(x=>x.id)):{data:[],error:null},
+   pRows.length?s.from("attendance_financial_policy_decisions").select("*").in("policy_version_id",pRows.map(x=>x.id)):{data:[],error:null},
+   iRows.length?s.from("attendance_financial_impact_decisions").select("*").in("impact_id",iRows.map(x=>x.id)):{data:[],error:null},
+   oRows.length?s.from("attendance_financial_other_event_decisions").select("*").in("other_event_id",oRows.map(x=>x.id)):{data:[],error:null},
+   [...aRows,...iRows,...oRows].length?s.from("hr_employees").select("id,employee_number,full_name").in("id",[...new Set([...aRows,...iRows,...oRows].map(x=>x.employee_id))]):{data:[],error:null},
+   [...aRows,...pRows].length?s.from("attendance_financial_classification_values").select("id,classification_type,classification_code,label,label_ku,label_ar").in("id",[...new Set([...aRows,...pRows].map(x=>x.classification_value_id))]):{data:[],error:null}
+  ]);
+  const decisionError=vd.error||ad.error||pd.error||id.error||od.error||e.error||labels.error;if(decisionError)throw decisionError;
+  const vm=new Map((vd.data??[]).map(x=>[x.classification_value_id,x]));
+  const am=new Map((ad.data??[]).map(x=>[x.assignment_id,x]));
+  const pm=new Map((pd.data??[]).map(x=>[x.policy_version_id,x]));
+  const im=new Map((id.data??[]).map(x=>[x.impact_id,x]));
+  const om=new Map((od.data??[]).map(x=>[x.other_event_id,x]));
+  return NextResponse.json({success:true,values:vRows.map(x=>({...x,decision:vm.get(x.id)??null})),values_more:(v.data??[]).length>attendanceRegisterPageSize,assignments:aRows.map(x=>({...x,decision:am.get(x.id)??null})),assignments_more:(a.data??[]).length>attendanceRegisterPageSize,policies:pRows.map(x=>({...x,decision:pm.get(x.id)??null})),policies_more:(p.data??[]).length>attendanceRegisterPageSize,impacts:iRows.map(x=>({...x,decision:im.get(x.id)??null})),impacts_more:(i.data??[]).length>attendanceRegisterPageSize,otherEvents:oRows.map(x=>({...x,decision:om.get(x.id)??null})),otherEvents_more:(o.data??[]).length>attendanceRegisterPageSize,currencies:c.data??[],employees:e.data??[],valueLabels:labels.data??[]},{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Attendance financial policy lookup failed.");return NextResponse.json({error:"Unable to retrieve Attendance financial policies."},{status:500});}
 }
 export async function POST(request:Request){

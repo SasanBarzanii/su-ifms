@@ -3,7 +3,7 @@ import {useEffect,useState} from "react";
 
 
 type Language="EN"|"KU"|"AR";
-type Choice={id:string;schedule_code?:string;version?:number;name?:string;name_ku?:string|null;name_ar?:string|null;effective_from?:string;effective_to?:string|null;employee_number?:string;full_name?:string;full_name_ku?:string|null;full_name_ar?:string|null;attendance_date?:string;classification?:string};
+type Choice={id:string;adapter_key?:string;schedule_code?:string;version?:number;name?:string;name_ku?:string|null;name_ar?:string|null;effective_from?:string;effective_to?:string|null;employee_number?:string;full_name?:string;full_name_ku?:string|null;full_name_ar?:string|null;attendance_date?:string;classification?:string};
 const copy={
  EN:{scheduleSearch:"Search approved schedules",calculationSearch:"Search approved calculations by employee name or number",schedule:"Choose an approved schedule",calculation:"Choose an approved calculation",date:"Filter by attendance date",previous:"Previous",next:"Next",failed:"Unable to load approved choices.",none:"No matching approved choices."},
  KU:{scheduleSearch:"گەڕان بەدوای خشتە کاری پەسەندکراو",calculationSearch:"گەڕان بەدوای هەژمارکردنی پەسەندکراو بە ناو یان ژمارەی کارمەند",schedule:"خشتەیەکی کاری پەسەندکراو هەڵبژێرە",calculation:"هەژمارکردنێکی پەسەندکراو هەڵبژێرە",date:"پاڵاوتن بە بەرواری ئامادەبوون",previous:"پێشوو",next:"دواتر",failed:"نەتوانرا هەڵبژاردنە پەسەندکراوەکان بار بکرێن.",none:"هیچ هەڵبژاردنێکی پەسەندکراوی گونجاو نییە."},
@@ -17,7 +17,7 @@ const classifications:Record<string,readonly [string,string,string]>={
  approved_leave_exempt:["Approved leave exemption","لێخۆشبوونی مۆڵەتی پەسەندکراو","إعفاء إجازة معتمدة"],non_working_day:["Non-working day","ڕۆژی ناکاری","يوم غير عمل"]
 };
 export default function AttendanceApprovedPicker({kind,language,value,onChange,date,end,className}:{
- kind:"schedule"|"calculation"|"calendar"|"group";language:Language;value:string;onChange:(id:string)=>void;date?:string;end?:string;className?:string
+ kind:"schedule"|"calculation"|"calendar"|"group"|"classification"|"device"|"department";language:Language;value:string;onChange:(id:string,choice?:Choice)=>void;date?:string;end?:string;className?:string
 }){
  const [search,setSearch]=useState(""),[filterDate,setFilterDate]=useState("");
  const queryDate=kind==="calculation"?filterDate:date??"";
@@ -28,7 +28,9 @@ export default function AttendanceApprovedPicker({kind,language,value,onChange,d
  const [more,setMore]=useState(false),[error,setError]=useState(false);
  const words=copy[language];
  const additional=language==="KU"?["ساڵنامەی پشووی پەسەندکراو هەڵبژێرە","گەڕان لە ساڵنامە پەسەندکراوەکان","گرووپێکی چالاک هەڵبژێرە","گەڕان لە گرووپە چالاکەکان"]:language==="AR"?["اختر تقويم عطلات معتمداً","ابحث في التقويمات المعتمدة","اختر مجموعة نشطة","ابحث في المجموعات النشطة"]:["Choose an approved holiday calendar","Search approved holiday calendars","Choose an active group","Search active groups"];
- const label=kind==="schedule"?words.schedule:kind==="calculation"?words.calculation:kind==="calendar"?additional[0]:additional[2],searchLabel=kind==="schedule"?words.scheduleSearch:kind==="calculation"?words.calculationSearch:kind==="calendar"?additional[1]:additional[3];
+ const extra=language==="KU"?["پۆلێنکردنی پەسەندکراو","ئامێری پەسەندکراو"]:language==="AR"?["تصنيف معتمد","جهاز معتمد"]:["Approved classification","Approved device"];
+ const department=language==="KU"?"بەشی چالاک":language==="AR"?"قسم نشط":"Active department";
+ const label=kind==="department"?department:kind==="classification"?extra[0]:kind==="device"?extra[1]:kind==="schedule"?words.schedule:kind==="calculation"?words.calculation:kind==="calendar"?additional[0]:additional[2],searchLabel=kind==="department"?department:kind==="classification"?extra[0]:kind==="device"?extra[1]:kind==="schedule"?words.scheduleSearch:kind==="calculation"?words.calculationSearch:kind==="calendar"?additional[1]:additional[3];
  const local=(en:string|undefined,ku:string|null|undefined,ar:string|null|undefined)=>(language==="KU"?ku:language==="AR"?ar:en)||en||"";
  const choiceLabel=(row:Choice)=>kind!=="calculation"?[row.schedule_code,row.version?"v"+row.version:"",local(row.name,row.name_ku,row.name_ar),row.effective_from,row.effective_to].filter(Boolean).join(" · "):
   [row.employee_number,local(row.full_name,row.full_name_ku,row.full_name_ar),row.attendance_date,(classifications[row.classification??""]?.[language==="EN"?0:language==="KU"?1:2]??row.classification)].filter(Boolean).join(" · ");
@@ -37,7 +39,7 @@ export default function AttendanceApprovedPicker({kind,language,value,onChange,d
   const timer=window.setTimeout(async()=>{
    const params=new URLSearchParams({kind,q:search,page:String(page)});
    if(queryDate)params.set("date",queryDate);
-   if((kind==="schedule"||kind==="calendar")&&end)params.set("end",end);
+   if((kind==="schedule"||kind==="calendar"||kind==="department")&&end)params.set("end",end);
    if(value)params.set("selected",value);
    try{
     const response=await fetch("/api/attendance/approved-options?"+params,{cache:"no-store",signal:controller.signal});
@@ -57,7 +59,7 @@ export default function AttendanceApprovedPicker({kind,language,value,onChange,d
   <input aria-label={searchLabel} placeholder={searchLabel} maxLength={200} value={search}
    onChange={e=>{setSearch(e.target.value);setPaging({key:"",page:1});}} className={input}/>
   {kind==="calculation"&&<input aria-label={words.date} type="date" value={filterDate} onChange={e=>{setFilterDate(e.target.value);onChange("");}} className={input}/>}
-  <select required aria-label={label} value={value} onChange={e=>onChange(e.target.value)} className={input}>
+  <select required aria-label={label} value={value} onChange={e=>onChange(e.target.value,choices.find(c=>c.id===e.target.value)??(selected?.id===e.target.value?selected:undefined))} className={input}>
    <option value="">— {label} —</option>
    {selectedChoice&&!choices.some(row=>row.id===value)&&<option value={selectedChoice.id}>{choiceLabel(selectedChoice)}</option>}
    {choices.map(row=><option value={row.id} key={row.id}>{choiceLabel(row)}</option>)}

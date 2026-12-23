@@ -182,6 +182,7 @@ try {
     "journal_register_pagination.sql",
     "financial_operation_transaction_fences.sql",
     "institutional_policy_typed_values.sql",
+    "hr_leave_history_pages.sql",
     "audit_register_scope_and_snapshots.sql",
     "organizational_identity_foundation.sql",
     "planned_budget_read_security.sql",

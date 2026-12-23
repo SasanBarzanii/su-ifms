@@ -1,19 +1,29 @@
 import {NextResponse} from "next/server";
 import {createClient} from "@/src/lib/supabase-server";
+import {attendanceRegisterPage,attendanceRegisterPageSize} from "@/src/lib/attendance-register-page";
 import {requirePermission} from "@/src/lib/authorization";
 const adapters=["generic_pull","generic_push","file_import","api_connector"];
 const timeZoneOk=(v:unknown)=>{if(typeof v!=="string"||!v.trim())return false;try{new Intl.DateTimeFormat("en",{timeZone:v});return true;}catch{return false;}};
-export async function GET(){
+export async function GET(request?:Request){
  try{
   if(!(await requirePermission("attendance","manage_devices"))&&!(await requirePermission("attendance","approve_devices"))&&!(await requirePermission("attendance","manage_device_mappings"))&&!(await requirePermission("attendance","approve_device_mappings"))&&!(await requirePermission("attendance","import_device_events"))&&!(await requirePermission("attendance","review_device_events")))return NextResponse.json({error:"Device management, mapping or event permission is required."},{status:403});
-  const s=await createClient(),[d,a,runs]=await Promise.all([
-   s.from("attendance_biometric_devices").select("id,device_code,display_name,vendor_name,adapter_key,connection_type,timezone_name,created_by,created_at").order("created_at",{ascending:false}).limit(1000),
-   s.from("attendance_biometric_device_decisions").select("device_id,decision,decision_note,decided_by,decided_at").limit(1000),
-   s.from("attendance_biometric_sync_runs").select("id,device_id,status,started_at,finished_at,received_count,stored_count,duplicate_count,rejected_count,error_summary").order("created_at",{ascending:false}).limit(3000)
+  const page=attendanceRegisterPage(request),runPage=attendanceRegisterPage(request,"runs_page");
+  if(!page||!runPage)return NextResponse.json({error:"Invalid page."},{status:400});
+  const s=await createClient(),[d,runs]=await Promise.all([
+   s.from("attendance_biometric_devices").select("id,device_code,display_name,vendor_name,adapter_key,connection_type,timezone_name,created_by,created_at").order("created_at",{ascending:false}).order("id",{ascending:false}).range(page.offset,page.end),
+   s.from("attendance_biometric_sync_runs").select("id,device_id,status,started_at,finished_at,received_count,stored_count,duplicate_count,rejected_count,error_summary").order("created_at",{ascending:false}).order("id",{ascending:false}).range(runPage.offset,runPage.end)
   ]);
-  if(d.error||a.error||runs.error)throw d.error||a.error||runs.error;const decisions=new Map((a.data??[]).map(x=>[x.device_id,x])),latest=new Map<string,typeof runs.data[number]>();
-  for(const run of runs.data??[])if(!latest.has(run.device_id))latest.set(run.device_id,run);
-  return NextResponse.json({success:true,devices:(d.data??[]).map(x=>({...x,status:decisions.get(x.id)?.decision??"pending",last_sync:latest.get(x.id)??null}))},{headers:{"Cache-Control":"no-store"}});
+  if(d.error||runs.error)throw d.error||runs.error;
+  const rows=(d.data??[]).slice(0,attendanceRegisterPageSize),runRows=(runs.data??[]).slice(0,attendanceRegisterPageSize);
+  const [a,labels]=await Promise.all([
+   rows.length?s.from("attendance_biometric_device_decisions").select("device_id,decision,decision_note,decided_by,decided_at").in("device_id",rows.map(x=>x.id)):{data:[],error:null},
+   runRows.length?s.from("attendance_biometric_devices").select("id,device_code,display_name").in("id",[...new Set(runRows.map(x=>x.device_id))]):{data:[],error:null}
+  ]);
+  if(a.error||labels.error)throw a.error||labels.error;
+  const last=rows.length?await s.rpc("attendance_device_latest_sync",{p_device_ids:rows.map(x=>x.id)}):{data:[],error:null};
+  if(last.error)throw last.error;
+  const decisions=new Map((a.data??[]).map(x=>[x.device_id,x])),latest=new Map((last.data??[]).map((x:{device_id:string;status:string;finished_at:string|null})=>[x.device_id,x]));
+  return NextResponse.json({success:true,devices:rows.map(x=>({...x,status:decisions.get(x.id)?.decision??"pending",last_sync:latest.get(x.id)??null})),has_more:(d.data??[]).length>attendanceRegisterPageSize,runs:runRows,runs_more:(runs.data??[]).length>attendanceRegisterPageSize,runDevices:labels.data??[]},{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Biometric device lookup failed.");return NextResponse.json({error:"Unable to retrieve biometric devices."},{status:500});}
 }
 export async function POST(request:Request){
