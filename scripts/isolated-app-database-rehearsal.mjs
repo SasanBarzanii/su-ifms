@@ -158,7 +158,7 @@ try {
  assert.equal(Number(register.rows[0].paid_amount),10.01);
  assert.equal(Number(register.rows[0].outstanding_amount),89.99);
  const report="/api/financial-reports/tuition?report=19&year=2026-2027";
- const result=await json(reviewerSession,report,200);
+ const result=await json(reviewSession,report,200);
  assert.equal(Number(result.totals.collected),10.01);
  assert.equal(Number(result.totals.outstanding),89.99);
  await call(reviewSession,report+"&format=pdf&language=KU",403);
