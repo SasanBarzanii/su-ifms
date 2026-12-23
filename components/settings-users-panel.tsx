@@ -13,6 +13,7 @@ type AdminAudit = { id: string; action: string; table_name: string | null; recor
 
 const copy = {
   EN: {
+    policyRestricted: "Restricted", policyUnavailable: "This account does not have access to university policy settings.",
     back: "All settings", usersHint: "View users and their assigned roles.", rolesHint: "Review roles and the access they grant.", auditHint: "Review administrative and policy changes.", policyHint: "Set up or import university policies.", policyReadHint: "Review university policies and their status.",
     title: "Settings & Users", subtitle: "Manage registered users, roles and access permissions.",
     users: "Users", roles: "Roles & Permissions", audit: "Administration Audit", policySettings: "Institutional Configuration", refresh: "Refresh", loading: "Loading administration data…",
@@ -27,6 +28,7 @@ const copy = {
     sensitive: "Granting administrative permissions requires the separate system-administration permission.",
   },
   KU: {
+    policyRestricted: "سنووردار", policyUnavailable: "ئەم هەژمارەیە مۆڵەتی دەستگەیشتنی بە ڕێکخستنەکانی سیاسەتی زانکۆ نییە.",
     back: "هەموو ڕێکخستنەکان", usersHint: "بەکارهێنەران و ڕۆڵە دیاریکراوەکانیان ببینە.", rolesHint: "ڕۆڵەکان و مۆڵەتەکانی دەستگەیشتنیان بپشکنە.", auditHint: "گۆڕانکارییەکانی بەڕێوەبردن و سیاسەتەکان بپشکنە.", policyHint: "سیاسەتەکانی زانکۆ دابنێ یان هاوردەیان بکە.", policyReadHint: "سیاسەتەکانی زانکۆ و دۆخیان بپشکنە.",
     title: "ڕێکخستنەکان و بەکارهێنەران", subtitle: "بەڕێوەبردنی بەکارهێنەران، ڕۆڵەکان و مۆڵەتەکانی دەستگەیشتن.",
     users: "بەکارهێنەران", roles: "ڕۆڵ و مۆڵەتەکان", audit: "مێژووی چاودێری بەڕێوەبردن", policySettings: "ڕێکخستنی دامەزراوەیی", refresh: "نوێکردنەوە", loading: "داتاکانی بەڕێوەبردن بار دەکرێن…",
@@ -41,6 +43,7 @@ const copy = {
     sensitive: "دیاریکردنی مۆڵەتی بەڕێوەبەری پێویستی بە مۆڵەتی جیاوازی بەڕێوەبردنی سیستەم هەیە.",
   },
   AR: {
+    policyRestricted: "وصول مقيّد", policyUnavailable: "لا يملك هذا الحساب صلاحية الوصول إلى إعدادات سياسات الجامعة.",
     back: "جميع الإعدادات", usersHint: "اعرض المستخدمين والأدوار المسندة إليهم.", rolesHint: "راجع الأدوار والصلاحيات التي تمنحها.", auditHint: "راجع التغييرات الإدارية وتعديلات السياسات.", policyHint: "اضبط سياسات الجامعة أو استوردها.", policyReadHint: "راجع سياسات الجامعة وحالتها.",
     title: "الإعدادات والمستخدمون", subtitle: "إدارة المستخدمين والأدوار وصلاحيات الوصول.",
     users: "المستخدمون", roles: "الأدوار والصلاحيات", audit: "سجل تدقيق الإدارة", policySettings: "الإعدادات المؤسسية", refresh: "تحديث", loading: "جارٍ تحميل بيانات الإدارة…",
@@ -247,6 +250,15 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
                 </button>
               </li>
             ))}
+            {!sections.includes("policies") && (
+              <li className="flex min-h-16 items-center justify-between gap-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-start sm:px-5">
+                <div className="min-w-0">
+                  <p className="font-semibold text-[#10294b]">{t.policySettings}</p>
+                  <p className="mt-1 text-sm text-slate-600">{t.policyUnavailable}</p>
+                </div>
+                <span className="rounded-full bg-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700">{t.policyRestricted}</span>
+              </li>
+            )}
           </ul>
         </nav>
       </section>

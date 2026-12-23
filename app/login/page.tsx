@@ -45,20 +45,32 @@ export default function LoginPage() {
     <div aria-hidden="true" className="su-login-orb su-login-orb-one" />
     <div aria-hidden="true" className="su-login-grid" />
     <div className="relative mx-auto grid w-full max-w-5xl overflow-hidden rounded-2xl border border-white/20 bg-[#f8f9fc] shadow-2xl lg:grid-cols-[1.05fr_0.95fr]">
-      <section className="flex min-w-0 flex-col justify-center p-5 sm:p-10 lg:p-12">
-        <div className="mx-auto w-full max-w-md">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <BrandMarks compact primaryOnly language={language} />
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-700">{identity.institution}</p>
-                <p dir="ltr" className="text-start text-xs font-bold text-[#8a6b24]">{BRAND.shortName}</p>
-              </div>
+      <section className="flex min-w-0 flex-col justify-between gap-4 bg-[#10294b] p-5 text-white sm:gap-6 sm:p-10 lg:p-12">
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <BrandMarks light compact language={language} />
+              <p className="text-xs font-bold text-[#e4c66e]"><bdi>{BRAND.shortName}</bdi></p>
             </div>
             <BrandLanguagePicker language={language} onSelect={() => setError("")} />
           </div>
-          <h1 className="text-2xl font-semibold sm:text-3xl">{t.welcome}</h1>
-          <p className="mt-2 text-sm leading-6 text-slate-600">{identity.systemName}</p>
+          <p className="mt-4 text-sm font-semibold text-[#e4c66e] lg:mt-7">{identity.institution}</p>
+          <h1 className="mt-1 text-xl font-semibold leading-tight sm:text-3xl">{identity.systemName}</h1>
+          <p className="mt-3 text-sm leading-6 text-blue-100/80">{identity.identityStatement}</p>
+          <div className="mt-4 flex items-center gap-2.5 text-sm leading-6 text-[#e4c66e]">
+            <KurdistanFlag language={language} className="w-8" />
+            <p>{identity.motto}</p>
+          </div>
+        </div>
+        <footer className="border-t border-white/15 pt-3 text-xs leading-6">
+          <p className="font-medium text-[#e4c66e]">{identity.creatorTitle}</p>
+          <p><bdi>{BRAND.creator}</bdi></p>
+          {CREATOR_CONTACT && <a href={`mailto:${CREATOR_CONTACT}`} className="text-blue-100/80 underline underline-offset-2"><bdi>{CREATOR_CONTACT}</bdi></a>}
+        </footer>
+      </section>
+      <section className="flex min-w-0 flex-col justify-center p-5 sm:p-10 lg:p-12">
+        <div className="mx-auto w-full max-w-md">
+          <h2 className="text-2xl font-semibold sm:text-3xl">{t.welcome}</h2>
 
           <form onSubmit={handleLogin} className="mt-5 space-y-4 sm:mt-7" aria-busy={loading}>
             <div>
@@ -89,23 +101,6 @@ export default function LoginPage() {
         </div>
       </section>
 
-      <section className="flex min-w-0 flex-col justify-between gap-6 bg-[#10294b] p-5 text-white sm:p-10 lg:order-first lg:p-12">
-        <div>
-          <BrandMarks light language={language} />
-          <p className="mt-4 text-sm font-semibold text-[#e4c66e] lg:mt-7">{identity.institution}</p>
-          <h2 className="mt-1 text-xl font-semibold leading-tight sm:text-3xl">{identity.systemName}</h2>
-          <p className="mt-3 text-sm leading-6 text-blue-100/80">{identity.identityStatement}</p>
-          <div className="mt-4 flex items-center gap-2.5 text-sm leading-6 text-[#e4c66e]">
-            <KurdistanFlag language={language} className="w-8" />
-            <p>{identity.motto}</p>
-          </div>
-        </div>
-        <footer className="border-t border-white/15 pt-3 text-xs leading-6">
-          <p className="font-medium text-[#e4c66e]">{identity.creatorTitle}</p>
-          <p><bdi>{BRAND.creator}</bdi></p>
-          {CREATOR_CONTACT && <a href={`mailto:${CREATOR_CONTACT}`} className="text-blue-100/80 underline underline-offset-2"><bdi>{CREATOR_CONTACT}</bdi></a>}
-        </footer>
-      </section>
     </div>
   </main>;
 }

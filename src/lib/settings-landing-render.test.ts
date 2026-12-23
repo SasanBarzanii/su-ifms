@@ -17,6 +17,23 @@ describe("localized settings landing", () => {
     expect(page).not.toContain("Import as drafts");
   });
 
+  it("explains a missing policy grant without exposing a clickable section or records", () => {
+    const page = renderToStaticMarkup(createElement(SettingsUsersPanel, {
+      permissions: ["users.view", "roles.view", "audit.view"],
+    }));
+    expect(page).toContain("Institutional Configuration");
+    expect(page).toContain("This account does not have access to university policy settings.");
+    expect(page).toContain(">Restricted<");
+    expect(page.match(/<button/g)).toHaveLength(3);
+    expect(page).not.toContain("Import as drafts");
+  });
+
+  it("does not expose the settings menu to an account with no section access", () => {
+    const page = renderToStaticMarkup(createElement(SettingsUsersPanel, { permissions: [] }));
+    expect(page).not.toContain("Institutional Configuration");
+    expect(page).not.toContain("<nav");
+  });
+
   it.each([
     {
       language: "KU",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import Image from "next/image";
 import {
   BRAND_ASSETS, BRAND_LANGUAGE_STORAGE_KEY, BRAND_WELCOME_DURATION_MS,
@@ -80,7 +80,7 @@ export function BrandLoadingScreen({ overlay = false, language }: { overlay?: bo
     style={overlay ? { "--su-welcome-duration": `${BRAND_WELCOME_DURATION_MS}ms` } as CSSProperties : undefined}
     role="status" aria-live="polite" aria-label={overlay ? copy.welcome : copy.loading}>
     <div className="su-welcome-glow" aria-hidden="true" />
-    <div className="relative z-10 mx-auto flex w-full max-w-md flex-col items-center px-5 py-7 text-center sm:px-8">
+    <div className={`relative z-10 mx-auto flex w-full max-w-md flex-col items-center px-5 py-7 text-center sm:px-8 ${overlay ? "su-welcome-content" : ""}`}>
       <BrandMarks light language={language ?? stored} />
       <p className="mt-5 text-sm font-semibold text-[#e4c66e] sm:mt-7">{copy.institution}</p>
       <p className="mt-1 text-3xl font-semibold tracking-tight text-white sm:text-4xl">SU-IFMS</p>
@@ -96,23 +96,31 @@ export function BrandLoadingScreen({ overlay = false, language }: { overlay?: bo
   </div>;
 }
 
-export function BrandWelcome() {
-  const [visible, setVisible] = useState(false);
+export function BrandWelcome({ children }: { children: ReactNode }) {
+  // Never render the app behind the initial frame or the timed welcome. Storage
+  // is browser-only; show a branded surface until the initial check finishes.
+  const [stage, setStage] = useState<"checking" | "welcome" | "ready">("checking");
   useEffect(() => {
     let dismiss: number | undefined;
     // Consume the login marker after the initial effect's cleanup/replay in React Strict Mode.
     const open = window.setTimeout(() => {
       try {
-        if (window.sessionStorage.getItem(BRAND_WELCOME_STORAGE_KEY) !== "1") return;
+        if (window.sessionStorage.getItem(BRAND_WELCOME_STORAGE_KEY) !== "1") {
+          setStage("ready");
+          return;
+        }
         window.sessionStorage.removeItem(BRAND_WELCOME_STORAGE_KEY);
-      } catch { return; }
-      setVisible(true);
-      dismiss = window.setTimeout(() => setVisible(false), BRAND_WELCOME_DURATION_MS);
+      } catch {
+        setStage("ready");
+        return;
+      }
+      setStage("welcome");
+      dismiss = window.setTimeout(() => setStage("ready"), BRAND_WELCOME_DURATION_MS);
     }, 0);
     return () => {
       window.clearTimeout(open);
       if (dismiss !== undefined) window.clearTimeout(dismiss);
     };
   }, []);
-  return visible ? <BrandLoadingScreen overlay /> : null;
+  return stage === "ready" ? children : <BrandLoadingScreen overlay={stage === "welcome"} />;
 }

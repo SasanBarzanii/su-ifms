@@ -15,3 +15,9 @@ Baseline: `5f385ef0e734811f0de048695eaf2c17ca00d454` (the original protected dev
 4. In the dashboard, select a fiscal year and an as-of date. Check available data against its linked report and genuine missing inputs against the empty/unapproved state. Use synthetic examples only.
 
 Focused Chromium acceptance evidence uses isolated synthetic fixtures and does not certify an actual iPhone, the live development data, or production.
+
+## Follow-up from iPhone acceptance on December 23, 2026
+
+- Expenses remains usable when the development policy lookup returns an empty object or is unavailable. Existing records remain visible, but the form does not allow transactions that require an approved configuration. The scalar values and the database rules are unchanged.
+- Institutional Configuration is explicitly marked restricted for people who can open Settings but lack policy access. The designated acceptance account can still open it; no roles or grants were changed.
+- The login keeps the official branding but places university information before the sign-in form. The workspace does not mount behind the full-viewport five-second welcome. Review this on the physical iPhone again before accepting the layout.

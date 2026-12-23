@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, describe, it } from "vitest";
 import { BRAND_ASSETS, BRAND_WELCOME_DURATION_MS, brandCopy } from "@/src/lib/brand";
-import { BrandMarks, BrandLoadingScreen } from "./brand-experience";
+import { BrandMarks, BrandLoadingScreen, BrandWelcome } from "./brand-experience";
 
 describe("official university brand assets", () => {
   it("preserves the exact uploaded PNG bytes", () => {
@@ -40,6 +40,13 @@ describe("official university brand assets", () => {
     expect(html).toContain(brandCopy("KU").welcome);
     expect(html).not.toContain(brandCopy("EN").motto);
     expect(BRAND_WELCOME_DURATION_MS).toBe(5000);
+  });
+
+  it("does not server-render the workspace behind the branded surface before checking for a welcome", () => {
+    const html = renderToStaticMarkup(<BrandWelcome><main data-testid="workspace">Workspace</main></BrandWelcome>);
+    expect(html).toContain("su-loading-page");
+    expect(html).toContain('role="status"');
+    expect(html).not.toContain('data-testid="workspace"');
   });
 
   it("shows Arabic labels and direction in the generic loader", () => {

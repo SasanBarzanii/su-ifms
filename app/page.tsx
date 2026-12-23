@@ -16,6 +16,7 @@ import UserProfile from "@/components/user-profile";
 import AccountingPeriodsPanel from "@/components/accounting-periods-panel";
 import ProcurementPanel from "@/components/procurement-panel";
 import ExpensesPanel from "@/components/expenses-panel";
+import WorkspaceModuleBoundary from "@/components/workspace-module-recovery";
 import ExchangeRatesPanel from "@/components/exchange-rates-panel";
 import BudgetManagementPanel from "@/components/budget-management-panel";
 import FixedAssetsPanel from "@/components/fixed-assets-panel";
@@ -516,8 +517,7 @@ export default function Home() {
     : visibleModules[0]?.name ?? "Executive Dashboard";
 
   return (
-    <>
-      <BrandWelcome />
+    <BrandWelcome>
       <main lang={locale.lang} dir={locale.dir} className="min-h-screen bg-[#f4f6fa] text-slate-800">
       <div className="flex min-h-screen">
         {menuOpen && (
@@ -749,17 +749,19 @@ export default function Home() {
                   <PurchaseRequisitionsPanel language={language} permissions={permissions}/>}
               </div>
             ) : displayedActive === "Expenses & Suppliers" ? (
-              <ExpensesPanel
-                language={language}
-                canCreate={permissions?.includes("expenses.create") ?? false}
-                canSubmit={permissions?.includes("expenses.submit") ?? false}
-                canApprove={permissions?.includes("expenses.approve") ?? false}
-                canReject={permissions?.includes("expenses.reject") ?? false}
-                canCancel={permissions?.includes("expenses.cancel") ?? false}
-                canPay={permissions?.includes("expenses.pay") ?? false}
-                canViewSuppliers={permissions?.includes("procurement.view") ?? false}
-                canViewAudit={(permissions?.includes("expenses.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
-              />
+              <WorkspaceModuleBoundary language={language}>
+                <ExpensesPanel
+                  language={language}
+                  canCreate={permissions?.includes("expenses.create") ?? false}
+                  canSubmit={permissions?.includes("expenses.submit") ?? false}
+                  canApprove={permissions?.includes("expenses.approve") ?? false}
+                  canReject={permissions?.includes("expenses.reject") ?? false}
+                  canCancel={permissions?.includes("expenses.cancel") ?? false}
+                  canPay={permissions?.includes("expenses.pay") ?? false}
+                  canViewSuppliers={permissions?.includes("procurement.view") ?? false}
+                  canViewAudit={(permissions?.includes("expenses.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
+                />
+              </WorkspaceModuleBoundary>
             ) : displayedActive === "Budgets & Assets" ? (
               <div className="space-y-8">
                 <BudgetWorkflowPanel language={language} permissions={permissions ?? []} />
@@ -803,6 +805,6 @@ export default function Home() {
         </section>
       </div>
     </main>
-    </>
+    </BrandWelcome>
   );
 }

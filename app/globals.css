@@ -9,8 +9,9 @@ body{min-height:100%;background:var(--background);color:var(--foreground);font-f
 .su-login-orb{position:absolute;width:24rem;height:24rem;border:1px solid rgba(214,180,90,.12);border-radius:9999px;pointer-events:none}
 .su-login-orb-one{top:-13rem;right:-8rem;box-shadow:0 0 0 34px rgba(214,180,90,.025),0 0 0 72px rgba(214,180,90,.018)}
 .su-login-orb-two{bottom:-17rem;left:-9rem;width:32rem;height:32rem;border-color:rgba(255,255,255,.08)}
-.su-loading-page,.su-welcome-overlay{position:fixed;inset:0;z-index:100;display:flex;min-height:100vh;align-items:safe center;justify-content:center;overflow:auto}
-.su-welcome-overlay{animation:su-welcome-out var(--su-welcome-duration) ease-in-out forwards}
+.su-loading-page,.su-welcome-overlay{position:fixed;inset:0;z-index:100;display:flex;align-items:safe center;justify-content:center;overflow:auto;overscroll-behavior:none}
+html:has(.su-loading-page,.su-welcome-overlay),body:has(.su-loading-page,.su-welcome-overlay){overflow:hidden;overscroll-behavior:none;background:#08182c}
+.su-welcome-content{animation:su-welcome-out var(--su-welcome-duration) ease-in-out forwards}
 .su-welcome-glow{position:absolute;width:30rem;height:30rem;border:1px solid rgba(214,180,90,.14);border-radius:9999px;box-shadow:0 0 0 42px rgba(214,180,90,.025),0 0 0 88px rgba(214,180,90,.018);animation:su-glow-pulse 2.4s ease-in-out infinite}
 .su-loading-progress{width:38%;animation:su-progress 1.15s ease-in-out infinite}
 .su-welcome-progress{width:100%;transform-origin:left;animation:su-welcome-progress var(--su-welcome-duration) linear forwards}
@@ -20,7 +21,7 @@ body{min-height:100%;background:var(--background);color:var(--foreground);font-f
 @keyframes su-glow-pulse{0%,100%{transform:scale(.96);opacity:.55}50%{transform:scale(1.04);opacity:1}}
 @keyframes su-welcome-progress{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @keyframes su-welcome-out{0%,95%{opacity:1}100%{opacity:0}}
-@media(prefers-reduced-motion:reduce){.su-welcome-overlay,.su-welcome-glow,.su-welcome-progress,.su-loading-progress{animation:none}.su-welcome-progress,.su-loading-progress{width:100%}}
+@media(prefers-reduced-motion:reduce){.su-welcome-content,.su-welcome-glow,.su-welcome-progress,.su-loading-progress{animation:none}.su-welcome-progress,.su-loading-progress{width:100%}}
 
 @media print{
   @page{size:A4 portrait;margin:14mm}
