@@ -1,0 +1,29 @@
+name: Isolated app and ledger cutover
+on:
+  push:
+    branches: ['qa/financial-ledger-cutover']
+permissions:
+  contents: read
+jobs:
+  disposable-cutover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: 8deaecca4da807c8f1367713e4146901bc709cf8
+          path: previous-app
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.0.0
+      - run: npm ci && npm ci --prefix previous-app
+      - name: Rehearse cutover with real old and new apps
+        run: node scripts/isolated-ledger-cutover.mjs
