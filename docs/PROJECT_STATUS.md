@@ -4,6 +4,12 @@
 
 **Snapshot:** 22 December 2026. Source baseline: [main e8d95e8](https://github.com/SasanBarzanii/su-ifms/commit/e8d95e8dc8c5880e15fef644fe3079a00af64f47). This is a dated reconciliation of the owner-supplied progress, current repository inventory and earlier read-only development database inspection in the same session. It is not a complete independent workflow audit.
 
+
+## December 25 independent review remediation candidate
+
+The nine new confirmed review findings are addressed in the feature-branch candidate. See [review remediation and evidence boundaries](operations/december-25-review-remediation.md). The prior December synthetic demonstration remains distinct from institutional production. Native CI, migration and protected preview compatibility require separate verification of the candidate before a development cutover; do not infer official university acceptance or production authorization from this record.
+
+
 ## Post-acceptance integrity follow-up
 
 See [the post-acceptance corrections](operations/post-acceptance-integrity.md) for the owner-authorized remedies to the independent end-to-end retest at main `5c3a673a`, including transaction consistency, factual receipt evidence, supported policy values, attendance and searchable registers. Verify final CI and development rollout separately; no production rollout is authorized.

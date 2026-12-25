@@ -9,7 +9,19 @@ export async function GET(request:Request){
  try{
   if(!(await requirePermission("attendance","view"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance and HR view permissions are required."},{status:403});
   const s=await createClient();
-  const batchId=new URL(request.url).searchParams.get("batch_id");
+  const params=new URL(request.url).searchParams;
+  const detailBatch=params.get("detail_batch_id");
+  if(detailBatch!==null){
+   const detail=params.get("detail"),page=attendanceRegisterPage(request);
+   if(!uuid(detailBatch)||!page||(detail!=="items"&&detail!=="periods"))return NextResponse.json({error:"Invalid handoff details."},{status:400});
+   const columns=detail==="items"?"id,batch_id,period_id,period_start,period_end,impact_id,employee_id,employee_number,attendance_date,event_type,proposed_amount,currency_code,source_record_id,source_event_ids,source_mode,created_at":"id,period_id,period_start,period_end,period_version,period_status,total_amount,currency_code,impact_count,attendance_financial_impact_periods(employee_id)";
+   const table=detail==="items"?"attendance_payroll_handoff_items":"attendance_payroll_handoff_periods";
+   const {data,error}=await s.from(table).select(columns).eq("batch_id",detailBatch).order("created_at",{ascending:false}).order("id",{ascending:false}).range(page.offset,page.end);
+   if(error)throw error;
+   const rows=data??[];
+   return NextResponse.json({success:true,rows:rows.slice(0,attendanceRegisterPageSize),has_more:rows.length>attendanceRegisterPageSize},{headers:{"Cache-Control":"no-store"}});
+  }
+  const batchId=params.get("batch_id");
   if(batchId){
    if(!(await requirePermission("attendance","export_financial_impacts")))return NextResponse.json({error:"Attendance financial export permission is required to retrieve a Payroll payload."},{status:403});
    if(!uuid(batchId))return NextResponse.json({error:"Invalid handoff batch ID."},{status:400});
@@ -27,18 +39,15 @@ export async function GET(request:Request){
   const eligiblePeriods=(periods.data??[]).slice(0,attendanceRegisterPageSize) as {employee_id:string}[];
   const batchRows=(batches.data??[]).slice(0,attendanceRegisterPageSize);
   const batchIds=batchRows.map(x=>x.id);
-  const [payloads,acks,items,employees]=await Promise.all([
-   batchIds.length?s.from("attendance_payroll_handoff_payloads").select("batch_id,payload").in("batch_id",batchIds):{data:[],error:null},
+  const [acks,employees]=await Promise.all([
    batchIds.length?s.from("attendance_payroll_handoff_acknowledgements").select("id,batch_id,outcome,external_reference,acknowledged_by,acknowledged_at").in("batch_id",batchIds):{data:[],error:null},
-   batchIds.length?s.from("attendance_payroll_handoff_items").select("id,batch_id,period_id,period_start,period_end,impact_id,employee_id,employee_number,attendance_date,event_type,proposed_amount,currency_code,source_record_id,source_event_ids,source_mode,created_at").in("batch_id",batchIds).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(5000):{data:[],error:null},
    eligiblePeriods.length?s.from("hr_employees").select("id,employee_number,full_name").in("id",[...new Set(eligiblePeriods.map(p=>p.employee_id))]):{data:[],error:null}
   ]);
-  const error=payloads.error||acks.error||items.error||employees.error;if(error)throw error;
-  const payloadMap=new Map((payloads.data??[]).map(x=>[x.batch_id,x.payload]));
+  const error=acks.error||employees.error;if(error)throw error;
   const ackMap=new Map((acks.data??[]).map(x=>[x.batch_id,x]));
   return NextResponse.json({
-   success:true,employees:employees.data??[],eligiblePeriods,items:items.data??[],
-   batches:batchRows.map(x=>({...x,payload:payloadMap.get(x.id)??null,acknowledgement:ackMap.get(x.id)??null})),
+   success:true,employees:employees.data??[],eligiblePeriods,items:[],
+   batches:batchRows.map(x=>({...x,payload:null,acknowledgement:ackMap.get(x.id)??null})),
    acknowledgements:acks.data??[],
    eligible_has_more:(periods.data??[]).length>attendanceRegisterPageSize,batch_has_more:(batches.data??[]).length>attendanceRegisterPageSize
   },{headers:{"Cache-Control":"no-store"}});

@@ -18,6 +18,8 @@ type JournalAuditHistoryPanelProps = {
   available: boolean | null;
   records: JournalAuditHistoryRecord[];
   onToggle: () => void;
+  hasMore?: boolean;
+  onMore?: () => void;
 };
 
 export function JournalAuditHistoryPanel({
@@ -27,6 +29,7 @@ export function JournalAuditHistoryPanel({
   available,
   records,
   onToggle,
+  hasMore, onMore,
 }: JournalAuditHistoryPanelProps) {
   const { t } = useAccountingUi();
   return (
@@ -84,6 +87,9 @@ export function JournalAuditHistoryPanel({
               ))}
             </ul>
           )}
+          {hasMore && !loading && available === true && (
+            <button type="button" className="mt-3 rounded border px-3 py-2 text-sm" onClick={onMore}>{t("Load more history")}</button>
+          )}
         </div>
       )}
     </section>
@@ -102,6 +108,7 @@ export function JournalEntryAuditHistory({
   const [available, setAvailable] = useState<boolean | null>(null);
   const [records, setRecords] = useState<JournalAuditHistoryRecord[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [cursor,setCursor]=useState<{at:string;id:string}|null>(null);
 
   async function toggleHistory() {
     if (expanded) {
@@ -113,12 +120,16 @@ export function JournalEntryAuditHistory({
 
     if (loaded) return;
 
+    await loadHistory();
+  }
+
+  async function loadHistory(next?:{at:string;id:string}) {
     setLoading(true);
     setError("");
 
     try {
       const response = await fetch(
-        `/api/accounting/journal-entries/${encodeURIComponent(journalEntryId)}/audit-history`,
+        `/api/accounting/journal-entries/${encodeURIComponent(journalEntryId)}/audit-history${next?"?"+new URLSearchParams({before_at:next.at,before_id:next.id}):""}`,
         { cache: "no-store" }
       );
 
@@ -131,9 +142,11 @@ export function JournalEntryAuditHistory({
       if (data.audit_history_available !== true) {
         setAvailable(false);
         setRecords([]);
+        setCursor(null);
       } else {
         setAvailable(true);
-        setRecords(Array.isArray(data.audit_history) ? data.audit_history : []);
+        setRecords(previous=>[...(next?previous:[]), ...(Array.isArray(data.audit_history) ? data.audit_history : [])]);
+        setCursor(data.next_cursor??null);
       }
 
       setLoaded(true);
@@ -152,6 +165,8 @@ export function JournalEntryAuditHistory({
       available={available}
       records={records}
       onToggle={toggleHistory}
+      hasMore={!!cursor}
+      onMore={()=>{if(cursor)void loadHistory(cursor);}}
     />
   );
 }

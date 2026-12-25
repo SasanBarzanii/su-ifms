@@ -16,8 +16,9 @@ be read, logged or committed.
 * Production Supabase URLs must use HTTPS. HTTP is accepted only for loopback in
   non-production execution by the shared configuration validator.
 * The shared validator rejects URL credentials/query/hash components and
-  recognizable service-role JWT claims. This is a guardrail, not a complete
-  secret scanner or proof of secret absence.
+  modern secret keys, privileged JWT claims, and unknown key formats. A
+  production build runs this check before browser compilation. This is a
+  guardrail, not a complete secret scanner or proof of secret absence.
 * Keep `.env*` ignored; `.env.example` is the sole explicit tracked exception.
   The repository scanner reports file, line and pattern kind only, never a
   matched value. It skips all `.env*` files without opening them, generated

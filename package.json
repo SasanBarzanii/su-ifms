@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "typecheck": "next typegen && tsc --noEmit",
+    "typecheck": "node scripts/typecheck.mjs",
     "check:secrets": "node scripts/secret-scan.mjs",
     "perf:local": "node scripts/local-performance-check.mjs"
   },

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import AttendanceRegisterNav from "@/components/attendance-register-nav";
 import { ActionForm, ConfigurationDraft, Disclosure, ImportDraft, RecoveryDraft, choiceFields, currencyField, payrollButton, payrollCard, payrollField, reasonField, referenceField, type ExecutePayroll, type PayrollT } from "@/components/payroll-forms";
 import { isPayrollRow, payrollPermissions, records, textValue as value, type PayrollAction, type PayrollRegister, type PayrollRow } from "@/src/lib/payroll-ui-contract";
 import { payrollCopy, payrollDynamicCopy, payrollLanguage, type PayrollCopyKey } from "@/src/lib/payroll-ui-copy";
@@ -130,6 +131,30 @@ function PayrollFinance({ run, t, translate }: { run: string; t: PayrollT; trans
         <Item text={[value(row, "amount"), value(row, "currency")].filter(Boolean).join(" ")} />,
         <Item text={value(row, "reversal_id", "release_id", "spend_id", "commitment_id", "reserve_id")} />)} />
   </section>;
+}
+
+function PayrollHistoryPage({unit,period,lang}:{unit:string;period:string;lang:"EN"|"KU"|"AR"}){
+  const t: PayrollT=key=>payrollCopy(lang,key);
+  const [page,setPage]=useState(1);
+  const [loaded,setLoaded]=useState<{page:number;rows:PayrollRow[];more:boolean;error?:string}>();
+  useEffect(()=>{
+    const controller=new AbortController();
+    const query=new URLSearchParams({unit,period,page:String(page)});
+    void fetch("/api/payroll/history?"+query,{cache:"no-store",signal:controller.signal})
+      .then(async response=>{const data=await response.json();if(!response.ok)throw new Error(data.error);return data;})
+      .then(data=>{if(!controller.signal.aborted)setLoaded({page,rows:records(data.rows),more:data.has_more===true});})
+      .catch(reason=>{if(!controller.signal.aborted)setLoaded({page,rows:[],more:false,error:reason instanceof Error?reason.message:"payroll_failed"});});
+    return()=>controller.abort();
+  },[page,period,unit]);
+  const shown=loaded?.page===page?loaded:undefined;
+  if(!shown)return <p role="status">{t("loading")}</p>;
+  if(shown.error)return <ErrorAlert>{payrollDynamicCopy(lang,shown.error,"payroll_failed")}</ErrorAlert>;
+  return <>
+    <Rows rows={shown.rows} headings={[t("date"),t("action"),t("actor"),t("reference"),t("reason")]} empty={t("noData")}
+      render={row=>cells(<Item text={value(row,"created_at")}/>,value(row,"action")==="export_print"?t("printPayslip"):value(row,"action")==="export_csv"?(lang==="KU"?"دەرهێنانی CSV":lang==="AR"?"تصدير CSV":"Export CSV"):payrollDynamicCopy(lang,value(row,"action")),
+        <Item text={value(row,"actor")}/>,<Item text={value(row,"reference")}/>,<Item text={value(row,"reason")}/>)} />
+    <AttendanceRegisterNav page={page} more={shown.more} onPage={setPage} language={lang}/>
+  </>;
 }
 
 export default function PayrollPanel({ language, permissions }: { language: string; permissions: string[] }) {
@@ -450,9 +475,7 @@ export default function PayrollPanel({ language, permissions }: { language: stri
       </section>}
       {active === "history" && <section className={payrollCard}>
         <h4 className="font-semibold">{t("history")}</h4>
-        <Rows rows={records(data.audit)} headings={[t("date"), t("action"), t("actor"), t("reference"), t("reason")]} empty={empty}
-          render={row => cells(<Item text={value(row, "created_at", "recorded_at")} />, translate(value(row, "action", "event_type")),
-            <Item text={value(row, "actor", "actor_id", "created_by")} />, <Item text={value(row, "reference", "entity_id", "run_id") || value(isPayrollRow(row.result) ? row.result : undefined, "id")} />, <Item text={value(row, "reason")} />)} />
+        {unit&&period?<PayrollHistoryPage key={currentKey} unit={unit} period={period} lang={lang}/>:<p>{empty}</p>}
       </section>}
       {active === "scope" && access("scope_admin") && <section className={payrollCard}>
         <h4 className="font-semibold">{t("scope")}</h4>

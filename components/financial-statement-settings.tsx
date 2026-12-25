@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect,useMemo,useState,type FormEvent } from "react";
+import StatementGuidedInputs from "./statement-guided-inputs";
 import {createClient} from "@/src/lib/supabase-client";
 import {reportFields,reportRegisters,registerCell,tReport} from "@/src/lib/reporting-workspace";
 import {statementError,statementNumbers,statementSetups,statementUsesAsOf,parseStatementCsv,type StatementNumber} from "@/src/lib/reports/statement-setup";
@@ -10,6 +11,7 @@ const copy={
  introduction:["Enter or import the University's own inputs here. No values are supplied. A different authorized person must review and approve each dated version before it can run under Financial Reports.","زانیارییەکانی زانکۆ لێرە بنووسە یان هاوردە بکە. هیچ بەهایەک دانەنراوە. کەسێکی تری ڕێگەپێدراو هەر وەشانێکی بەرواردار پشکنین و پەسەند دەکات پێش بەکارهێنان لە ڕاپۆرتە داراییەکان.","أدخل مدخلات الجامعة أو استوردها هنا. لا توجد قيم مسبقة. يراجع شخص مخوّل آخر كل إصدار مؤرخ ويعتمده قبل تشغيله في التقارير المالية."],
  report:["Report","ڕاپۆرت","التقرير"], asOf:["As of","تا بەرواری","كما في"], source:["Source or reconciliation reference","ئاماژەی سەرچاوە یان یەکلاکەرەوە","مرجع المصدر أو المطابقة"],
  template:["Blank form","قاڵبی بەتاڵ","نموذج فارغ"], csv:["Blank CSV columns","ستوونە بەتاڵەکانی CSV","أعمدة CSV فارغة"], load:["Import JSON or CSV","هاوردەکردنی JSON یان CSV","استيراد JSON أو CSV"],
+ advanced:["Advanced JSON editor","دەستکاریکەری پێشکەوتووی JSON","محرر JSON المتقدم"],
  edit:["Inputs (JSON)","زانیارییەکان (JSON)","المدخلات (JSON)"], certify:["I have verified the scope, currency where applicable, and completeness of the source data for these dates.","چوارچێوە، دراو ئەگەر پێویست بێت و تەواوی داتاکانی سەرچاوە بۆ ئەم بەروارانەم پشتڕاست کردووەتەوە.","تحققت من نطاق بيانات المصدر وعملتها عند الاقتضاء واكتمالها لهذه التواريخ."],
  save:["Validate and save draft","پشکنین و پاشەکەوتی ڕەشنووس","تحقق واحفظ المسودة"], saved:["Draft validated and saved.","ڕەشنووس پشکنرا و پاشەکەوت کرا.","تم التحقق من المسودة وحفظها."],
  history:["Dated drafts and approved versions","ڕەشنووس و وەشانە بەرواردارە پەسەندکراوەکان","المسودات والإصدارات المؤرخة المعتمدة"],
@@ -103,7 +105,8 @@ export default function FinancialStatementSettings({language,permissions}:{langu
    else{
     const input:unknown=JSON.parse(content);
     if(!input||typeof input!=="object"||Array.isArray(input))throw Error("local_invalid");
-    setText(JSON.stringify(input,null,2));
+    // Keep imported source text intact; in particular, do not round invalid JSON number amounts.
+    setText(content);
    }
    setCertified(false);
   }catch(e){setError(raw(e)==="statement_invalid_csv"?"statement_invalid_csv":"local_invalid");}
@@ -139,7 +142,10 @@ export default function FinancialStatementSettings({language,permissions}:{langu
     {found&&<ul className="mt-2 max-h-52 overflow-auto text-sm">{found.length===0?<li>{t("noReferences")}</li>:found.map((item,i)=>
       <li key={i} className="break-words border-b p-1"><bdi>{item.code??""} · {item.name} · {item.type}{item.version_id?" · "+item.version_id:""}</bdi></li>)}</ul>}
    </details>}
-   <label className="block text-sm">{t("edit")}<textarea required dir="ltr" spellCheck={false} className={input+" block font-mono"} rows={12} value={text} onChange={e=>{setText(e.target.value);setCertified(false);}}/></label>
+   <StatementGuidedInputs key={n} number={n} source={text} language={language} onChange={value=>{setText(value);setCertified(false);}}/>
+   <details className="rounded border p-2"><summary className="cursor-pointer text-sm">{t("advanced")}</summary>
+    <label className="block text-sm">{t("edit")}<textarea dir="ltr" spellCheck={false} className={input+" block font-mono"} rows={12} value={text} onChange={e=>{setText(e.target.value);setCertified(false);}}/></label>
+   </details>
    <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" required checked={certified} onChange={e=>setCertified(e.target.checked)}/><span>{t("certify")}</span></label>
    <button disabled={busy} className={button+" bg-[#10294b] text-white"}>{t("save")}</button>
   </form>}

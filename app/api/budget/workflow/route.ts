@@ -18,6 +18,15 @@ export async function GET(request: Request) {
   try {
     if (!(await requirePermission("budget", "view"))) return failure("42501", "budget_forbidden");
     const query = new URL(request.url).searchParams;
+    const policyDate = query.get("effective_date");
+    if (policyDate !== null) {
+      if (!(await requirePermission("budget", "edit"))) return failure("42501", "budget_forbidden");
+      if (!isIsoDate(policyDate)) return failure("22023");
+      const supabase = await createClient();
+      const { data, error } = await supabase.rpc("budget_transaction_policy_options", { p_date: policyDate });
+      if (error) return failure(error.code, error.message);
+      return NextResponse.json(data, { headers: { "Cache-Control": "private, no-store" } });
+    }
     const requestedYear = Number(query.get("year"));
     const page = Number(query.get("page") ?? 1);
     if (!year(requestedYear) || !Number.isInteger(page) || page < 1 || page > 2001) return failure("22023");

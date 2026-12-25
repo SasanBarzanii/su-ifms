@@ -272,7 +272,16 @@ BEGIN
  IF NOT rejected THEN RAISE EXCEPTION 'Payment method outside the approved Tuition policy was accepted';END IF;
  rejected:=false;BEGIN PERFORM public.record_tuition_payment(inst,10.005,DATE '2026-10-05','cash',NULL,gen_random_uuid());EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'Unsupported payment precision was accepted';END IF;
+ IF public.get_tuition_payment_request(inst,payment_key)->'receipt' IS DISTINCT FROM 'null'::jsonb THEN RAISE EXCEPTION 'Unknown request unexpectedly has receipt';END IF;
  pay:=public.record_tuition_payment(inst,540000,DATE '2026-10-05','cash','CASH-001',payment_key);
+ receipt:=public.get_tuition_payment_request(inst,payment_key)->'receipt';
+ IF receipt->>'id' IS DISTINCT FROM pay::text OR (receipt->>'amount')::numeric<>540000 OR receipt->>'reference_number'<>'CASH-001' THEN RAISE EXCEPTION 'Recorded receipt recovery lost evidence';END IF;
+ rejected:=false;BEGIN PERFORM public.get_tuition_payment_request(inst2,payment_key);EXCEPTION WHEN invalid_parameter_value THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Recovery exposed the receipt on another installment';END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000003',true);
+ rejected:=false;BEGIN PERFORM public.get_tuition_payment_request(inst,payment_key);EXCEPTION WHEN insufficient_privilege THEN rejected:=true;END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Unauthorized viewer recovered a cashier request';END IF;
+ PERFORM set_config('request.jwt.claim.sub','bbbbbbbb-6000-4000-8000-000000000001',true);
  IF public.record_tuition_payment(inst,540000,DATE '2026-10-05','cash',' CASH-001 ',payment_key) IS DISTINCT FROM pay
    OR (SELECT count(*) FROM public.tuition_payments WHERE payment_request_id=payment_key)<>1 THEN
    RAISE EXCEPTION 'A retried payment did not return the single original receipt';
@@ -280,7 +289,7 @@ BEGIN
  rejected:=false;BEGIN PERFORM public.record_tuition_payment(inst,1,DATE '2026-10-05','cash','CASH-001',payment_key);EXCEPTION WHEN unique_violation THEN rejected:=true;END;
  IF NOT rejected THEN RAISE EXCEPTION 'A changed payload was accepted under the same payment key';END IF;
  PERFORM set_config('test.tuition_payment_id',pay::text,true);
- receipt:=public.get_tuition_receipt(pay);
+ receipt:=public.get_tuition_receipt_for_print(pay);
  IF receipt->>'receipt_number' IS NULL OR receipt->>'student_number'<>'TUITION-TEST-1' OR receipt->>'amount'<>'540000.00' THEN RAISE EXCEPTION 'Receipt incomplete: %',receipt; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.tuition_payments WHERE id=pay
   AND payment_method_policy_setting_id=current_setting('test.tuition_policy_setting_id')::uuid
@@ -472,4 +481,5 @@ BEGIN
  END IF;
 END;
 $audit$;
+DO $receipt_print$ BEGIN IF NOT EXISTS(SELECT 1 FROM public.audit_logs WHERE record_id=current_setting('test.tuition_payment_id')::uuid AND action='TUITION_RECEIPT_PRINT_REQUESTED' AND user_id='bbbbbbbb-6000-4000-8000-000000000001'::uuid) THEN RAISE EXCEPTION 'Receipt print request was not audited';END IF;END $receipt_print$;
 ROLLBACK;

@@ -103,6 +103,7 @@ type AuditHistoryRecord = {
 
 export type PeriodAuditHistoryState = {
   periodId: string | null;
+  cursor?: {at:string;id:string}|null;
   records: AuditHistoryRecord[];
   available: boolean | null;
   loading: boolean;
@@ -116,8 +117,11 @@ type PeriodAuditHistoryAction =
       periodId: string;
       available: boolean;
       records: AuditHistoryRecord[];
+      cursor?: {at:string;id:string}|null;
+      append?: boolean;
     }
-  | { type: "failed"; periodId: string; error: string }
+  | { type: "more"; periodId:string }
+  | { type: "failed"; periodId: string; error: string; preserve?: boolean }
   | { type: "period-closed"; periodId: string }
   | { type: "period-locked"; periodId: string }
   | { type: "toggle-closed"; periodId: string };
@@ -141,11 +145,14 @@ export function periodAuditHistoryReducer(
         periodId: action.periodId,
         loading: true,
       };
+    case "more":
+      return state.periodId===action.periodId?{...state,loading:true,error:""}:state;
     case "loaded":
       return state.periodId === action.periodId
         ? {
             ...state,
-            records: action.records,
+            records: action.append&&action.available?[...state.records,...action.records]:action.records,
+            ...(action.cursor!==undefined?{cursor:action.cursor}:{}),
             available: action.available,
             loading: false,
             error: "",
@@ -155,8 +162,8 @@ export function periodAuditHistoryReducer(
       return state.periodId === action.periodId
         ? {
             ...state,
-            records: [],
-            available: null,
+            records: action.preserve?state.records:[],
+            available: action.preserve?state.available:null,
             loading: false,
             error: action.error,
           }
@@ -201,6 +208,8 @@ type AccountingPeriodRegisterProps = {
   onReopenPeriod: (periodId: string) => void;
   onDraftChange: (field: keyof PeriodDraft, value: string) => void;
   onToggleAuditHistory: (periodId: string) => void;
+  auditHistoryHasMore?: boolean;
+  onMoreAuditHistory?: (periodId:string)=>void;
 };
 
 type PeriodDraft = {
@@ -233,10 +242,10 @@ async function fetchAccountingPeriods(): Promise<AccountingPeriod[]> {
 }
 
 async function fetchAccountingPeriodAuditHistory(
-  periodId: string
-): Promise<{ available: boolean; records: AuditHistoryRecord[] }> {
+  periodId: string, next?:{at:string;id:string}
+): Promise<{ available: boolean; records: AuditHistoryRecord[]; cursor?:{at:string;id:string}|null }> {
   const response = await fetch(
-    `/api/accounting/periods/${encodeURIComponent(periodId)}/audit-history`,
+    `/api/accounting/periods/${encodeURIComponent(periodId)}/audit-history${next?"?"+new URLSearchParams({before_at:next.at,before_id:next.id}):""}`,
     { cache: "no-store" }
   );
   const data = await response.json();
@@ -254,6 +263,7 @@ async function fetchAccountingPeriodAuditHistory(
   return {
     available: true,
     records: Array.isArray(data.audit_history) ? data.audit_history : [],
+    cursor:data.next_cursor??null,
   };
 }
 
@@ -316,6 +326,7 @@ export function AccountingPeriodRegister({
   onReopenPeriod,
   onDraftChange,
   onToggleAuditHistory,
+  auditHistoryHasMore,onMoreAuditHistory,
 }: AccountingPeriodRegisterProps) {
   const t = (key: AccountingPeriodText) => accountingPeriodText(key, language);
   const message = (value: string, fallback: AccountingPeriodText) => accountingPeriodMessage(value, fallback, language);
@@ -605,6 +616,7 @@ export function AccountingPeriodRegister({
                               ))}
                             </ul>
                           )}
+                          {auditHistoryHasMore&&!auditHistoryLoading&&<button type="button" className="mt-3 rounded border px-3 py-2 text-sm" onClick={()=>onMoreAuditHistory?.(period.id)}>{language==="KU"?"بینینی مێژووی زیاتر":language==="AR"?"تحميل المزيد من السجل":"Load more history"}</button>}
                         </td>
                       </tr>
                     )}
@@ -734,21 +746,26 @@ export default function AccountingPeriodsPanel({
       return;
     }
 
-    dispatchAuditHistory({ type: "select", periodId });
-
+    await loadHistory(periodId);
+  }
+  async function loadHistory(periodId:string,next?:{at:string;id:string}) {
+    dispatchAuditHistory({ type: next?"more":"select", periodId });
     try {
-      const result = await fetchAccountingPeriodAuditHistory(periodId);
+      const result = await fetchAccountingPeriodAuditHistory(periodId,next);
       dispatchAuditHistory({
         type: "loaded",
         periodId,
         records: result.records,
+        append: !!next,
         available: result.available,
+        cursor:result.cursor??null,
       });
     } catch (err) {
       console.error("Accounting period audit history loading failed.");
       dispatchAuditHistory({
         type: "failed",
         periodId,
+        preserve: !!next,
         error:
           err instanceof Error
             ? err.message
@@ -872,6 +889,8 @@ export default function AccountingPeriodsPanel({
       onReopenPeriod={reopenPeriod}
       onDraftChange={updateDraft}
       onToggleAuditHistory={toggleAuditHistory}
+      auditHistoryHasMore={!!auditHistory.cursor}
+      onMoreAuditHistory={id=>{if(auditHistory.cursor)void loadHistory(id,auditHistory.cursor);}}
     />
   );
 }

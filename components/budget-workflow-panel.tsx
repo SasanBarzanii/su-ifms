@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 type Operation = "allocate" | "revise" | "transfer" | "close";
 type Allocation = { id: string; account_code: string; account_name: string; account_name_ku: string | null; account_name_ar: string | null;
@@ -12,11 +12,12 @@ type BudgetEvent = { id: string; action: keyof typeof words.EN.events; event_dat
   source_id: string; amount: string; currency: string; account_code: string; policy_version: number };
 type Register = { actor: string; allocations: Allocation[]; requests: BudgetRequest[]; events: BudgetEvent[];
   currency_options: string[]; units: { id: string; name: string }[] };
+type DatePolicy = { effective_date: string; currency_options: string[]; allocation_scope: "account" | "account_unit"; policy_version: number };
 type Account = { account_id: string; account_code: string; account_name: string };
 
 const words = {
   EN: {
-    title: "Budget Management", year: "Fiscal year", load: "Load budget", busy: "Working…", allocation: "Budget allocation", account: "Account",
+    title: "Budget Management", loadedYear: "Loaded fiscal year", reloadYear: "Load the selected fiscal year before making changes.", selectDate: "Select an effective date to load approved options.", loadingPolicy: "Loading effective policy…", year: "Fiscal year", load: "Load budget", busy: "Working…", allocation: "Budget allocation", account: "Account",
     destination: "Destination allocation ID", unit: "Organizational unit", currency: "Currency", amount: "Amount", date: "Effective date",
     reference: "Reference", action: "Operation", submit: "Submit request", requests: "Budget requests", activity: "Budget activity",
     allocated: "Allocated", reserved: "Reserved", committed: "Committed", spent: "Spent", available: "Available", closed: "Closed",
@@ -37,7 +38,7 @@ const words = {
     },
   },
   KU: {
-    title: "بەڕێوەبردنی بودجە", year: "ساڵی دارایی", load: "بارکردنی بودجە", busy: "چاوەڕوان بە…", allocation: "تەرخانکراوی بودجە", account: "هەژمار",
+    title: "بەڕێوەبردنی بودجە", loadedYear: "ساڵی دارایی بارکراو", reloadYear: "پێش گۆڕانکاری ساڵی دارایی هەڵبژێردراو بار بکە.", selectDate: "بەرواری کاریگەری هەڵبژێرە بۆ بارکردنی هەڵبژاردە پەسەندکراوەکان.", loadingPolicy: "بارکردنی سیاسەتی کاریگەر…", year: "ساڵی دارایی", load: "بارکردنی بودجە", busy: "چاوەڕوان بە…", allocation: "تەرخانکراوی بودجە", account: "هەژمار",
     destination: "ناسنامەی تەرخانکراوی مەبەست", unit: "یەکەی ڕێکخراوەیی", currency: "دراو", amount: "بڕ", date: "بەرواری کاریگەری",
     reference: "بەڵگە", action: "کردار", submit: "پێشکەشکردنی داواکاری", requests: "داواکارییەکانی بودجە", activity: "چالاکییەکانی بودجە",
     allocated: "تەرخانکراو", reserved: "پاشەکەوتکراو", committed: "پابەندکراو", spent: "خەرجکراو", available: "بەردەست", closed: "داخراو",
@@ -58,7 +59,7 @@ const words = {
     },
   },
   AR: {
-    title: "إدارة الموازنة", year: "السنة المالية", load: "عرض الموازنة", busy: "جارٍ التنفيذ…", allocation: "مخصص الموازنة", account: "الحساب",
+    title: "إدارة الموازنة", loadedYear: "السنة المالية المعروضة", reloadYear: "اعرض السنة المالية المحددة قبل إجراء أي تغييرات.", selectDate: "حدّد تاريخ السريان لتحميل الخيارات المعتمدة.", loadingPolicy: "جارٍ تحميل السياسة السارية…", year: "السنة المالية", load: "عرض الموازنة", busy: "جارٍ التنفيذ…", allocation: "مخصص الموازنة", account: "الحساب",
     destination: "معرّف المخصص المستلم", unit: "الوحدة التنظيمية", currency: "العملة", amount: "المبلغ", date: "تاريخ السريان",
     reference: "المرجع", action: "العملية", submit: "تقديم طلب", requests: "طلبات الموازنة", activity: "حركات الموازنة",
     allocated: "المخصص", reserved: "المحجوز", committed: "الملتزم به", spent: "المنفق", available: "المتاح", closed: "مغلق",
@@ -90,12 +91,46 @@ export default function BudgetWorkflowPanel({ language, permissions }: { languag
   const [page, setPage] = useState(1);
   const [register, setRegister] = useState<Register>();
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [effectiveDate, setEffectiveDate] = useState("");
+  const [datePolicy, setDatePolicy] = useState<DatePolicy>();
+  const [policyError, setPolicyError] = useState("");
+  const [currency, setCurrency] = useState("");
   const [operation, setOperation] = useState<Operation>("allocate");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const usedKey = useRef<{ body: string; id: string } | null>(null);
   const canEdit = permissions.includes("budget.edit");
-  if (!permissions.includes("budget.view")) return null;
+  const canView = permissions.includes("budget.view");
+  const yearMatches = !!register && year === activeYear;
+  const usablePolicy = datePolicy?.effective_date === effectiveDate ? datePolicy : undefined;
+  useEffect(() => {
+    if (!canView || !canEdit || !yearMatches || !effectiveDate) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch(`/api/budget/workflow?effective_date=${encodeURIComponent(effectiveDate)}`, { cache: "no-store", signal: controller.signal });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error ?? "budget_failure");
+        if (!controller.signal.aborted) {
+          setDatePolicy(data);
+          setPolicyError("");
+        }
+      } catch (reason) {
+        if (!controller.signal.aborted) {
+          setDatePolicy(undefined);
+          setPolicyError(reason instanceof Error ? reason.message : "budget_failure");
+        }
+      }
+    })();
+    return () => controller.abort();
+  }, [canView, canEdit, yearMatches, effectiveDate]);
+  function changeDate(value: string) {
+    setEffectiveDate(value);
+    setDatePolicy(undefined);
+    setCurrency("");
+    setPolicyError("");
+  }
+  if (!canView) return null;
 
   async function read(selectedYear: string, nextPage: number, loadAccounts = false) {
     const [response, accountResponse] = await Promise.all([
@@ -110,6 +145,7 @@ export default function BudgetWorkflowPanel({ language, permissions }: { languag
       setAccounts(items.accounts);
     }
     setRegister(data);
+    if (selectedYear !== activeYear) changeDate("");
     setActiveYear(selectedYear);
     setPage(nextPage);
   }
@@ -131,6 +167,7 @@ export default function BudgetWorkflowPanel({ language, permissions }: { languag
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || !yearMatches || !usablePolicy || (operation === "allocate" && !usablePolicy.currency_options.includes(currency))) return;
     const form = event.currentTarget;
     const formFields = Object.fromEntries(new FormData(form).entries());
     const body = { ...formFields, action: operation, fiscal_year: Number(activeYear), unit_id: formFields.unit_id || null };
@@ -142,11 +179,13 @@ export default function BudgetWorkflowPanel({ language, permissions }: { languag
       await read(activeYear, 1);
       usedKey.current = null;
       form.reset();
+      changeDate("");
     });
   }
 
   function decide(event: FormEvent<HTMLFormElement>, id: string) {
     event.preventDefault();
+    if (busy || !yearMatches) return;
     const { submitter } = event.nativeEvent as SubmitEvent;
     const decision = submitter instanceof HTMLButtonElement ? submitter.value : "";
     const reference = new FormData(event.currentTarget).get("reference");
@@ -165,30 +204,33 @@ export default function BudgetWorkflowPanel({ language, permissions }: { languag
   return <section dir={language === "EN" ? "ltr" : "rtl"} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
     <h3 className="font-semibold text-[#10294b]">{t.title}</h3>
     <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); void run(() => read(year, 1, true)); }}>
-      <label>{t.year}<input type="number" required min="1" max="9998" className={field} value={year} onChange={(event) => setYear(event.target.value)} /></label>
+      <label>{t.year}<input type="number" required min="1" max="9998" className={field} disabled={busy} value={year} onChange={(event) => setYear(event.target.value)} /></label>
       <button className={button} disabled={busy}>{busy ? t.busy : t.load}</button>
     </form>
     {error && <p role="alert" className="text-sm text-red-700">{t.errors[error as keyof typeof t.errors] ?? t.errors.budget_failure}</p>}
     {register && <>
-      {canEdit && <form key={activeYear} className="grid gap-3 rounded border p-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={submit}>
+      <p className="font-medium">{t.loadedYear}: <bdi>{activeYear}</bdi></p>
+      {!yearMatches && <p role="alert" className="text-sm text-amber-800">{t.reloadYear}</p>}
+      {canEdit && yearMatches && <form key={activeYear} className="grid gap-3 rounded border p-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={submit}>
         <label>{t.action}<select className={field} value={operation} onChange={(event) => setOperation(event.target.value as Operation)}>
           {(Object.keys(t.ops) as Operation[]).map((key) => <option key={key} value={key}>{t.ops[key]}</option>)}
         </select></label>
+        <label>{t.date}<input required type="date" name="effective_date" className={field} value={effectiveDate} onChange={(event) => changeDate(event.target.value)} /></label>
+        <p role="status" className="self-end text-sm">{!effectiveDate ? t.selectDate : policyError ? t.errors[policyError as keyof typeof t.errors] ?? t.errors.budget_failure : !usablePolicy ? t.loadingPolicy : `${t.policy}: ${usablePolicy.policy_version}`}</p>
         {operation === "allocate" ? <>
           <label>{t.account}<select required name="account_id" className={field}><option value="" />{accounts.map((account) =>
             <option key={account.account_id} value={account.account_id}>{account.account_code} · {account.account_name}</option>)}</select></label>
-          <label>{t.currency}<select required name="currency" className={field}><option value="" />{register.currency_options.map((currency) =>
+          <label>{t.currency}<select required name="currency" className={field} value={currency} disabled={!usablePolicy} onChange={(event) => setCurrency(event.target.value)}><option value="" />{(usablePolicy?.currency_options ?? []).map((currency) =>
             <option key={currency} value={currency}>{currency}</option>)}</select></label>
-          <label>{t.unit}<select name="unit_id" className={field}><option value="" />{register.units.map((unit) =>
+          <label>{t.unit}<select key={effectiveDate} name="unit_id" className={field} disabled={usablePolicy?.allocation_scope !== "account_unit"} required={usablePolicy?.allocation_scope === "account_unit"}><option value="" />{register.units.map((unit) =>
             <option key={unit.id} value={unit.id}>{unit.name}</option>)}</select></label>
         </> : <label>{t.allocation}<select required name="allocation_id" className={field}><option value="" />
           {allocations.filter((item) => !item.closed).map((item) =>
             <option key={item.id} value={item.id}>{item.account_code} · {item.currency} · {unitName(item.unit_id)}</option>)}</select></label>}
         {operation === "transfer" && <label>{t.destination}<input required name="destination_id" className={field} dir="ltr" /></label>}
         {operation !== "close" && <label>{t.amount}<input required name="amount" inputMode="decimal" className={field} dir="ltr" /></label>}
-        <label>{t.date}<input required type="date" name="effective_date" className={field} /></label>
         <label>{t.reference}<input required name="reference" maxLength={200} className={field} /></label>
-        <button disabled={busy} className={`${button} self-end`}>{t.submit}</button>
+        <button disabled={busy || !usablePolicy || (operation === "allocate" && !usablePolicy.currency_options.includes(currency))} className={`${button} self-end`}>{t.submit}</button>
       </form>}
       {allocations.length ? <div className="overflow-x-auto"><table className="w-full text-sm">
         <thead><tr>{[t.allocation,t.currency,t.allocated,t.reserved,t.committed,t.spent,t.available].map((caption) =>
@@ -205,7 +247,7 @@ export default function BudgetWorkflowPanel({ language, permissions }: { languag
           <p>{t.ops[request.action]} · <bdi>{request.account_code}</bdi> · {request.decision ? t[request.decision] : t.awaiting}</p>
           <p><bdi>{request.amount} {request.currency} · {request.effective_date} · {request.reference}</bdi> · {t.policy} {request.policy_version}</p>
           {request.decision_reference && <p>{t.decision} <bdi>{request.decision_reference}</bdi></p>}
-          {!request.decision && request.created_by !== register.actor && permissions.includes(`budget.${request.approval_action}`) &&
+          {yearMatches && !request.decision && request.created_by !== register.actor && permissions.includes(`budget.${request.approval_action}`) &&
             <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(event) => decide(event, request.id)}>
               <label>{t.decision}<input name="reference" required maxLength={200} className={field} /></label>
               <button className={button} disabled={busy} value="approved">{t.approve}</button>
@@ -221,8 +263,8 @@ export default function BudgetWorkflowPanel({ language, permissions }: { languag
         </p>)}
       </div>}
       <div className="flex gap-2">
-        <button className={button} disabled={busy || page === 1} onClick={() => run(() => read(activeYear, page - 1))}>{t.previous}</button>
-        <button className={button} disabled={busy || page >= 2001 || Math.max(register.allocations.length, register.requests.length, register.events.length) <= 50}
+        <button className={button} disabled={busy || !yearMatches || page === 1} onClick={() => run(() => read(activeYear, page - 1))}>{t.previous}</button>
+        <button className={button} disabled={busy || !yearMatches || page >= 2001 || Math.max(register.allocations.length, register.requests.length, register.events.length) <= 50}
           onClick={() => run(() => read(activeYear, page + 1))}>{t.next}</button>
       </div>
     </>}

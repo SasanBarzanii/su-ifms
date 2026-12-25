@@ -3,6 +3,7 @@ import { formatSanitizedFindings, isEnvironmentFile, scanSecretPatterns } from "
 
 describe("secret-pattern scanner", () => {
   it.each([
+    ["modern Supabase secret", ["sb", "secret", "synthetic-value-for-test-only"].join("_")],
     ["private key", ["-----BEGIN RSA ", "PRIVATE KEY-----"].join("")],
     ["JWT-shaped service role", ["eyJhbGciOiJIUzI1NiJ9", "eyJyb2xlIjoic2VydmljZV9yb2xlIn0", "synthetic-signature"].join(".")],
     ["credential assignment", ["SUPABASE_SERVICE_", "ROLE_KEY=synthetic_secret_value_12345"].join("")],

@@ -29,7 +29,7 @@ export async function GET(request: Request) {
       return payrollFailure("42501");
     }
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("payroll_workspace", { p_org_unit_id: query.orgUnit, p_period_id: query.period });
+    const { data, error } = await supabase.rpc("payroll_export_document", { p_org_unit_id: query.orgUnit, p_period_id: query.period, p_run_id: runId, p_format: format, p_employee_id: employeeId });
     if (error) return payrollFailure(error.code, error.message);
     if (!isPayrollRow(data)) return payrollFailure();
     const run = records(data.runs).find(row => textValue(row, "id") === runId);

@@ -29,6 +29,13 @@ describe("General Ledger localized workspace", () => {
     expect(ledgerText("paging", "KU", { page: ledgerCount(2, "KU"), limit: ledgerCount(50, "KU") })).not.toContain("{");
   });
 
+  it("distinguishes recorded movements from a separately approved external opening snapshot", () => {
+    expect(ledgerText("balanceScope", "EN")).toContain("not verified opening or closing balances");
+    expect(ledgerText("balanceScope", "EN")).toContain("does not create a ledger posting");
+    expect(ledgerText("balanceScope", "KU")).not.toBe(ledgerText("balanceScope", "EN"));
+    expect(ledgerText("balanceScope", "AR")).not.toBe(ledgerText("balanceScope", "EN"));
+  });
+
   it("localizes recognized validation errors and never displays arbitrary API messages", () => {
     const endError = ledgerErrorKey("ledger_invalid_end", 400, "loadLedgerFailed");
     expect(endError).toBe("invalidEnd");

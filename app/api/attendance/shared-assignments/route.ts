@@ -15,8 +15,12 @@ export async function GET(request?:Request){
   const rows=(a.data??[]).slice(0,attendanceRegisterPageSize);
   const b=rows.length?await s.from("attendance_shared_schedule_assignment_decisions").select("assignment_id,decision,decision_note,decided_by,decided_at").in("assignment_id",rows.map(x=>x.id)):{data:[],error:null};
   if(b.error)throw b.error;
+  const unitIds=[...new Set(rows.map(x=>x.organisational_unit_id).filter((x):x is string=>typeof x==="string"))];
+  const u=unitIds.length&&await requirePermission("hr","view")?await s.from("hr_organisational_units").select("id,unit_code,name,name_ku,name_ar").in("id",unitIds):{data:[],error:null};
+  if(u.error)throw u.error;
+  const units=new Map((u.data??[]).map(x=>[x.id,x]));
   const decisions=new Map((b.data??[]).map(x=>[x.assignment_id,x]));
-  return NextResponse.json({success:true,assignments:rows.map(x=>({...x,status:decisions.get(x.id)?.decision??"pending",decision:decisions.get(x.id)??null})),page:page.page,has_more:(a.data?.length??0)>attendanceRegisterPageSize},{headers:{"Cache-Control":"no-store"}});
+  return NextResponse.json({success:true,assignments:rows.map(x=>({...x,department:units.get(x.organisational_unit_id)??null,status:decisions.get(x.id)?.decision??"pending",decision:decisions.get(x.id)??null})),page:page.page,has_more:(a.data?.length??0)>attendanceRegisterPageSize},{headers:{"Cache-Control":"no-store"}});
  }catch{console.error("Attendance shared assignment query failed.");return NextResponse.json({error:"Unable to retrieve shared schedule assignments."},{status:500});}
 }
 export async function POST(request:Request){
