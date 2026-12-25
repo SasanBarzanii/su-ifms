@@ -6,29 +6,29 @@ import {useCallback,useEffect,useState} from "react";
 type Period={id:string;employee_id:string;period_start:string;period_end:string;version:number;period_status:string;total_amount:string|number|null;currency_code:string|null;impact_count:number;impact_ids:string[];approval:{decision:string;decided_by:string;decided_at:string}};
 type Employee={id:string;employee_number:string;full_name:string};
 type Item={id:string;batch_id:string;period_id:string;period_start:string;period_end:string;impact_id:string;employee_id:string;employee_number:string;attendance_date:string;event_type:string;proposed_amount:string|number;currency_code:string;source_record_id:string|null;source_event_ids:unknown;source_mode:string};
-type PayloadPeriod={period_id:string;employee_id:string;period_start:string;period_end:string;period_version:number;period_status:string;total_amount:string|number;currency_code:string|null;impact_count:number};
+type PayloadPeriod={id:string;period_id:string;attendance_financial_impact_periods?:{employee_id:string};period_start:string;period_end:string;period_version:number;period_status:string;total_amount:string|number;currency_code:string|null;impact_count:number};
 type Ack={id:string;outcome:string;external_reference:string;acknowledged_at:string};
 type Batch={id:string;batch_reference:string;consumer_system:string;contract_version:string;period_ids:string[];handoff_action:string;supersedes_batch_ids:string[];period_count:number;item_count:number;payload_hash:string;created_at:string;payload:Record<string,unknown>|null;acknowledgement:Ack|null};
 export default function AttendancePayrollHandoffPanel({permissions,language}:{permissions:string[];language:"EN"|"KU"|"AR"}){
  const rtl=language!=="EN",canView=permissions.includes("attendance.view")&&permissions.includes("hr.view");
  const canExport=permissions.includes("attendance.export_financial_impacts"),canAcknowledge=permissions.includes("attendance.acknowledge_financial_handoff");
- const [eligible,setEligible]=useState<Period[]>([]),[items,setItems]=useState<Item[]>([]),[batches,setBatches]=useState<Batch[]>([]),[employees,setEmployees]=useState<Employee[]>([]);
+ const [eligible,setEligible]=useState<Period[]>([]),[batches,setBatches]=useState<Batch[]>([]),[employees,setEmployees]=useState<Employee[]>([]);
  const [selected,setSelected]=useState<string[]>([]),[idempotency,setIdempotency]=useState<{ids:string[];key:string}|null>(null),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [eligiblePage,setEligiblePage]=useState(1),[batchPage,setBatchPage]=useState(1),[eligibleMore,setEligibleMore]=useState(false),[batchMore,setBatchMore]=useState(false);
  const [ackRefs,setAckRefs]=useState<Record<string,string>>({});
  const w=language==="KU"?{
-  title:"دەرهێنانی پوختەی ماوەی دارایی بۆ Payroll",intro:"تەنها پوختەی ماوەی دارایی کە وەشانی نوێی پەسەندکراوی سەربەخۆیان هەیە دەردەهێنرێن. ئەمە گرێبەستی داتای داهاتووی Payrollە؛ هیچ مووچەیەک ناگۆڕێت و هیچ سیستەمی Payrollێک پەیوەست نییە.",
+  title:"دەرهێنانی پوختەی ماوەی دارایی بۆ Payroll",intro:"تەنها پوختەی ماوەی دارایی کە وەشانی نوێی پەسەندکراوی سەربەخۆیان هەیە دەردەهێنرێن. ئەمە بەڵگەی پەسەندکراو بۆ بەشی مووچە دابین دەکات؛ بەخۆی هیچ مووچەیەک ناگۆڕێت.",
   eligible:"ماوە داراییە پەسەندکراوە ئامادەکان",employee:"کارمەند",period:"ماوە",version:"وەشان",items:"ڕووداوەکان",amount:"کۆی بڕ",status:"دۆخ",calculated:"هەژمارکراو",noImpact:"بێ کاریگەری",select:"هەڵبژاردن",prepare:"ئامادەکردنی پاکەت",selected:"هەڵبژێردراو",none:"هیچ پوختەی ماوەی پەسەندکراوی نوێ ئامادە نییە.",batches:"پاکەتەکانی دەرهێنان",reference:"ژمارەی پاکەت",count:"ژمارەی تۆمار",periodCount:"ژمارەی ماوە",initial:"یەکەم دەرهێنان",replacement:"جێگرەوە / چاککراوە",contract:"وەشانی گرێبەست",checksum:"پشکنینی تۆمارەکان",created:"دروستکراو",copy:"کۆپیکردنی JSON",ack:"وەڵامی Payroll",noAck:"هێشتا وەڵام نییە",accepted:"وەرگیراوە",rejected:"ڕەتکراوەتەوە",external:"ژمارەی سەرچاوەی دەرەکی",recordAck:"تۆمارکردنی وەڵام",copied:"JSON کۆپی کرا.",saved:"پاکەتی دەرهێنان ئامادە کرا.",ackSaved:"وەڵامی Payroll تۆمارکرا.",failed:"کردارەکە سەرکەوتوو نەبوو."
  } : language==="AR"?{
-  title:"تصدير ملخصات الفترات المالية إلى Payroll",intro:"يتم تصدير أحدث ملخص فترة معتمد بشكل مستقل فقط. هذا عقد بيانات مستقبلي لـ Payroll؛ لا يتم تعديل الرواتب ولا يوجد اتصال فعلي بنظام Payroll.",
+  title:"تصدير ملخصات الفترات المالية إلى Payroll",intro:"يتم تصدير أحدث ملخص فترة معتمد بشكل مستقل فقط. يوفر هذا المستند الأدلة المعتمدة لوحدة الرواتب، ولا يعدّل الرواتب مباشرة.",
   eligible:"الفترات المالية المعتمدة الجاهزة",employee:"الموظف",period:"الفترة",version:"الإصدار",items:"الأحداث",amount:"الإجمالي",status:"الحالة",calculated:"محتسب",noImpact:"بلا أثر",select:"تحديد",prepare:"إعداد حزمة التصدير",selected:"المحدد",none:"لا توجد ملخصات فترات معتمدة حديثة جاهزة.",batches:"حزم التصدير",reference:"مرجع الحزمة",count:"عدد السجلات",periodCount:"عدد الفترات",initial:"تصدير أولي",replacement:"استبدال / تصحيح",contract:"إصدار العقد",checksum:"بصمة السجلات",created:"تاريخ الإنشاء",copy:"نسخ JSON",ack:"إقرار Payroll",noAck:"لا يوجد إقرار بعد",accepted:"مقبول",rejected:"مرفوض",external:"المرجع الخارجي",recordAck:"تسجيل الإقرار",copied:"تم نسخ JSON.",saved:"تم إعداد حزمة التصدير.",ackSaved:"تم تسجيل إقرار Payroll.",failed:"تعذر إكمال العملية."
  }:{
-  title:"Payroll Handoff Export",intro:"Only the latest independently approved pay-period summaries can be exported. This defines a future Payroll data contract; it does not change salaries and no Payroll system is connected.",
+  title:"Payroll Handoff Export",intro:"Only the latest independently approved pay-period summaries can be exported. This provides approved evidence to Payroll; it does not alter salaries directly.",
   eligible:"Eligible approved pay periods",employee:"Employee",period:"Period",version:"Version",items:"Events",amount:"Total",status:"Status",calculated:"Calculated",noImpact:"No impact",select:"Select",prepare:"Prepare export batch",selected:"Selected",none:"No latest approved period summaries are ready for export.",batches:"Export batches",reference:"Batch reference",count:"Records",periodCount:"Periods",initial:"Initial export",replacement:"Replacement / correction",contract:"Contract version",checksum:"Items checksum",created:"Created",copy:"Copy JSON",ack:"Payroll acknowledgement",noAck:"No acknowledgement yet",accepted:"Accepted",rejected:"Rejected",external:"External reference",recordAck:"Record acknowledgement",copied:"JSON copied.",saved:"Export batch prepared.",ackSaved:"Payroll acknowledgement recorded.",failed:"The operation could not be completed."
  };
  const load=useCallback(async()=>{
   setLoading(true);setError("");
-  try{const r=await fetch(`/api/attendance/financial-handoffs?eligible_page=${eligiblePage}&batch_page=${batchPage}`,{cache:"no-store"}),j=await r.json();if(!r.ok)throw new Error(j.error||w.failed);setEligible(j.eligiblePeriods??[]);setItems(j.items??[]);setBatches(j.batches??[]);setEmployees(j.employees??[]);setEligibleMore(!!j.eligible_has_more);setBatchMore(!!j.batch_has_more);}
+  try{const r=await fetch(`/api/attendance/financial-handoffs?eligible_page=${eligiblePage}&batch_page=${batchPage}`,{cache:"no-store"}),j=await r.json();if(!r.ok)throw new Error(j.error||w.failed);setEligible(j.eligiblePeriods??[]);setBatches(j.batches??[]);setEmployees(j.employees??[]);setEligibleMore(!!j.eligible_has_more);setBatchMore(!!j.batch_has_more);}
   catch(e){setError(e instanceof Error?e.message:w.failed);}finally{setLoading(false);}
  },[w.failed,eligiblePage,batchPage]);
  useEffect(()=>{
@@ -36,7 +36,7 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
   let active=true;
   fetch(`/api/attendance/financial-handoffs?eligible_page=${eligiblePage}&batch_page=${batchPage}`,{cache:"no-store"})
    .then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error||w.failed);return j;})
-   .then(j=>{if(active){setEligible(j.eligiblePeriods??[]);setItems(j.items??[]);setBatches(j.batches??[]);setEmployees(j.employees??[]);setEligibleMore(!!j.eligible_has_more);setBatchMore(!!j.batch_has_more);}})
+   .then(j=>{if(active){setEligible(j.eligiblePeriods??[]);setBatches(j.batches??[]);setEmployees(j.employees??[]);setEligibleMore(!!j.eligible_has_more);setBatchMore(!!j.batch_has_more);}})
    .catch(e=>{if(active)setError(e instanceof Error?e.message:w.failed);})
    .finally(()=>{if(active)setLoading(false);});
   return()=>{active=false;};
@@ -72,8 +72,8 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
    {batches.length===0?<p className="text-xs text-slate-500">{w.none}</p>:batches.map(b=><article key={b.id} className="space-y-2 rounded-lg border p-3 text-xs">
     <div className="flex flex-wrap items-center justify-between gap-2"><strong>{b.batch_reference}</strong><span>{b.acknowledgement?(b.acknowledgement.outcome==="accepted"?w.accepted:w.rejected):w.noAck}</span></div>
     <p>{w.periodCount}: {b.period_count} · {w.count}: {b.item_count} · {w.contract}: {b.contract_version} · {b.handoff_action==="replacement"?w.replacement:w.initial}</p>{b.supersedes_batch_ids.length?<p className="break-all text-slate-500">{opsText(language, "Supersedes:")} {b.supersedes_batch_ids.join(", ")}</p>:null}<p>{w.checksum}: <span className="font-mono">{b.payload_hash}</span></p><p>{w.created}: {new Date(b.created_at).toLocaleString(opsLocale(language))}</p>
-    <details className="rounded border p-2"><summary className="cursor-pointer">{w.period}: {b.period_count}</summary><ul className="mt-2 space-y-1">{payloadPeriods(b.payload).map(p=><li key={p.period_id} className="border-t pt-1">{employeeLabel(p.employee_id)} · {p.period_start} – {p.period_end} · v{p.period_version} · {String(p.total_amount)} {p.currency_code??"—"} · {p.period_status==="no_impact"?w.noImpact:w.calculated} · {p.impact_count} {w.items.toLowerCase()}</li>)}</ul></details>
-    <details className="rounded border p-2"><summary className="cursor-pointer">{w.items}: {items.filter(x=>x.batch_id===b.id).length} / {b.item_count}</summary><ul className="mt-2 space-y-1">{items.filter(x=>x.batch_id===b.id).map(x=><li key={x.id} className="border-t pt-1">{x.employee_number} · {x.attendance_date} · {x.event_type} · {String(x.proposed_amount)} {x.currency_code} · {x.period_start} – {x.period_end} · {x.source_mode} · {x.source_record_id??JSON.stringify(x.source_event_ids)}</li>)}</ul></details>
+    <HandoffDetail batch={b} detail="periods" language={language} label={w.period} render={row=>{const p=row as PayloadPeriod;return <li key={p.id} className="border-t pt-1">{employeeLabel(p.attendance_financial_impact_periods?.employee_id??p.period_id)} · {p.period_start} – {p.period_end} · v{p.period_version} · {String(p.total_amount??"0")} {p.currency_code??"—"} · {p.period_status==="no_impact"?w.noImpact:w.calculated} · {p.impact_count} {w.items.toLowerCase()}</li>}}/>
+    <HandoffDetail batch={b} detail="items" language={language} label={w.items} render={row=>{const x=row as Item;return <li key={x.id} className="border-t pt-1 break-words">{x.employee_number} · {x.attendance_date} · {x.event_type} · {String(x.proposed_amount)} {x.currency_code} · {x.period_start} – {x.period_end} · {x.source_mode} · {x.source_record_id??JSON.stringify(x.source_event_ids)}</li>}}/>
     <div className="flex flex-wrap gap-2">{canExport?<button type="button" onClick={()=>void copyBatch(b)} className="rounded border px-3 py-2">{w.copy}</button>:null}
      {canAcknowledge&&!b.acknowledgement?<><input value={ackRefs[b.id]??""} onChange={e=>setAckRefs(old=>({...old,[b.id]:e.target.value}))} placeholder={w.external} className="min-w-0 flex-1 rounded border p-2"/><button type="button" disabled={busy} onClick={()=>void acknowledge(b,"accepted")} className="rounded border px-3 py-2">{w.accepted}</button><button type="button" disabled={busy} onClick={()=>void acknowledge(b,"rejected")} className="rounded border px-3 py-2">{w.rejected}</button></>:null}
     </div>
@@ -84,6 +84,24 @@ export default function AttendancePayrollHandoffPanel({permissions,language}:{pe
  </section>;
 }
 
-function payloadPeriods(payload:Record<string,unknown>|null):PayloadPeriod[]{
- return payload&&Array.isArray(payload.periods)?payload.periods as PayloadPeriod[]:[];
+function HandoffDetail({batch,detail,language,label,render}:{batch:Batch;detail:"items"|"periods";language:"EN"|"KU"|"AR";label:string;render:(row:Item|PayloadPeriod)=>React.ReactNode}){
+ const [open,setOpen]=useState(false),[page,setPage]=useState(1);
+ const [loaded,setLoaded]=useState<{page:number;rows:(Item|PayloadPeriod)[];more:boolean;error?:boolean}>();
+ useEffect(()=>{
+  if(!open)return;
+  const controller=new AbortController();
+  const params=new URLSearchParams({detail_batch_id:batch.id,detail,page:String(page)});
+  void fetch("/api/attendance/financial-handoffs?"+params,{cache:"no-store",signal:controller.signal})
+   .then(async response=>{const responseJson=await response.json();if(!response.ok)throw new Error();return responseJson})
+   .then(data=>{if(!controller.signal.aborted)setLoaded({page,rows:data.rows??[],more:!!data.has_more})})
+   .catch(()=>{if(!controller.signal.aborted)setLoaded({page,rows:[],more:false,error:true})});
+  return()=>controller.abort();
+ },[open,page,batch.id,detail]);
+ const current=loaded?.page===page?loaded:undefined;
+ const total=detail==="items"?batch.item_count:batch.period_count;
+ return <details className="rounded border p-2" onToggle={event=>setOpen(event.currentTarget.open)}><summary className="cursor-pointer">{label}: {total}</summary>
+ {open&&<>{!current?<p role="status">{opsText(language,"Loading…")}</p>:current.error?<p role="alert">{opsText(language,"Unable to complete action.")}</p>:<>
+ <ul className="mt-2 space-y-1">{current.rows.map(render)}</ul>
+ <AttendanceRegisterNav page={page} more={current.more} onPage={setPage} language={language}/>
+ </>}</>}</details>;
 }

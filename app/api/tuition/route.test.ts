@@ -355,6 +355,11 @@ describe("Tuition remaining workflow API contracts", () => {
     expect(requirePermissionMock).toHaveBeenCalledWith("tuition", "record_payments");
     expect(rpcMock).toHaveBeenCalledWith("record_tuition_payment", {"p_installment":"44444444-4444-4444-8444-444444444444","p_amount":"12.34","p_date":"2026-01-01","p_method":"fixture-method","p_reference":null,"p_request_id":requestId});
   });
+  it("prevents a pending payment from being posted after the cashier changes",async()=>{
+    createClientMock.mockResolvedValue({rpc:rpcMock,auth:{getUser:vi.fn().mockResolvedValue({data:{user:{id:accountId}},error:null})}});
+    const response=await POST(request({action:"payment",request_id:requestId,request_actor:planId,installment_id:installmentId,amount:"10.00",payment_date:"2026-01-01",payment_method:"fixture-method"}));
+    expect(response.status).toBe(403);expect(rpcMock).not.toHaveBeenCalled();
+  });
   it("rejects imprecise amounts and missing payment request identity without writing", async () => {
     const payment={action:"payment", installment_id:installmentId, amount:"10.005", payment_date:"2026-01-01", payment_method:"fixture-method"};
     expect((await POST(request({...payment,request_id:requestId}))).status).toBe(400);

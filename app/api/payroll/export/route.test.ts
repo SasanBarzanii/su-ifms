@@ -53,7 +53,7 @@ describe("payroll reports", () => {
 
   it("exports the selected finalized run only, neutralizes spreadsheet formulas and preserves exact text", async () => {
     const response = await GET(req("csv"));
-    expect(rpc).toHaveBeenCalledExactlyOnceWith("payroll_workspace", { p_org_unit_id: unit, p_period_id: period });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("payroll_export_document", { p_org_unit_id: unit, p_period_id: period, p_run_id: run, p_format: "csv", p_employee_id: null });
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toContain("text/csv");
     expect(response.headers.get("Cache-Control")).toContain("no-store");
@@ -61,6 +61,16 @@ describe("payroll reports", () => {
     expect(body).toContain('"\'=Employee <Payroll>"');
     expect(body).toContain('"900719925474099.01"');
     expect(body).not.toContain("Not in selected run");
+  });
+
+  it("fails closed when the audited export RPC cannot authorize or complete the audit", async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: "42501", message: "payroll_forbidden" } });
+    expect((await GET(req("csv"))).status).toBe(403);
+    rpc.mockResolvedValue({ data: null, error: { code: "XX000" } });
+    expect((await GET(req("print", employee))).status).toBe(500);
+    expect(rpc).toHaveBeenLastCalledWith("payroll_export_document", {
+      p_org_unit_id: unit, p_period_id: period, p_run_id: run, p_format: "print", p_employee_id: employee,
+    });
   });
 
   it("includes period, run, historical status and lineage in CSV", async () => {

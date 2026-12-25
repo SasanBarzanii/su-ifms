@@ -96,6 +96,7 @@ export const accountingUiCopy: Readonly<Record<string, readonly [string, string]
   "Approve and Post": ["پەسەندکردن و گواستنەوە", "اعتماد وترحيل"],
   "Audit History": ["مێژووی وردبینی", "سجل التدقيق"],
   "Hide history": ["شاردنەوەی مێژوو", "إخفاء السجل"],
+  "Load more history": ["بینینی مێژووی زیاتر", "تحميل المزيد من السجل"],
   "View history": ["بینینی مێژوو", "عرض السجل"],
   "Loading journal audit history...": ["مێژووی وردبینیی تۆمار بار دەکرێت…", "جارٍ تحميل سجل تدقيق القيد…"],
   "You do not have permission to view audit history.": ["مۆڵەتی بینینی مێژووی وردبینیت نییە.", "ليست لديك صلاحية عرض سجل التدقيق."],

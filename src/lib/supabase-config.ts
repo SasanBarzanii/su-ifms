@@ -7,17 +7,17 @@ function isLoopback(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
 }
 
-function isPrivilegedJwt(key: string): boolean {
+function legacyJwtRole(key: string): string | null {
   const parts = key.split(".");
-  if (parts.length !== 3) return false;
+  if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) return null;
   try {
     const encoded = parts[1].replace(/-/g, "+").replace(/_/g, "/");
     const payload = JSON.parse(atob(encoded)) as {
       role?: unknown;
     };
-    return payload.role === "service_role";
+    return typeof payload.role === "string" ? payload.role : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -44,8 +44,14 @@ export function validatePublicSupabaseConfig(
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     throw new Error("Supabase public configuration contains unsupported URL components.");
   }
-  if (isPrivilegedJwt(keyValue)) {
+  // Public environment values are inlined into the browser bundle. Format checks
+  // are a local safety guard, not validation of the credential against Supabase.
+  const role = legacyJwtRole(keyValue);
+  if (keyValue.startsWith("sb_secret_") || (role !== null && role !== "anon")) {
     throw new Error("A privileged key cannot be used as public Supabase configuration.");
+  }
+  if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(keyValue) && role !== "anon") {
+    throw new Error("Supabase public configuration requires a publishable or legacy anonymous key.");
   }
 
   return { url: parsed.toString().replace(/\/$/, ""), publishableKey: keyValue };

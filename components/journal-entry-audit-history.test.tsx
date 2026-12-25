@@ -44,6 +44,7 @@ describe("Journal audit history presentation", () => {
     expect(markup).toContain("2026-12-05T13:00:00Z");
   });
 
+  it("clearly offers more history only when another page is available",()=>{expect(renderPanel({hasMore:true})).toContain("Load more history");expect(renderPanel()).not.toContain("Load more history");});
   it("renders an empty-history state", () => {
     expect(renderPanel()).toContain(
       "No audit history is available for this journal."

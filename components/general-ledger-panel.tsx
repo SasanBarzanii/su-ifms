@@ -221,6 +221,7 @@ export default function GeneralLedgerPanel({ language }: { language: string }) {
           <p className="mt-2 text-sm text-slate-500">
             {t(hasAppliedRange ? "noOpeningInRange" : "noOpening")}
           </p>
+          <p className="mt-2 text-sm text-slate-500">{t("balanceScope")}</p>
           <p className="mt-4 text-sm font-semibold text-[#10294b]">
             {t("debitCreditTotals")}{" "}
             <bdi dir="ltr">{ledger.debit_total} / {ledger.credit_total}</bdi>
@@ -276,6 +277,7 @@ function LedgerTotalsSummary({
       <h3 className="font-bold text-[#10294b]">
         {t(dateFiltered ? "filteredTotals" : "overallTotals")}
       </h3>
+      <p className="mt-2 text-sm text-slate-600">{t("balanceScope")}</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <div>
           <p className="text-sm text-slate-500">{t("debits")}</p>

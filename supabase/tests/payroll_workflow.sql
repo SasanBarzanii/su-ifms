@@ -325,6 +325,38 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',b::text,true);
  PERFORM public.payroll_workflow(u,'approve_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r));
    PERFORM public.payroll_workflow(u,'finalize_run',jsonb_build_object('request_id',gen_random_uuid(),'run_id',r));
+   result:=public.payroll_export_document(u,p,r,'csv',NULL);
+   IF jsonb_array_length(result->'results')<1 OR result->'runs'->0->>'id'<>r::text THEN RAISE EXCEPTION 'Incorrect scoped CSV snapshot'; END IF;
+   result:=public.payroll_export_document(u,p,r,'print',e);
+   IF jsonb_array_length(result->'results')<>1 OR result->'results'->0->>'employee_id'<>e::text
+      OR jsonb_array_length(result->'results'->0->'lines')<1 THEN RAISE EXCEPTION 'Incorrect individual payslip snapshot'; END IF;
+   PERFORM set_config('request.jwt.claim.sub',d::text,true);
+   BEGIN
+    PERFORM public.payroll_export_document(u,p,r,'csv',NULL);
+    RAISE EXCEPTION 'Unscoped payroll export succeeded';
+   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+   PERFORM set_config('request.jwt.claim.sub',b::text,true);
+   BEGIN
+    PERFORM public.payroll_export_document(u,p,r,'print',gen_random_uuid());
+    RAISE EXCEPTION 'Missing employee export succeeded';
+   EXCEPTION WHEN no_data_found THEN NULL; END;
+   result:=public.payroll_history_page(u,p,0,100);
+   IF (SELECT count(*) FROM jsonb_array_elements(result->'rows') x WHERE x->>'action' IN ('export_print','export_csv') AND x->>'reference'=r::text)<>2 THEN
+    RAISE EXCEPTION 'Payroll history omitted audited exports';
+   END IF;
+   IF jsonb_array_length(public.payroll_history_page(u,p,0,1)->'rows')<>1 OR
+      public.payroll_history_page(u,p,0,1)->>'has_more'<>'true' OR
+      public.payroll_history_page(u,p,0,1)->'rows'->0->>'id'=public.payroll_history_page(u,p,1,1)->'rows'->0->>'id' THEN
+    RAISE EXCEPTION 'Payroll history page bounds failed';
+   END IF;
+   RESET ROLE;
+   IF (SELECT count(*) FROM public.audit_logs WHERE module='payroll' AND action='export' AND record_id=r AND user_id=b)<>2
+    OR EXISTS(SELECT 1 FROM public.audit_logs WHERE module='payroll' AND action='export' AND record_id=r AND (
+      new_values - ARRAY['organizational_unit_id','period_id','format','employee_id']::text[] <> '{}'::jsonb
+      OR new_values->>'period_id'<>p::text OR new_values->>'organizational_unit_id'<>u::text)) THEN
+      RAISE EXCEPTION 'Payroll export audit was absent, excessive or incorrect';
+   END IF;
+   SET LOCAL ROLE authenticated;
    IF public.payroll_workspace(u,p)->'attendance_batches'->0->>'status' IS DISTINCT FROM 'accepted' THEN
      RAISE EXCEPTION 'Complete Attendance batch was not acknowledged';
    END IF;

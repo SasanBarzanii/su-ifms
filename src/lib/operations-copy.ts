@@ -1,5 +1,21 @@
 // Static operator-facing copy only. Transaction fields, codes, and audit evidence remain as stored.
 const copy = {
+  "All seven weekdays must be explicitly defined.": ["هەموو حەوت ڕۆژی هەفتە دەبێت بە ڕوونی دیاری بکرێن.", "يجب تحديد أيام الأسبوع السبعة صراحةً."],
+  "Split shifts require an approved policy.": ["شیفتی دابەشکراو پێویستی بە سیاسەتی پەسەندکراو هەیە.", "يتطلب الدوام المجزأ سياسة معتمدة."],
+  "Select an approved shift type.": ["جۆری شیفتێکی پەسەندکراو هەڵبژێرە.", "اختر نوع دوام معتمداً."],
+  "Enter valid shift start and end times.": ["کاتی دەستپێک و کۆتایی شیفت بە دروستی بنووسە.", "أدخل وقت بداية ونهاية الدوام بشكل صحيح."],
+  "Overnight shifts require an approved policy.": ["شیفتی شەوانە پێویستی بە سیاسەتی پەسەندکراو هەیە.", "يتطلب الدوام الليلي سياسة معتمدة."],
+  "Shift end time must match the selected end day.": ["کاتی کۆتایی شیفت دەبێت لەگەڵ ڕۆژی کۆتایی هەڵبژێردراو بگونجێت.", "يجب أن يتوافق وقت نهاية الدوام مع يوم النهاية المختار."],
+  "Break minutes must be a whole number shorter than the shift.": ["خولەکی پشوو دەبێت ژمارەیەکی تەواو و کەمتر لە ماوەی شیفت بێت.", "يجب أن تكون دقائق الاستراحة عدداً صحيحاً أقل من مدة الدوام."],
+  "This attendance status requires at least one session.": ["ئەم دۆخی ئامادەبوونە بە لانیکەم یەک دانیشتنی کار پێویستە.", "تتطلب حالة الحضور هذه جلسة عمل واحدة على الأقل."],
+  "This attendance status does not allow sessions.": ["ئەم دۆخی ئامادەبوونە ڕێگە بە تۆمارکردنی کات نادات.", "لا تسمح حالة الحضور هذه بتسجيل جلسات."],
+  "Enter a session date, time and UTC offset.": ["بەروار و کات و جیاوازی کات لە UTC بۆ دانیشتنی کار بنووسە.", "أدخل تاريخ الجلسة ووقتها وإزاحتها عن UTC."],
+  "Sessions must be chronological, positive and non-overlapping.": ["دانیشتنەکان دەبێت بە ڕیزبەندی کات و ماوەی ئەرێنی بن و یەکتر نەبڕن.", "يجب أن تكون الجلسات مرتبة زمنياً وموجبة المدة وغير متداخلة."],
+  "Invalid JSON event list.": ["لیستی ڕووداوەکانی JSON نادروستە؛ پێکهاتەی فایلەکە بپشکنە.", "قائمة أحداث JSON غير صالحة؛ تحقق من بنية الملف."],
+  "Next-day check-out requires an approved overnight shift in the assigned schedule.": ["ڕۆیشتن لە ڕۆژی دواتر پێویستی بە شیفتی شەوانەی پەسەندکراو لە خشتەی دیاریکراودا هەیە.", "يتطلب الخروج في اليوم التالي دواماً ليلياً معتمداً في الجدول المعين."],
+  "Session check-in must occur on the attendance work date in the assigned schedule time zone.": ["کاتی هاتن دەبێت لە بەرواری کاری ئامادەبوون بە پێی ناوچەی کاتی خشتە بێت.", "يجب أن يكون الدخول في تاريخ العمل وفق المنطقة الزمنية للجدول المعين."],
+  "Session check-out must occur on the work date or the following date in the assigned schedule time zone.": ["ڕۆیشتن دەبێت لە بەرواری کار یان ڕۆژی دواتر بە پێی ناوچەی کاتی خشتە بێت.", "يجب أن يكون الخروج في تاريخ العمل أو اليوم التالي وفق المنطقة الزمنية للجدول المعين."],
+
   "Invalid registry filters.": ["پاڵاوتنەکانی تۆمار نادروستن.", "مرشحات السجل غير صالحة."],
   "Unable to load registry options.": ["بارکردنی هەڵبژاردەکانی تۆمار سەرکەوتوو نەبوو.", "تعذر تحميل خيارات السجل."],
   "Invalid page.": ["پەڕە نادروستە.", "صفحة غير صالحة."],

@@ -253,6 +253,13 @@ describe("Accounting period list request freshness", () => {
 });
 
 describe("Accounting period audit-history lifecycle updates", () => {
+  it("retains earlier history while adding another page and preserves it on retry failure",()=>{
+    const first=loadedAuditHistory("period-a");
+    const pending=periodAuditHistoryReducer(first,{type:"more",periodId:"period-a"});
+    const more=periodAuditHistoryReducer(pending,{type:"loaded",periodId:"period-a",available:true,records:[{action:"UPDATE",description:"older",created_at:"2026-12-01T00:00:00Z"}],append:true,cursor:null});
+    expect(more.records.map(x=>x.description)).toEqual(["period-a period created","older"]);
+    expect(periodAuditHistoryReducer(more,{type:"failed",periodId:"period-a",error:"retry",preserve:true}).records).toEqual(more.records);
+  });
   it("preserves period B history when a pending close of A succeeds", () => {
     const historyWhileCloseIsPending = loadedAuditHistory("period-a");
     const historyForB = periodAuditHistoryReducer(

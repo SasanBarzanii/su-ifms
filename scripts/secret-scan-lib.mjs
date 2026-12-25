@@ -4,6 +4,7 @@ import path from "node:path";
 
 const secretPatterns = [
   ["private-key material", /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g],
+  ["Supabase secret key", /\bsb_secret_[A-Za-z0-9_-]{20,}\b/g],
   ["service-role JWT", /eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g],
   ["credential assignment", /(?:SERVICE_ROLE_KEY|SUPABASE_SERVICE_ROLE_KEY|SECRET_ACCESS_KEY)\s*[:=]\s*["']?(?!replace-with|example|placeholder)[A-Za-z0-9_./+=-]{16,}/gi],
 ];

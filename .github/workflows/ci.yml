@@ -34,7 +34,7 @@ jobs:
         env:
           NODE_ENV: production
           NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: synthetic-build-placeholder
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic-build-placeholder
       - name: Package verified development branch source
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/dev/')
         run: git archive --format=zip --output=su-ifms-source.zip HEAD

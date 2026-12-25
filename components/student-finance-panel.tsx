@@ -1,4 +1,5 @@
 "use client";
+import { localCalendarDate } from "@/src/lib/calendar-date";
 import {useCallback,useEffect,useState} from "react";
 import StudentRegisterPager from "@/components/student-register-pager";
 import {academicOptionLabel,useStudentAcademicOptions} from "@/components/use-student-academic-options";
@@ -9,7 +10,7 @@ type Props={language:string;canView:boolean;canCreate:boolean;canEdit:boolean;ca
 type StudentForm={student_number:string;full_name:string;full_name_ku:string;full_name_ar:string;email:string;phone:string;admission_date:string;academic_year:string;faculty_name:string;department_name:string;study_level:string;study_mode:string;enrollment_start_date:string;is_current:boolean};
 type EnrollmentForm={academic_year:string;faculty_name:string;department_name:string;study_level:string;study_mode:string;enrollment_start_date:string;enrollment_end_date:string;is_current:boolean};
 type AuditItem={action:string;description:string;created_at:string};
-const today=()=>new Date().toISOString().slice(0,10);
+const today=localCalendarDate;
 const emptyStudent=():StudentForm=>({student_number:"",full_name:"",full_name_ku:"",full_name_ar:"",email:"",phone:"",admission_date:today(),academic_year:"",faculty_name:"",department_name:"",study_level:"",study_mode:"",enrollment_start_date:today(),is_current:true});
 const emptyEnrollment=():EnrollmentForm=>({academic_year:"",faculty_name:"",department_name:"",study_level:"",study_mode:"",enrollment_start_date:today(),enrollment_end_date:"",is_current:true});
 const words={

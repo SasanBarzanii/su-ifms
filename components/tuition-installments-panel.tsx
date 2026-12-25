@@ -1,5 +1,6 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from "react";
+import {readPendingPayment,type PendingPayment,type RecoveredReceipt} from "@/src/lib/tuition-payment-pending";
 import {academicOptionLabel,useStudentAcademicOptions} from "@/components/use-student-academic-options";
 import StudentRegisterPager from "@/components/student-register-pager";
 import TuitionPaymentCorrectionsPanel from "@/components/tuition-payment-corrections-panel";
@@ -58,7 +59,60 @@ export default function TuitionInstallmentsPanel(p:Props){
  const [lines,setLines]=useState<Line[]>([]);
  const [assess,setAssess]=useState({student_id:"",schedule_id:"",plan_id:""});
  const [adjust,setAdjust]=useState({type:"",calculation:"",rate:"",effective_from:today(),effective_to:"",reason:"",policy_reference:""});
- const pendingPayment=useRef(new Map<string,string>());
+ const pendingPayment=useRef(new Map<string,PendingPayment>());
+ const [pendingKeys,setPendingKeys]=useState<string[]>([]);
+ useEffect(()=>{
+  const timer=window.setTimeout(()=>{
+   try{
+    const keys:string[]=[];
+    for(let i=0;i<window.sessionStorage.length;i++){
+     const key=window.sessionStorage.key(i);
+     if(key?.startsWith("su-tuition-payment:")&&readPendingPayment(window.sessionStorage.getItem(key)))keys.push(key.slice("su-tuition-payment:".length));
+    }
+    setPendingKeys(keys);
+   }catch{/* Submit guard handles storage errors. */}
+  },0);
+  return()=>window.clearTimeout(timer);
+ },[]);
+ const [recovered,setRecovered]=useState<RecoveredReceipt|null>(null);
+ const [recovering,setRecovering]=useState(false);
+ const recoveryText=(en:string,ku:string,ar:string)=>studentFinanceText([en,ku,ar],p.language);
+ function getPending(installment:string){
+  let local:PendingPayment|null=null;
+  try{local=readPendingPayment(window.sessionStorage.getItem("su-tuition-payment:"+installment));}catch{/* Private storage unavailable. */}
+  return pendingPayment.current.get(installment)??local;
+ }
+ function savePending(installment:string,pending:PendingPayment){
+  pendingPayment.current.set(installment,pending);setPendingKeys(keys=>keys.includes(installment)?keys:[...keys,installment]);
+  try{const key="su-tuition-payment:"+installment;const value=JSON.stringify(pending);window.sessionStorage.setItem(key,value);return window.sessionStorage.getItem(key)===value;}catch{return false;}
+ }
+ function clearPending(installment:string){
+  pendingPayment.current.delete(installment);setPendingKeys(keys=>keys.filter(key=>key!==installment));
+  try{window.sessionStorage.removeItem("su-tuition-payment:"+installment);}catch{/* Private storage unavailable. */}
+ }
+ async function lookupPending(installment:string,pending:PendingPayment){
+  const q=new URLSearchParams({installment_id:installment,request_id:pending.requestId});
+  const response=await fetch("/api/tuition/payment-request?"+q,{cache:"no-store"});
+  const data=await response.json();
+  if(!response.ok||typeof data.actor!=="string"||(pending.actor&&pending.actor!==data.actor))throw Error(recoveryText("Unable to reconcile this request under the current cashier. Do not collect again.","نەتوانرا ئەم داواکارییە لەلایەن کاشێری ئێستا یەک بخرێتەوە. دووبارە پارە وەرمەگرە.","تعذرت تسوية هذا الطلب لدى أمين الصندوق الحالي. لا تحصّل المبلغ مرة أخرى."));
+  return data as {actor:string;receipt:RecoveredReceipt|null};
+ }
+ function openPayment(r:Row){
+  setPayRow(r);setPayment({amount:"",payment_date:today(),payment_method:"",reference_number:""});
+  setRecovered(null);
+  // Restore pending evidence only after verifying the current cashier via the server.
+ }
+ async function checkRecovery(){
+  if(!payRow||paymentSubmitting.current)return;
+  const pending=getPending(payRow.installment_id);if(!pending)return;
+  paymentSubmitting.current=true;setRecovering(true);setError("");setNotice("");
+  try{
+   const result=await lookupPending(payRow.installment_id,pending);
+   if(result.receipt)setRecovered(result.receipt);
+   else {if(pending.evidence)setPayment(pending.evidence);setNotice(recoveryText("No receipt is recorded yet. Verify the original payment evidence and retry using this same request.","هێشتا پسووڵەیەک تۆمار نەکراوە. بەڵگەی پارەدانی سەرەکی بپشکنە و بە هەمان داواکاری دووبارە هەوڵ بدە.","لم يسجّل إيصال بعد. تحقق من مستند الدفع الأصلي وأعد المحاولة بنفس الطلب."));}
+  }catch(e){setError(e instanceof Error?e.message:loadError);}
+  finally{setRecovering(false);paymentSubmitting.current=false;}
+ }
  const paymentSubmitting=useRef(false);
  const [payment,setPayment]=useState({amount:"",payment_date:today(),payment_method:"",reference_number:""});
  const load=useCallback(async(signal?:AbortSignal)=>{try{setError("");const params=new URLSearchParams();params.set("policy_date",payRow?payment.payment_date:adjustRow?adjust.effective_from:scheduleForm.effective_from||today());if(q)params.set("q",q);if(year)params.set("year",year);if(mode)params.set("mode",mode);if(status)params.set("status",status);if(from)params.set("start_date",from);if(to)params.set("end_date",to);
@@ -86,7 +140,7 @@ export default function TuitionInstallmentsPanel(p:Props){
  const planSearchLabel=studentFinanceText(["Search installment plans","گەڕان لە پلانەکانی قسط","البحث في خطط الأقساط"],p.language);
  const receiptSearchLabel=studentFinanceText(["Search receipts by number or student","گەڕان بە ژمارەی پسووڵە یان خوێندکار","البحث برقم الإيصال أو الطالب"],p.language);
  const legacyFutureReceipt=studentFinanceText(["Review the legacy future-dated receipt before collecting this installment.","پێش وەرگرتنی قسطەکە، پسووڵەی کۆنی بەرواری داهاتوو بپشکنە.","راجع الإيصال القديم المؤرخ مستقبلاً قبل تحصيل هذا القسط."],p.language);
- const futureDateError=studentFinanceText(["Actual tuition receipts cannot be dated in the future.","پسووڵەی پارەی وەرگیراوی کرێی خوێندن نابێت بەرواری داهاتووی هەبێت.","لا يمكن تأريخ إيصال رسوم محصّلة بتاريخ مستقبلي."],p.language);
+ const futureDateError=studentFinanceText(["Actual tuition receipt dates cannot be later than the current UTC date.","بەرواری پسووڵەی پارەی وەرگیراوی کرێی خوێندن نابێت لە بەرواری ئێستای UTC دواتر بێت.","لا يمكن أن يتجاوز تاريخ إيصال الرسوم المحصّلة التاريخ الحالي بتوقيت UTC."],p.language);
  const policyLabel=(option:PolicyOption)=>((p.language==="KU"?option.label_ku:p.language==="AR"?option.label_ar:option.label_en)||option.label||option.label_en||option.value);
  const totalPercent=lines.reduce((n,l)=>n+(Number(l.percentage)||0),0);
  async function action(body:Record<string,unknown>){setBusy(true);setError("");setNotice("");try{const r=await fetch("/api/tuition",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),d=await r.json();if(!r.ok){if(body.action==="payment"&&r.status===409){setError(paymentAttemptConflict);return "";}if(d.error==="Review the legacy future-dated receipt before collecting this installment."){setError(legacyFutureReceipt);return "";}if(d.error==="Held receipt evidence conflicts with the current balance or correction evidence. Reconcile before approval."){setError(studentFinanceText(["Held receipt evidence conflicts with the current balance or correction evidence. Reconcile before approval.","بەڵگەی پسووڵەی ڕاگیراو لەگەڵ باڵانسی ئێستا یان بەڵگەی ڕاستکردنەوە ناکۆکە. پێش پەسەندکردن یەکی بخەرەوە.","مستند الإيصال الموقوف يتعارض مع الرصيد الحالي أو أدلة التصحيح. سوِّ السجل قبل الاعتماد."],p.language));return "";}if(body.action==="payment"&&d.error==="Actual tuition receipts cannot be dated in the future."){setError(futureDateError);return "";}throw new Error(d.error||"Unable to complete action.");}setNotice(saved);if(body.action==="activate_schedule"||body.action==="activate_plan"){setAssess(value=>({...value,schedule_id:"",plan_id:""}));setChoiceRevision(version=>version+1);}await load();return String(d.id??d.request_id??"ok");}catch(e){setError(studentFinanceError(e,p.language,actionError));return "";}finally{setBusy(false);}}
@@ -103,25 +157,35 @@ export default function TuitionInstallmentsPanel(p:Props){
  async function cancelAdjustmentRequest(id:string){await action({action:"cancel_adjustment",id});}
  async function submitPayment(e:React.FormEvent){
   e.preventDefault();
-  if(!payRow||paymentSubmitting.current)return;
+  if(!payRow||paymentSubmitting.current||recovered)return;
   if(!(policyOptions.payment_methods??[]).some(option=>option.value===payment.payment_method)){setError(t.choosePaymentMethod);return;}
   if(!/^\d{1,16}(\.\d{1,2})?$/.test(payment.amount)||!/[1-9]/.test(payment.amount)){setError(paymentAmountError);return;}
-  paymentSubmitting.current=true;
-  const installment=payRow.installment_id, storageKey="su-tuition-payment:"+installment;
-  let requestId=pendingPayment.current.get(installment);
-  try{requestId=window.sessionStorage.getItem(storageKey)??requestId;}catch{/* Private browsers may disable storage. */}
-  requestId??=crypto.randomUUID();
-  pendingPayment.current.set(installment,requestId);
-  try{window.sessionStorage.setItem(storageKey,requestId);}catch{/* Keep the in-memory key. */}
+  paymentSubmitting.current=true;setRecovering(true);
+  const installment=payRow.installment_id;
+  let pending=getPending(installment);
+  try{
+   const raw=window.sessionStorage.getItem("su-tuition-payment:"+installment);
+   if(raw&&!pending)throw Error();
+  }catch{
+   setError(recoveryText("Pending payment evidence storage is unavailable or invalid. Reconcile the receipt register before continuing.","شوێنی هەڵگرتنی بەڵگەی پارەدانی چاوەڕوان بەردەست نییە یان نادروستە. پێش بەردەوامبوون تۆماری پسووڵەکان یەک بخەرەوە.","تخزين مستند الدفع المعلّق غير متاح أو غير صالح. سوِّ سجل الإيصالات قبل المتابعة."));
+   paymentSubmitting.current=false;setRecovering(false);return;
+  }
+  pending??={requestId:crypto.randomUUID()};
   const printWindow=window.open("","_blank","width=850,height=950");
   try{
-   const id=await action({action:"payment",installment_id:installment,request_id:requestId,...payment});
+   const result=await lookupPending(installment,pending);
+   if(result.receipt){setRecovered(result.receipt);printWindow?.close();return;}
+   // A missing receipt never clears the request or generates another key. The database
+   // still arbitrates concurrent original and retry submissions using the same key.
+   if(!savePending(installment,{requestId:pending.requestId,actor:result.actor,evidence:payment})){
+    throw Error(recoveryText("Unable to preserve payment request evidence. No payment was sent.","بەڵگەی داواکاریی پارەدان هەڵنەگیرا. هیچ پارەدانێک نەنێردرا.","تعذر حفظ مستند طلب الدفع. لم يُرسل أي دفع."));
+   }
+   const id=await action({action:"payment",installment_id:installment,request_id:pending.requestId,request_actor:result.actor,...payment});
    if(id){
-    pendingPayment.current.delete(installment);
-    try{window.sessionStorage.removeItem(storageKey);}catch{/* Storage may not be available. */}
-    setPayRow(null);setNotice(t.paidMsg);void printReceipt(id,printWindow);
+    clearPending(installment);setPayRow(null);setNotice(t.paidMsg);void printReceipt(id,printWindow);
    }else printWindow?.close();
-  }finally{paymentSubmitting.current=false;}
+  }catch(e){printWindow?.close();setError(e instanceof Error?e.message:loadError);}
+  finally{paymentSubmitting.current=false;setRecovering(false);}
  }
  async function printReceipt(id:string,win:Window|null){
   try{
@@ -164,7 +228,7 @@ export default function TuitionInstallmentsPanel(p:Props){
  <button disabled={busy||!choicesReady||!eligibleSchedule||!eligiblePlans.some(plan=>plan.id===assess.plan_id)} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white">{t.assess}</button></form></section>}
  <section className="space-y-3 rounded-xl border bg-white p-4"><h3 className="font-bold text-[#10294b]">{t.title} · {counts.installments}</h3>
  <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-6">{field(t.search,q,resetFinancialPage(setQ))}{field(t.year,year,resetFinancialPage(setYear))}<label className="text-sm">{t.mode}<input list="tuition-register-available-modes" value={mode} onChange={e=>resetFinancialPage(setMode)(e.target.value)} placeholder={t.all} maxLength={60} className="mt-1 w-full rounded-lg border p-2"/><datalist id="tuition-register-available-modes">{Array.from(new Set([...rows.map(r=>r.study_mode),...schedules.map(s=>s.study_mode),...students.flatMap(s=>s.student_enrollments.map(e=>e.study_mode))])).filter(Boolean).sort().map(value=><option key={value} value={value}>{workflowLabel(value)}</option>)}</datalist></label><label className="text-sm">{t.status}<select value={status} onChange={e=>resetFinancialPage(setStatus)(e.target.value)} className="mt-1 w-full rounded-lg border p-2"><option value="">{t.all}</option><option value="unpaid">{t.unpaid}</option><option value="partial">{t.partial}</option><option value="paid">{t.paid}</option><option value="overdue">{t.overdue}</option></select></label>{field(t.from,from,resetFinancialPage(setFrom),"date",false)}{field(t.to,to,resetFinancialPage(setTo),"date",false)}</div>{pager("installments")}
- {rows.length===0?<p className="py-8 text-center text-sm text-slate-500">{t.empty}</p>:<div className="overflow-x-auto"><table className="w-full min-w-[950px] text-sm"><thead className="bg-slate-100 text-start text-xs text-slate-600"><tr>{[t.studentName,t.year,t.installment,t.due,t.assessed,t.collected,t.balance,t.status,t.actions].map(x=><th scope="col" key={x} className="p-3">{x}</th>)}</tr></thead><tbody className="divide-y">{rows.map(r=><tr key={r.installment_id}><td className="p-3"><b>{r.student_number}</b><br/>{r.full_name}<small className="block text-slate-500">{r.faculty_name} · {r.department_name}</small></td><td className="p-3">{r.academic_year}<br/>{t[r.study_mode as "morning"|"parallel"|"evening"]??r.study_mode}</td><td className="p-3">{r.label}</td><td className="p-3">{r.due_date}</td><td className="p-3 tabular-nums"><bdi>{r.installment_amount} {r.currency}</bdi></td><td className="p-3 tabular-nums"><bdi>{r.paid_amount}</bdi></td><td className="p-3 tabular-nums"><bdi>{r.outstanding_amount}</bdi></td><td className="p-3">{t[r.installment_status as keyof typeof t]||r.installment_status}</td><td className="p-3"><div className="flex flex-wrap gap-2">{r.adjustment_link_unresolved&&<span role="status" className="text-xs text-amber-800">{unresolvedAdjustment}</span>}{r.future_receipt_needs_review&&<span role="status" className="text-xs text-amber-800">{legacyFutureReceipt}</span>}{p.canPay&&!r.future_receipt_needs_review&&!r.adjustment_link_unresolved&&Number(r.outstanding_amount)>0&&<button onClick={()=>{setPayRow(r);setPayment({amount:"",payment_date:today(),payment_method:"",reference_number:""});}} className="text-xs font-semibold text-[#10294b] underline">{t.pay}</button>}{p.canAdjust&&r.installment_status!=="paid"&&<button onClick={()=>{setAdjustRow(r);setAdjust({type:"",calculation:"",rate:"",effective_from:r.due_date,effective_to:r.due_date,reason:"",policy_reference:""});}} className="text-xs font-semibold text-[#10294b] underline">{t.adjust}</button>}</div></td></tr>)}</tbody></table></div>}</section>
+ {rows.length===0?<p className="py-8 text-center text-sm text-slate-500">{t.empty}</p>:<div className="overflow-x-auto"><table className="w-full min-w-[950px] text-sm"><thead className="bg-slate-100 text-start text-xs text-slate-600"><tr>{[t.studentName,t.year,t.installment,t.due,t.assessed,t.collected,t.balance,t.status,t.actions].map(x=><th scope="col" key={x} className="p-3">{x}</th>)}</tr></thead><tbody className="divide-y">{rows.map(r=><tr key={r.installment_id}><td className="p-3"><b>{r.student_number}</b><br/>{r.full_name}<small className="block text-slate-500">{r.faculty_name} · {r.department_name}</small></td><td className="p-3">{r.academic_year}<br/>{t[r.study_mode as "morning"|"parallel"|"evening"]??r.study_mode}</td><td className="p-3">{r.label}</td><td className="p-3">{r.due_date}</td><td className="p-3 tabular-nums"><bdi>{r.installment_amount} {r.currency}</bdi></td><td className="p-3 tabular-nums"><bdi>{r.paid_amount}</bdi></td><td className="p-3 tabular-nums"><bdi>{r.outstanding_amount}</bdi></td><td className="p-3">{t[r.installment_status as keyof typeof t]||r.installment_status}</td><td className="p-3"><div className="flex flex-wrap gap-2">{r.adjustment_link_unresolved&&<span role="status" className="text-xs text-amber-800">{unresolvedAdjustment}</span>}{r.future_receipt_needs_review&&<span role="status" className="text-xs text-amber-800">{legacyFutureReceipt}</span>}{p.canPay&&(pendingKeys.includes(r.installment_id)||(!r.future_receipt_needs_review&&!r.adjustment_link_unresolved&&Number(r.outstanding_amount)>0))&&<button disabled={busy||recovering} onClick={()=>openPayment(r)} className="text-xs font-semibold text-[#10294b] underline">{t.pay}</button>}{p.canAdjust&&r.installment_status!=="paid"&&<button onClick={()=>{setAdjustRow(r);setAdjust({type:"",calculation:"",rate:"",effective_from:r.due_date,effective_to:r.due_date,reason:"",policy_reference:""});}} className="text-xs font-semibold text-[#10294b] underline">{t.adjust}</button>}</div></td></tr>)}</tbody></table></div>}</section>
  <section className="rounded-xl border bg-white p-4"><h3 className="mb-3 font-bold text-[#10294b]">{t.receipt}</h3>{field(receiptSearchLabel,receiptQ,v=>{setReceiptQ(v);setPage("receipts",1);},"text",false)}{pager("receipts")}
   {receipts.length===0?<p className="text-sm text-slate-500">—</p>:<div className="space-y-2">{receipts.map(r=><div key={r.receipt_id} className="border-t py-2 text-sm"><div className="flex flex-wrap items-center justify-between gap-3">
    <span><b>{r.receipt_number}</b> · {r.student_number} · {r.full_name} · {r.installment_label} · {r.payment_date} · {r.amount} {r.currency}<small className="block text-slate-700">{tuitionReceiptStatus(r.receipt_status,p.language)}</small></span>
@@ -175,6 +239,7 @@ export default function TuitionInstallmentsPanel(p:Props){
  <TuitionPaymentCorrectionsPanel language={p.language} receipts={receipts} policySettingId={policyOptions.payment_correction_policy_setting_id} policyVersion={policyOptions.payment_correction_policy_version} options={policyOptions.payment_correction_options} canRequest={p.canRequestPaymentCorrections} canApprove={p.canApprovePaymentCorrections} canExecute={p.canExecutePaymentCorrections} canConfirm={p.canConfirmPaymentCorrectionSettlement} onRefresh={()=>void load()} />
  {adjustRow&&<section className="rounded-xl border border-amber-200 bg-amber-50 p-4"><div className="mb-3 flex justify-between"><h3 className="font-bold">{t.adjust} · {adjustRow.student_number} · {adjustRow.label}</h3><button onClick={()=>setAdjustRow(null)}>{t.cancel}</button></div><form onSubmit={submitAdjustment} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{(!policyOptions.adjustment_policy_setting_id||typeof policyOptions.require_policy_reference!=="boolean"||!(policyOptions.adjustment_types??[]).length||!(policyOptions.calculation_types??[]).length)&&<p role="status" className="text-xs text-amber-700 sm:col-span-2 xl:col-span-3">{t.adjustmentPolicyNotConfigured}</p>}<label className="text-sm">{t.type}<select required value={(policyOptions.adjustment_types??[]).includes(adjust.type)?adjust.type:""} onChange={e=>setAdjust({...adjust,type:e.target.value})} className="mt-1 w-full rounded border p-2"><option value="">{t.select}</option>{(policyOptions.adjustment_types??[]).map(value=><option key={value} value={value}>{value==="discount"?t.discount:value==="increase"?t.increase:value==="waiver"?t.waiver:value}</option>)}</select></label><label className="text-sm">{t.calculation}<select required value={(policyOptions.calculation_types??[]).includes(adjust.calculation)?adjust.calculation:""} onChange={e=>setAdjust({...adjust,calculation:e.target.value})} className="mt-1 w-full rounded border p-2"><option value="">{t.select}</option>{(policyOptions.calculation_types??[]).map(value=><option key={value} value={value}>{value==="percentage"?t.percentage:value==="fixed"?t.fixed:value}</option>)}</select></label>{field(t.rate,adjust.rate,v=>setAdjust({...adjust,rate:v}),"number")}{field(t.effective,adjust.effective_from,v=>setAdjust({...adjust,effective_from:v}),"date")}{field(t.effectiveTo,adjust.effective_to,v=>setAdjust({...adjust,effective_to:v}),"date",false)}{field(t.reason,adjust.reason,v=>setAdjust({...adjust,reason:v}))}{field(t.policy,adjust.policy_reference,v=>setAdjust({...adjust,policy_reference:v}),"text",policyOptions.require_policy_reference===true)}<button disabled={busy||!policyOptions.adjustment_policy_setting_id||typeof policyOptions.require_policy_reference!=="boolean"||!(policyOptions.adjustment_types??[]).length||!(policyOptions.calculation_types??[]).length} className="rounded bg-[#10294b] px-4 py-2 text-white disabled:opacity-50">{t.save}</button></form></section>}
  {(p.canApproveAdjustments||p.canAdjust)&&<section className="rounded-xl border border-indigo-200 bg-indigo-50 p-4"><div className="mb-3 flex items-center justify-between"><h3 className="font-bold text-[#10294b]">{t.pendingAdjustments}</h3><span className="text-xs">{adjustmentRequests.filter(request=>request.status==="pending").length}</span></div>{adjustmentRequests.filter(request=>request.status==="pending").length===0?<p className="text-sm text-slate-600">{t.noPendingAdjustments}</p>:<div className="space-y-3">{adjustmentRequests.filter(request=>request.status==="pending").map(request=><div key={request.id} className="rounded-lg border bg-white p-3"><p className="font-semibold">{request.student_number} · {request.full_name} · {request.installment_label}</p><p className="text-xs text-slate-600">{request.original_amount} {request.currency} · {t.due}: {request.due_date}</p><p className="text-sm">{t.requestedAmount}: {request.amount} {request.currency}</p><p className="mt-1 text-sm">{request.adjustment_type==="discount"?t.discount:request.adjustment_type==="waiver"?t.waiver:t.increase} · {request.calculation_type==="percentage"?t.percentage:t.fixed} · {request.rate}</p><p className="mt-1 text-sm">{t.reason}: {request.reason}</p><p className="text-xs text-slate-600">{t.effective}: {request.effective_from}{request.effective_to?" – "+request.effective_to:""} · {t.policy}: {request.policy_reference||"—"}</p><div className="mt-3 grid gap-2 sm:grid-cols-2">{p.canApproveAdjustments&&!request.can_cancel&&<>{field(t.adjustmentApprovalReference,adjustmentApprovalReference,setAdjustmentApprovalReference)}{field(t.adjustmentRejectionReason,adjustmentRejectionReason,setAdjustmentRejectionReason)}</>}</div><div className="mt-2 flex gap-3">{p.canApproveAdjustments&&!request.can_cancel&&<><button type="button" disabled={busy||!adjustmentApprovalReference.trim()} onClick={()=>void approveAdjustmentRequest(request.id)} className="rounded bg-[#10294b] px-3 py-2 text-sm text-white disabled:opacity-50">{t.approve}</button><button type="button" disabled={busy||adjustmentRejectionReason.trim().length<5} onClick={()=>void rejectAdjustmentRequest(request.id)} className="rounded border border-red-300 px-3 py-2 text-sm text-red-700 disabled:opacity-50">{t.reject}</button></>}{p.canAdjust&&request.can_cancel&&<button type="button" disabled={busy} onClick={()=>void cancelAdjustmentRequest(request.id)} className="rounded border px-3 py-2 text-sm disabled:opacity-50">{t.cancelRequest}</button>}</div></div>)}</div>}</section>}
- {payRow&&<section className="rounded-xl border border-emerald-200 bg-emerald-50 p-4"><div className="mb-3 flex justify-between"><h3 className="font-bold">{t.pay} · {payRow.student_number} · {payRow.label}</h3><button onClick={()=>setPayRow(null)}>{t.cancel}</button></div><form onSubmit={submitPayment} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{field(t.amount,payment.amount,v=>setPayment({...payment,amount:v}),"number")}{field(t.date,payment.payment_date,v=>setPayment({...payment,payment_date:v}),"date")}{(policyOptions.payment_methods??[]).length===0&&<p role="status" className="text-xs text-amber-700 md:col-span-2">{t.policyNotConfigured}</p>}<label className="text-sm">{t.method}<select required value={(policyOptions.payment_methods??[]).some(option=>option.value===payment.payment_method)?payment.payment_method:""} onChange={e=>setPayment({...payment,payment_method:e.target.value})} className="mt-1 w-full rounded-lg border p-2"><option value="">{t.choosePaymentMethod}</option>{(policyOptions.payment_methods??[]).map(option=><option key={option.value} value={option.value}>{policyLabel(option)}</option>)}</select></label>{field(t.reference,payment.reference_number,v=>setPayment({...payment,reference_number:v}),"text",false)}<button disabled={busy||!payment.payment_method} className="rounded bg-[#10294b] px-4 py-2 text-white disabled:opacity-50">{t.pay}</button></form></section>}
+ {payRow&&<section className="rounded-xl border border-emerald-200 bg-emerald-50 p-4"><div className="mb-3 flex justify-between"><h3 className="font-bold">{t.pay} · {payRow.student_number} · {payRow.label}</h3><button disabled={busy||recovering} onClick={()=>setPayRow(null)}>{t.cancel}</button></div>{pendingKeys.includes(payRow.installment_id)&&!recovered&&<div className="mb-3 rounded border border-amber-400 bg-amber-50 p-3"><p>{recoveryText("A previous payment request is pending reconciliation. Do not collect again before checking its receipt.","داواکاریی پارەدانی پێشوو پێویستی بە یەکخستنەوە هەیە. پێش پشکنینی پسووڵە دووبارە پارە وەرمەگرە.","طلب دفع سابق بانتظار التسوية. لا تحصّل مجدداً قبل التحقق من إيصاله.")}</p><button type="button" disabled={recovering||busy} onClick={()=>void checkRecovery()} className="mt-2 rounded border p-2">{recoveryText("Check previous request","پشکنینی داواکاریی پێشوو","التحقق من الطلب السابق")}</button></div>}
+ {recovered?<div className="space-y-3 rounded border border-emerald-400 bg-white p-3"><p className="font-bold">{recoveryText("Previous receipt confirmed in the register","پسووڵەی پێشوو لە تۆماردا پشتڕاست کرایەوە","تم تأكيد الإيصال السابق في السجل")}</p><p><bdi>{recovered.receipt_number} · {recovered.amount} {recovered.currency} · {recovered.payment_date} · {recovered.payment_method} · {recovered.reference_number||"—"}</bdi></p><button type="button" onClick={()=>{const win=window.open("","_blank");void printReceipt(recovered.id,win);}} className="rounded border p-2">{t.print}</button><button type="button" disabled={busy||recovering} className="ms-2 rounded border p-2" onClick={()=>{clearPending(payRow.installment_id);setRecovered(null);setPayRow(null);void load();}}>{recoveryText("Acknowledge receipt and close this request","پسووڵەکە پشتڕاست بکەرەوە و داواکارییەکە دابخە","أقرّ بالإيصال وأغلق هذا الطلب")}</button><p className="text-sm">{recoveryText("After checking this receipt, open the updated installment again only for a genuinely separate payment.","دوای پشکنینی پسووڵەکە، قسطی نوێکراوە تەنها بۆ پارەدانی جیاواز بکەرەوە.","بعد التحقق من هذا الإيصال، افتح القسط المحدّث مجدداً فقط لدفع منفصل فعلاً.")}</p></div>:<form onSubmit={submitPayment} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{field(t.amount,payment.amount,v=>setPayment({...payment,amount:v}),"number")}{field(recoveryText("Payment date (UTC)","بەرواری پارەدان (UTC)","تاريخ الدفع (UTC)"),payment.payment_date,v=>setPayment({...payment,payment_date:v}),"date")}{(policyOptions.payment_methods??[]).length===0&&<p role="status" className="text-xs text-amber-700 md:col-span-2">{t.policyNotConfigured}</p>}<label className="text-sm">{t.method}<select required value={(policyOptions.payment_methods??[]).some(option=>option.value===payment.payment_method)?payment.payment_method:""} onChange={e=>setPayment({...payment,payment_method:e.target.value})} className="mt-1 w-full rounded-lg border p-2"><option value="">{t.choosePaymentMethod}</option>{(policyOptions.payment_methods??[]).map(option=><option key={option.value} value={option.value}>{policyLabel(option)}</option>)}</select></label>{field(t.reference,payment.reference_number,v=>setPayment({...payment,reference_number:v}),"text",false)}<button disabled={busy||recovering||!payment.payment_method} className="rounded bg-[#10294b] px-4 py-2 text-white disabled:opacity-50">{t.pay}</button></form>}</section>}
  </div>;
 }
