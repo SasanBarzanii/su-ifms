@@ -22,17 +22,29 @@ export function registryMeta(page: number, count: number | null, length: number)
   return { page, page_size: registryPageSize, total, has_more: page * registryPageSize < total };
 }
 export type RegistryMeta = ReturnType<typeof registryMeta>;
-export async function fetchRegistryOptions<T>(url: string, field: string): Promise<T[]> {
+export async function fetchRegistryOptions<T>(url: string, field: string, signal?: AbortSignal): Promise<T[]> {
   const results: T[] = [];
   let page = 1;
+  let expectedTotal: number | undefined;
   for (;;) {
     const target = `${url}${url.includes("?") ? "&" : "?"}page=${page}`;
-    const response = await fetch(target, {cache:"no-store"});
+    const response = await fetch(target, {cache:"no-store", ...(signal ? {signal} : {})});
     const data = await response.json();
-    if (!response.ok || !Array.isArray(data[field])) throw new Error("Unable to load registry options.");
+    if (!response.ok || !Array.isArray(data[field]) || data.pagination?.page !== page ||
+        !Number.isSafeInteger(data.pagination.total) || data.pagination.total < 0 ||
+        !Number.isSafeInteger(data.pagination.page_size) || data.pagination.page_size <= 0) {
+      throw new Error("Unable to load registry options.");
+    }
+    const total: number = data.pagination.total;
+    const size: number = data.pagination.page_size;
+    if ((expectedTotal !== undefined && total !== expectedTotal) ||
+        size !== registryPageSize || data[field].length !== Math.min(size, Math.max(0,total-(page-1)*size)) ||
+        data.pagination.has_more !== (page*size<total)) {
+      throw new Error("Unable to load registry options.");
+    }
+    expectedTotal = total;
     results.push(...data[field]);
-    if (!data.pagination?.has_more) return results;
-    if (!data[field].length || data.pagination.page !== page) throw new Error("Unable to load registry options.");
+    if (!data.pagination.has_more) return results;
     page += 1;
   }
 }

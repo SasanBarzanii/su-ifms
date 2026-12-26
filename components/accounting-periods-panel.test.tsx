@@ -695,3 +695,21 @@ describe("Accounting Periods translation", () => {
     expect(markup).not.toContain("upstream");
   });
 });
+
+describe("Accounting period register pagination", () => {
+  it("exposes page navigation beyond 1000 records, total and filters in every language", () => {
+    for (const language of ["EN","KU","AR"]) {
+      const html = renderRegister({
+        language,
+        onFilter: () => {},
+        onPage: () => {},
+        pagination: {page:20,page_size:50,total:1001,has_more:true}
+      });
+      expect(html).toContain("1001");
+      expect(html).toContain('name="financial_year"');
+      expect(html).toContain('name="status"');
+      expect(html).toContain('name="q"');
+      expect(html).not.toContain('disabled="">'+(language==="KU"?"دواتر":language==="AR"?"التالي":"Next"));
+    }
+  });
+});

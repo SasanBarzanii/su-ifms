@@ -1,8 +1,9 @@
 "use client";
 
 import { useAccountingUi } from "@/components/accounting-ui-language";
+import BudgetRegisterPicker from "@/components/budget-register-picker";
 import OperationalRegistryPager from "@/components/operational-registry-pager";
-import type {RegistryMeta} from "@/src/lib/operational-registry";
+import {fetchRegistryOptions, type RegistryMeta} from "@/src/lib/operational-registry";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 type BudgetLine = {
@@ -128,7 +129,7 @@ export function BudgetManagementRegister({
 }
 
 export default function BudgetManagementPanel({ canView, canEdit }: { canView: boolean; canEdit: boolean }) {
-  const { t } = useAccountingUi();
+  const { t, language } = useAccountingUi();
   const [pagination,setPagination]=useState<RegistryMeta>();
   const [query,setQuery]=useState({page:"1",financial_year:"",account_id:""});
   const [lines, setLines] = useState<BudgetLine[]>([]);
@@ -163,12 +164,8 @@ export default function BudgetManagementPanel({ canView, canEdit }: { canView: b
   useEffect(() => {
     if (!canEdit) return;
     let active = true;
-    void fetch("/api/budget/accounts", { cache: "no-store" })
-      .then(async (response) => {
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Unable to load eligible accounts.");
-        if (active) setAccounts(data.accounts ?? []);
-      })
+    void fetchRegistryOptions<BudgetAccount>("/api/budget/accounts", "accounts")
+      .then((items) => { if (active) setAccounts(items); })
       .catch((cause) => {
         if (active) setError(cause instanceof Error ? cause.message : "Unable to load eligible accounts.");
       });
@@ -233,15 +230,10 @@ export default function BudgetManagementPanel({ canView, canEdit }: { canView: b
                 onChange={(event) => setFinancialYear(event.target.value)}
                 className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" />
             </label>
-            <label className="text-sm font-medium text-slate-700 sm:col-span-1">{t("Account")}
-              <select required value={accountId} onChange={(event) => setAccountId(event.target.value)}
-                className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2">
-                <option value="">{t("Select an eligible account")}</option>
-                {accounts.map((account) => <option key={account.account_id} value={account.account_id}>
-                  {account.account_code} · {account.account_name} ({account.account_type})
-                </option>)}
-              </select>
-            </label>
+            <BudgetRegisterPicker label={t("Account")} language={language}
+              value={accountId} onChange={setAccountId} required disabled={saving}
+              options={accounts.map(account => ({id:account.account_id,label:`${account.account_code} · ${account.account_name} (${account.account_type})`}))}
+              className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2"/>
             <label className="text-sm font-medium text-slate-700">{t("Planned amount")}
               <input required inputMode="decimal" value={plannedAmount} onChange={(event) => setPlannedAmount(event.target.value)}
                 placeholder="0.00" className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 font-mono" />

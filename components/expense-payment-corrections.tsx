@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useCallback, useState, type FormEvent } from "react";
 import { expenseCorrectionCopy } from "@/src/lib/expense-correction-copy";
+import { useDatedPolicyOptions } from "@/src/lib/use-dated-policy-options";
+import { normalizeExpensePolicyOptions } from "@/src/lib/expense-policy-options";
+import { opsPolicyLabel, opsText } from "@/src/lib/operations-copy";
 
 type Stage = "request" | "approve" | "reject" | "record" | "confirm" | "fail";
 type Action = Stage | "journal" | "replace";
-type Choice = { value: string; label?: string };
 type Correction = {
   id: string; mode: "recovery" | "reissue"; amount: string; reason: string; reference: string; policy_version: number;
   stage: Stage; decision_reference: string | null; execution_reference: string | null; execution_date: string | null;
@@ -27,9 +29,9 @@ const button = "rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs f
 const input = "mt-1 block w-full min-w-0 rounded border border-slate-300 bg-white p-2";
 
 export function ExpensePaymentCorrections({
-  expenseId, paymentId, currency, paymentMethods, language, onPaymentChanged,
+  expenseId, paymentId, currency, language, onPaymentChanged,
 }: {
-  expenseId: string; paymentId: string; currency: string; paymentMethods: Choice[];
+  expenseId: string; paymentId: string; currency: string;
   language?: string; onPaymentChanged: () => Promise<void>;
 }) {
   const t = expenseCorrectionCopy[language as keyof typeof expenseCorrectionCopy] ?? expenseCorrectionCopy.EN;
@@ -38,6 +40,13 @@ export function ExpensePaymentCorrections({
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<Form | null>(null);
   const [error, setError] = useState("");
+  const [effectiveOn, setEffectiveOn] = useState("");
+  const [method, setMethod] = useState("");
+  const policy = useDatedPolicyOptions("/api/expenses/policy-options", effectiveOn, form?.action === "replace", normalizeExpensePolicyOptions);
+  const paymentMethods = policy.options?.payment_methods ?? [];
+  const replacementReady = !!policy.options && paymentMethods.some(option => option.value === method);
+  const clearPaymentPolicy = () => { policy.invalidate(); setEffectiveOn(""); setMethod(""); };
+
   const endpoint = "/api/expenses/" + expenseId + "/payments/" + paymentId + "/corrections";
   const message = useCallback((code: unknown) => typeof code === "string" && Object.hasOwn(t.errors, code)
     ? t.errors[code as keyof typeof t.errors] : t.errors.expense_correction_failure, [t]);
@@ -57,8 +66,9 @@ export function ExpensePaymentCorrections({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!form || busy) return;
+    if (!form || busy || (form.action === "replace" && !replacementReady)) return;
     const fields = Object.fromEntries(new FormData(event.currentTarget));
+    if (form.action === "replace" && (fields.effective_on !== effectiveOn || fields.method !== method)) return;
     setBusy(true);
     setError("");
     try {
@@ -66,7 +76,7 @@ export function ExpensePaymentCorrections({
         body: JSON.stringify({ ...fields, ...form, currency }) });
       const data = await response.json();
       if (!response.ok) { setError(message(data.error)); return; }
-      setForm(null);
+      setForm(null); clearPaymentPolicy();
       await load(form.action === "request" ? 0 : offset);
       if (form.action === "replace") await onPaymentChanged();
     } catch {
@@ -84,7 +94,7 @@ export function ExpensePaymentCorrections({
       {error && <p role="alert" className="rounded bg-red-50 p-2 text-red-800">{error}</p>}
       {!page && busy && <p role="status">{t.loading}</p>}
       {page?.can_request && !form && <button type="button" className={button} disabled={busy}
-        onClick={() => setForm({ action: "request", request_key: crypto.randomUUID() })}>{t.request}</button>}
+        onClick={() => { clearPaymentPolicy(); setForm({ action: "request", request_key: crypto.randomUUID() }); }}>{t.request}</button>}
       {form && <form onSubmit={submit} className="space-y-2 rounded border border-slate-300 bg-white p-3">
         <p className="font-semibold">{t[form.action]}</p>
         {form.action === "request" && <>
@@ -97,21 +107,24 @@ export function ExpensePaymentCorrections({
           <input dir="ltr" className={input} name="amount" inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,2})?" required />
         </label>}
         {date && <label className="block">{form.action === "journal" ? t.optionalDate : t.date}
-          <input dir="ltr" type="date" className={input} name="effective_on" required={form.action !== "journal"} />
+          <input dir="ltr" type="date" className={input} name="effective_on" required={form.action !== "journal"} value={effectiveOn} onChange={e => { policy.invalidate(); setEffectiveOn(e.target.value); setMethod(""); }} />
         </label>}
         {form.action === "replace" && <label className="block">{t.method}
-          <select className={input} name="method" required>
+          <select className={input} name="method" required value={method} onChange={e=>setMethod(e.target.value)} disabled={busy||!paymentMethods.length}>
             <option value="">{t.select}</option>
-            {paymentMethods.map(option => <option key={option.value} value={option.value}>{option.label ?? option.value}</option>)}
+            {paymentMethods.map(option => <option key={option.value} value={option.value}>{opsPolicyLabel(language,option)}</option>)}
           </select>
+          {policy.loading && <span role="status">{opsText(language,"Loading approved policy options…")}</span>}
+          {effectiveOn && policy.unavailable && <span role="alert">{opsText(language,"Unable to load approved expense policy.")}</span>}
+          {policy.options && !paymentMethods.length && <span role="status">{t.errors.expense_policy_required}</span>}
         </label>}
         {form.action !== "journal" && <label className="block">{t.evidence}
           <input className={input} name="reference" maxLength={form.action === "replace" ? 100 : 160} required />
         </label>}
         {["record", "confirm", "replace"].includes(form.action) && <p className="text-slate-600">{t.boundary}</p>}
         <div className="flex flex-wrap gap-2">
-          <button className={button} disabled={busy || (form.action === "replace" && paymentMethods.length === 0)}>{t.save}</button>
-          <button type="button" className={button} disabled={busy} onClick={() => {setForm(null); setError("");}}>{t.cancel}</button>
+          <button className={button} disabled={busy || (form.action === "replace" && !replacementReady)}>{t.save}</button>
+          <button type="button" className={button} disabled={busy} onClick={() => {setForm(null); clearPaymentPolicy(); setError("");}}>{t.cancel}</button>
         </div>
       </form>}
       {page?.corrections.length === 0 && <p>{t.empty}</p>}
@@ -137,7 +150,7 @@ export function ExpensePaymentCorrections({
             const allowed = { approve: row.can_decide, reject: row.can_decide, record: row.can_record,
               confirm: row.can_confirm, fail: row.can_confirm, journal: row.can_journal, replace: row.can_replace };
             return allowed[action] && <button key={action} type="button" className={button} disabled={busy || !!form}
-              onClick={() => setForm({ action, correction_id: row.id })}>{t[action]}</button>;
+              onClick={() => { clearPaymentPolicy(); setForm({ action, correction_id: row.id }); }}>{t[action]}</button>;
           })}
         </div>
       </article>)}

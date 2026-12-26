@@ -13,6 +13,8 @@ import {
 import { accountingPeriodMessage, accountingPeriodText, type AccountingPeriodText } from "@/src/lib/accounting-period-copy";
 import { auditActionLabel, auditDescriptionLabel } from "@/src/lib/audit-display";
 import { workspaceCount, workspaceDate, workspaceTimestamp } from "@/src/lib/workspace-format";
+import OperationalRegistryPager from "@/components/operational-registry-pager";
+import type { RegistryMeta } from "@/src/lib/operational-registry";
 import { workspaceLanguage } from "@/src/lib/workspace-navigation";
 
 type AccountingPeriod = {
@@ -29,6 +31,7 @@ export type PeriodListState = {
   loading: boolean;
   error: string;
   requestVersion: number;
+  pagination?: RegistryMeta;
 };
 
 type PeriodListAction =
@@ -37,6 +40,7 @@ type PeriodListAction =
       type: "request-succeeded";
       requestVersion: number;
       periods: AccountingPeriod[];
+      pagination?: RegistryMeta;
     }
   | {
       type: "request-failed";
@@ -64,13 +68,14 @@ export function periodListReducer(
   switch (action.type) {
     case "request-started":
       return action.requestVersion > state.requestVersion
-        ? { ...state, requestVersion: action.requestVersion }
+        ? { ...state, requestVersion: action.requestVersion, loading: true, error: "" }
         : state;
     case "request-succeeded":
       return action.requestVersion === state.requestVersion
         ? {
             ...state,
             periods: action.periods,
+            pagination: action.pagination,
             loading: false,
             error: "",
           }
@@ -210,6 +215,9 @@ type AccountingPeriodRegisterProps = {
   onToggleAuditHistory: (periodId: string) => void;
   auditHistoryHasMore?: boolean;
   onMoreAuditHistory?: (periodId:string)=>void;
+  pagination?: RegistryMeta;
+  onPage?: (page: number) => void;
+  onFilter?: (query: { financial_year: string; status: string; q: string }) => void;
 };
 
 type PeriodDraft = {
@@ -228,8 +236,14 @@ const EMPTY_PERIOD_DRAFT: PeriodDraft = {
   end_date: "",
 };
 
-async function fetchAccountingPeriods(): Promise<AccountingPeriod[]> {
-  const response = await fetch("/api/accounting/periods", {
+type PeriodQuery = { page: number; financial_year: string; status: string; q: string };
+
+async function fetchAccountingPeriods(query: PeriodQuery): Promise<{periods: AccountingPeriod[]; pagination: RegistryMeta}> {
+  const params = new URLSearchParams({ page: String(query.page) });
+  if (query.financial_year) params.set("financial_year", query.financial_year);
+  if (query.status) params.set("status", query.status);
+  if (query.q) params.set("q", query.q);
+  const response = await fetch("/api/accounting/periods?" + params, {
     cache: "no-store",
   });
   const data = await response.json();
@@ -238,7 +252,10 @@ async function fetchAccountingPeriods(): Promise<AccountingPeriod[]> {
     throw new Error(data.error || "Unable to load accounting periods.");
   }
 
-  return data.periods ?? [];
+  if (!Array.isArray(data.periods) || !data.pagination || data.pagination.page !== query.page) {
+    throw new Error("Unable to load accounting periods.");
+  }
+  return { periods: data.periods, pagination: data.pagination };
 }
 
 async function fetchAccountingPeriodAuditHistory(
@@ -326,7 +343,7 @@ export function AccountingPeriodRegister({
   onReopenPeriod,
   onDraftChange,
   onToggleAuditHistory,
-  auditHistoryHasMore,onMoreAuditHistory,
+  auditHistoryHasMore,onMoreAuditHistory,pagination,onPage,onFilter,
 }: AccountingPeriodRegisterProps) {
   const t = (key: AccountingPeriodText) => accountingPeriodText(key, language);
   const message = (value: string, fallback: AccountingPeriodText) => accountingPeriodMessage(value, fallback, language);
@@ -464,6 +481,19 @@ export function AccountingPeriodRegister({
         </p>
       )}
 
+      {onFilter && <form className="flex flex-wrap items-end gap-3" onSubmit={event => {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        onFilter({financial_year: String(fields.get("financial_year") ?? ""), status: String(fields.get("status") ?? ""), q: String(fields.get("q") ?? "")});
+      }}>
+        <label className="text-sm">{t("Financial Year")}<input name="financial_year" min={1} max={9999} type="number" className="mt-1 block w-full rounded border p-2" /></label>
+        <label className="text-sm">{t("Status")}<select name="status" className="mt-1 block w-full rounded border p-2">
+          <option value="">{t("All statuses")}</option>
+          <option value="open">{t("open")}</option><option value="closed">{t("closed")}</option><option value="locked">{t("locked")}</option>
+        </select></label>
+        <label className="text-sm">{t("Period name search")}<input name="q" maxLength={80} className="mt-1 block w-full rounded border p-2" /></label>
+        <button disabled={loading || creating || closingPeriodId !== null || lockingPeriodId !== null || reopeningPeriodId !== null} className="rounded border p-2 disabled:opacity-50">{t("Filter periods")}</button>
+      </form>}
       {loading ? (
         <div className="rounded-xl border border-slate-200 bg-white p-12 text-center">
           {t("Loading accounting periods...")}
@@ -627,6 +657,7 @@ export function AccountingPeriodRegister({
           </table>
         </div>
       )}
+      {onPage && <OperationalRegistryPager meta={pagination} onPage={onPage} loading={loading || creating || closingPeriodId !== null || lockingPeriodId !== null || reopeningPeriodId !== null} language={language}/>}
     </section>
   );
 }
@@ -649,6 +680,7 @@ export default function AccountingPeriodsPanel({
     INITIAL_PERIOD_LIST_STATE
   );
   const periodListRequestVersion = useRef(0);
+  const [query, setQuery] = useState<PeriodQuery>({page: 1, financial_year: "", status: "", q: ""});
   const [creating, setCreating] = useState(false);
   const [closingPeriodId, setClosingPeriodId] = useState<string | null>(null);
   const [lockingPeriodId, setLockingPeriodId] = useState<string | null>(null);
@@ -670,11 +702,12 @@ export default function AccountingPeriodsPanel({
     dispatchPeriodList({ type: "request-started", requestVersion });
 
     try {
-      const currentPeriods = await fetchAccountingPeriods();
+      const result = await fetchAccountingPeriods(query);
       dispatchPeriodList({
         type: "request-succeeded",
         requestVersion,
-        periods: currentPeriods,
+        periods: result.periods,
+        pagination: result.pagination,
       });
     } catch (err) {
       console.error("Accounting periods loading error:", err);
@@ -687,7 +720,7 @@ export default function AccountingPeriodsPanel({
             : "Unable to load accounting periods.",
       });
     }
-  }, []);
+  }, [query]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -791,6 +824,7 @@ export default function AccountingPeriodsPanel({
       });
       setCloseSuccess(data.message || "Accounting period closed.");
       dispatchAuditHistory({ type: "period-closed", periodId });
+      await refreshPeriods();
     } catch (err) {
       console.error("Accounting period close request failed.");
       setCloseError(
@@ -820,6 +854,7 @@ export default function AccountingPeriodsPanel({
       });
       setLockSuccess(data.message || "Accounting period locked.");
       dispatchAuditHistory({ type: "period-locked", periodId });
+      await refreshPeriods();
     } catch (err) {
       console.error("Accounting period lock request failed.");
       setLockError(
@@ -863,6 +898,15 @@ export default function AccountingPeriodsPanel({
       periods={periodList.periods}
       loading={periodList.loading}
       error={periodList.error}
+      pagination={periodList.pagination}
+      onPage={page => {
+        dispatchPeriodList({type:"request-started",requestVersion:++periodListRequestVersion.current});
+        setQuery(current => ({...current, page}));
+      }}
+      onFilter={filter => {
+        dispatchPeriodList({type:"request-started",requestVersion:++periodListRequestVersion.current});
+        setQuery({page: 1, ...filter});
+      }}
       canCreate={canCreate}
       canClose={canClose}
       canReopen={canReopen}

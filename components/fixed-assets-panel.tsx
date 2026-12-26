@@ -3,20 +3,14 @@
 import { opsDirection, opsError, opsLocale, opsPolicyLabel, opsStatus, opsText } from "@/src/lib/operations-copy";
 
 import AssetLifecyclePanel from "@/components/asset-lifecycle-panel";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import OperationalRegistryPager from "@/components/operational-registry-pager";
+import { createAssetRegisterLoader, initialAssetRegister, type Asset, type AssetRegisterQuery } from "@/src/lib/fixed-asset-register";
+import { localCalendarDate } from "@/src/lib/calendar-date";
 
 type AssetPolicyOption = { value:string; label?:string; label_en?:string; label_ku?:string; label_ar?:string };
 type AssetPolicy = { categories:AssetPolicyOption[]; currencies:AssetPolicyOption[]; useful_life_months:number[]; residual_value_max_percent?:number|null; require_supporting_document?:boolean|null };
 
-type Asset = {
-  id: string; asset_tag: string; asset_name: string; category: string;
-  description: string | null; serial_number: string | null; acquisition_date: string;
-  depreciation_start_date: string; acquisition_cost: string; residual_value: string;
-  useful_life_months: number; currency_code: string; location: string | null;
-  custodian_name: string | null; supporting_document_reference?:string|null; status: string; disposal_date: string | null;
-  disposal_proceeds: string | null; disposal_reason: string | null;
-  monthly_depreciation: string; accumulated_depreciation: string; net_book_value: string;
-};
 
 function normalizeAssetPolicy(value:unknown):AssetPolicy {
   const source=value&&typeof value==="object"?value as Partial<AssetPolicy>:{};
@@ -29,7 +23,7 @@ function normalizeAssetPolicy(value:unknown):AssetPolicy {
   };
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = localCalendarDate;
 const emptyForm = () => ({
   asset_tag: "", asset_name: "", category: "", description: "", serial_number: "",
   acquisition_date: today(), depreciation_start_date: today(), acquisition_cost: "",
@@ -42,17 +36,22 @@ export default function FixedAssetsPanel({
 }: {
   canView: boolean; canCreate: boolean; canEdit: boolean; canDispose: boolean; canViewAudit: boolean; canRequestLifecycle?:boolean; canApproveLifecycle?:boolean; language?:string;
 }) {
-  const [assets, setAssets] = useState<Asset[]>([]);
+  const [register, setRegister] = useState(() => initialAssetRegister({date:today(), search:"", page:1}, canView));
+  const [registerLoader] = useState(() => createAssetRegisterLoader(register.query, setRegister));
+  const {assets, query, pagination, loading, error:registerError} = register;
+  const [search, setSearch] = useState("");
+  const registerCopy = language === "KU" ? {search:"گەڕان بۆ موڵک بە تاگ یان ناو",empty:"هیچ موڵکێکی جێگیر لەگەڵ ئەم گەڕانەدا ناگونجێت.",asOf:"بەهای هەژمارکراو لە بەرواری",location:"شوێن دیاری نەکراوە",custodian:"بەرپرس دیاری نەکراوە"}
+    : language === "AR" ? {search:"البحث عن أصل بالرقم أو الاسم",empty:"لا توجد أصول ثابتة تطابق البحث.",asOf:"التقديرات كما في",location:"لم يحدد الموقع",custodian:"لم يحدد أمين العهدة"}
+    : {search:"Search assets by tag or name",empty:"No fixed assets match this search.",asOf:"Estimates as of",location:"No location",custodian:"Unassigned"};
   const [audit, setAudit] = useState<Record<string, {action:string;description:string;created_at:string}[]>>({});
   const [auditOpen, setAuditOpen] = useState("");
-  const [asOfDate, setAsOfDate] = useState(today());
-  const [loading, setLoading] = useState(canView);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [form, setForm] = useState(emptyForm());
   const [policyOptions,setPolicyOptions]=useState<AssetPolicy>({categories:[],currencies:[],useful_life_months:[]});
   const [policyLoadedFor,setPolicyLoadedFor]=useState("");
+  const editPolicyRequest=useRef<AbortController | undefined>(undefined);
   const [editPolicyOptions,setEditPolicyOptions]=useState<AssetPolicy>({categories:[],currencies:[],useful_life_months:[]});
   const policyLoading=policyLoadedFor!==form.acquisition_date;
   const policyCopy=language==="KU"?{category:"هاوپۆل",selectCategory:"هاوپۆلی پەسەندکراو هەڵبژێرە",usefulLife:"ماوەی بەسوود (مانگ)",selectLife:"ماوەی بەسوودی پەسەندکراو هەڵبژێرە",currency:"دراو",selectCurrency:"دراوی پەسەندکراو هەڵبژێرە",document:"ژمارەی بەڵگەی پشتگیریکەر",loading:"بارکردنی سیاسەتی پەسەندکراوی موڵک…",missing:"سیاسەتی پەسەندکراوی موڵک بۆ ئەم بەرواری کڕینە ڕێکنەخراوە. پێش تۆمارکردنی موڵکی نوێ، هاوپۆل و دراو و ماوەی بەسوود لە ڕێکخستنی دامەزراوەیی دیاری و پەسەند بکە."}:language==="AR"?{category:"الفئة",selectCategory:"اختر فئة معتمدة",usefulLife:"العمر الإنتاجي (بالأشهر)",selectLife:"اختر عمراً إنتاجياً معتمداً",currency:"العملة",selectCurrency:"اختر عملة معتمدة",document:"مرجع المستند الداعم",loading:"جارٍ تحميل سياسة الأصول المعتمدة…",missing:"لا توجد سياسة أصول معتمدة لهذا التاريخ. اعتمد فئات الأصول والعملات ومدد العمر الإنتاجي في الإعدادات المؤسسية قبل تسجيل أصول جديدة."}:{category:"Category",selectCategory:"Select an approved category",usefulLife:"Useful life (months)",selectLife:"Select an approved useful life",currency:"Currency",selectCurrency:"Select an approved currency",document:"Supporting document reference",loading:"Loading approved asset policy…",missing:"An approved asset policy is not configured for this acquisition date. Configure and approve asset categories, currencies and useful-life options in Settings & Users → Institutional Configuration before registering new assets."};
@@ -60,45 +59,35 @@ export default function FixedAssetsPanel({
   const [editing, setEditing] = useState<Asset | null>(null);
   const [editForm, setEditForm] = useState({ asset_name: "", category: "", description: "", serial_number: "", location: "", custodian_name: "" });
 
-  const load = useCallback(async (date = asOfDate) => {
-    if (!canView) return;
-    setLoading(true);
-    setError("");
-    try {
-      const response = await fetch("/api/assets?as_of_date=" + encodeURIComponent(date), { cache: "no-store" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Unable to load fixed assets.");
-      setAssets(data.assets ?? []);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to load fixed assets.");
-    } finally {
-      setLoading(false);
-    }
-  }, [asOfDate, canView]);
+  const load = useCallback(async (next?: AssetRegisterQuery) => {
+    if (canView) await registerLoader.load(next);
+  }, [registerLoader, canView]);
 
   useEffect(() => {
     const date=form.acquisition_date;
+    const controller=new AbortController();
     const timeoutId=window.setTimeout(()=>{void (async()=>{
+      if(!canView||!canCreate)return;
       try{
-        const response=await fetch("/api/assets/policy-options?date="+encodeURIComponent(date),{cache:"no-store"});
+        const response=await fetch("/api/assets/policy-options?date="+encodeURIComponent(date),{cache:"no-store",signal:controller.signal});
         const data=await response.json();
         if(!response.ok)throw new Error(data.error||"Unable to load approved asset policy.");
-        setPolicyOptions(normalizeAssetPolicy(data.policyOptions));
+        if(!controller.signal.aborted)setPolicyOptions(normalizeAssetPolicy(data.policyOptions));
       }catch(cause){
-        setPolicyOptions({categories:[],currencies:[],useful_life_months:[]});
-        setError(cause instanceof Error?cause.message:"Unable to load approved asset policy.");
-      }finally{setPolicyLoadedFor(date);}
+        if(!controller.signal.aborted){setPolicyOptions({categories:[],currencies:[],useful_life_months:[]});setError(cause instanceof Error?cause.message:"Unable to load approved asset policy.");}
+      }finally{if(!controller.signal.aborted)setPolicyLoadedFor(date);}
     })();},0);
-    return()=>window.clearTimeout(timeoutId);
-  },[form.acquisition_date]);
+    return()=>{window.clearTimeout(timeoutId);controller.abort();};
+  },[form.acquisition_date,canView,canCreate]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => { void load(); }, 0);
-    return () => window.clearTimeout(timeoutId);
-  }, [load]);
+    return () => { window.clearTimeout(timeoutId); registerLoader.invalidate(); };
+  }, [load, registerLoader]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if(policyLoading||!policyOptions.categories.some(option=>option.value===form.category)||!policyOptions.currencies.some(option=>option.value===form.currency_code)||!policyOptions.useful_life_months.includes(Number(form.useful_life_months)))return;
     setSaving(true); setError(""); setNotice("");
     try {
       const response = await fetch("/api/assets", {
@@ -116,14 +105,18 @@ export default function FixedAssetsPanel({
   }
 
   async function beginEdit(asset:Asset) {
+    editPolicyRequest.current?.abort();
+    const controller=new AbortController();
+    editPolicyRequest.current=controller;
+    setEditPolicyOptions({categories:[],currencies:[],useful_life_months:[]});
     setEditing(asset);
     setEditForm({asset_name:asset.asset_name,category:asset.category,description:asset.description??"",serial_number:asset.serial_number??"",location:asset.location??"",custodian_name:asset.custodian_name??""});
     try{
-      const response=await fetch("/api/assets/policy-options?date="+encodeURIComponent(asset.acquisition_date),{cache:"no-store"});
+      const response=await fetch("/api/assets/policy-options?date="+encodeURIComponent(asset.acquisition_date),{cache:"no-store",signal:controller.signal});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||"Unable to load asset policy options.");
-      setEditPolicyOptions(normalizeAssetPolicy(data.policyOptions));
-    }catch(cause){setError(cause instanceof Error?cause.message:"Unable to load asset policy options.");}
+      if(!controller.signal.aborted)setEditPolicyOptions(normalizeAssetPolicy(data.policyOptions));
+    }catch(cause){if(!controller.signal.aborted)setError(cause instanceof Error?cause.message:"Unable to load asset policy options.");}
   }
 
   async function saveEdit(event: FormEvent<HTMLFormElement>) {
@@ -174,14 +167,15 @@ export default function FixedAssetsPanel({
       </div>
       <div className="flex items-end gap-2">
         <label className="text-xs text-slate-500">{opsText(language, "Depreciation as of")}
-          <input type="date" value={asOfDate} onChange={(event) => setAsOfDate(event.target.value)}
+          <input type="date" value={query.date} onChange={(event) => void load({...query,date:event.target.value,page:1})}
             className="mt-1 block rounded-md border border-slate-300 px-2 py-1.5 text-sm text-slate-700" />
         </label>
-        <button type="button" onClick={() => void load(asOfDate)} disabled={loading}
+        <button type="button" onClick={() => void load()} disabled={loading}
           className="rounded-md border px-3 py-2 text-xs font-semibold disabled:opacity-50">{opsText(language, "Refresh")}</button>
       </div>
     </header>
 
+    {registerError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{opsError(language, registerError, "Unable to retrieve fixed assets.")}</p>}
     {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{opsError(language, error, "Unable to complete action.")}</p>}
     {notice && <p role="status" aria-live="polite" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{notice === "Fixed asset record created." ? opsText(language, "Fixed asset record created.") : opsText(language, "Fixed asset details updated.")}</p>}
 
@@ -191,14 +185,14 @@ export default function FixedAssetsPanel({
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label className="text-sm">{opsText(language, "Asset tag")}<input required maxLength={50} value={form.asset_tag} onChange={e=>setForm({...form,asset_tag:e.target.value})} className="mt-1 w-full rounded-md border p-2"/></label>
         <label className="text-sm">{opsText(language, "Asset name")}<input required maxLength={200} value={form.asset_name} onChange={e=>setForm({...form,asset_name:e.target.value})} className="mt-1 w-full rounded-md border p-2"/></label>
-        <label className="text-sm">{policyCopy.category}<select required value={form.category} onChange={e=>setForm({...form,category:e.target.value})} className="mt-1 w-full rounded-md border p-2"><option value="">{policyCopy.selectCategory}</option>{policyOptions.categories.map(x=><option key={x.value} value={x.value}>{optionLabel(x)}</option>)}</select></label>
+        <label className="text-sm">{policyCopy.category}<select required disabled={policyLoading} value={form.category} onChange={e=>setForm({...form,category:e.target.value})} className="mt-1 w-full rounded-md border p-2"><option value="">{policyCopy.selectCategory}</option>{policyOptions.categories.map(x=><option key={x.value} value={x.value}>{optionLabel(x)}</option>)}</select></label>
         <label className="text-sm">{opsText(language, "Serial number")}<input maxLength={100} value={form.serial_number} onChange={e=>setForm({...form,serial_number:e.target.value})} className="mt-1 w-full rounded-md border p-2"/></label>
-        <label className="text-sm">{opsText(language, "Acquisition date")}<input required type="date" value={form.acquisition_date} onChange={e=>setForm({...form,acquisition_date:e.target.value})} className="mt-1 w-full rounded-md border p-2"/></label>
+        <label className="text-sm">{opsText(language, "Acquisition date")}<input required type="date" value={form.acquisition_date} onChange={e=>setForm({...form,acquisition_date:e.target.value,category:"",currency_code:"",useful_life_months:""})} className="mt-1 w-full rounded-md border p-2"/></label>
         <label className="text-sm">{opsText(language, "Depreciation start date")}<input required type="date" value={form.depreciation_start_date} onChange={e=>setForm({...form,depreciation_start_date:e.target.value})} className="mt-1 w-full rounded-md border p-2"/></label>
         <label className="text-sm">{opsText(language, "Acquisition cost")}<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,2})?" value={form.acquisition_cost} onChange={e=>setForm({...form,acquisition_cost:e.target.value})} className="mt-1 w-full rounded-md border p-2 font-mono"/></label>
         <label className="text-sm">{opsText(language, "Residual value")}<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,2})?" value={form.residual_value} onChange={e=>setForm({...form,residual_value:e.target.value})} className="mt-1 w-full rounded-md border p-2 font-mono"/></label>
-        <label className="text-sm">{policyCopy.usefulLife}<select required value={form.useful_life_months} onChange={e=>setForm({...form,useful_life_months:e.target.value})} className="mt-1 w-full rounded-md border p-2"><option value="">{policyCopy.selectLife}</option>{policyOptions.useful_life_months.map(x=><option key={x} value={String(x)}>{x}</option>)}</select></label>
-        <label className="text-sm">{policyCopy.currency}<select required value={form.currency_code} onChange={e=>setForm({...form,currency_code:e.target.value})} className="mt-1 w-full rounded-md border p-2"><option value="">{policyCopy.selectCurrency}</option>{policyOptions.currencies.map(x=><option key={x.value} value={x.value}>{optionLabel(x)}</option>)}</select></label>
+        <label className="text-sm">{policyCopy.usefulLife}<select required disabled={policyLoading} value={form.useful_life_months} onChange={e=>setForm({...form,useful_life_months:e.target.value})} className="mt-1 w-full rounded-md border p-2"><option value="">{policyCopy.selectLife}</option>{policyOptions.useful_life_months.map(x=><option key={x} value={String(x)}>{x}</option>)}</select></label>
+        <label className="text-sm">{policyCopy.currency}<select required disabled={policyLoading} value={form.currency_code} onChange={e=>setForm({...form,currency_code:e.target.value})} className="mt-1 w-full rounded-md border p-2"><option value="">{policyCopy.selectCurrency}</option>{policyOptions.currencies.map(x=><option key={x.value} value={x.value}>{optionLabel(x)}</option>)}</select></label>
         <label className="text-sm">{policyCopy.document}{policyOptions.require_supporting_document===true&&<span className="text-red-600"> *</span>}<input required={policyOptions.require_supporting_document===true} maxLength={500} value={form.supporting_document_reference} onChange={e=>setForm({...form,supporting_document_reference:e.target.value})} className="mt-1 w-full rounded-md border p-2"/></label>
         <label className="text-sm">{opsText(language, "Physical location")}<input maxLength={500} value={form.location} onChange={e=>setForm({...form,location:e.target.value})} className="mt-1 w-full rounded-md border p-2"/></label>
         <label className="text-sm">{opsText(language, "Custodian")}<input maxLength={200} value={form.custodian_name} onChange={e=>setForm({...form,custodian_name:e.target.value})} className="mt-1 w-full rounded-md border p-2"/></label>
@@ -219,16 +213,21 @@ export default function FixedAssetsPanel({
         <label className="text-sm">{opsText(language, "Custodian")}<input maxLength={200} value={editForm.custodian_name} onChange={e=>setEditForm({...editForm,custodian_name:e.target.value})} className="mt-1 w-full rounded border p-2"/></label>
         <label className="text-sm sm:col-span-2">{opsText(language, "Description")}<textarea maxLength={5000} rows={2} value={editForm.description} onChange={e=>setEditForm({...editForm,description:e.target.value})} className="mt-1 w-full rounded border p-2"/></label>
       </div>
-      <div className="flex gap-2"><button disabled={saving} className="rounded bg-[#10294b] px-4 py-2 text-sm text-white">{opsText(language, "Save details")}</button><button type="button" onClick={()=>setEditing(null)} className="rounded border px-4 py-2 text-sm">{opsText(language, "Cancel")}</button></div>
+      <div className="flex gap-2"><button disabled={saving} className="rounded bg-[#10294b] px-4 py-2 text-sm text-white">{opsText(language, "Save details")}</button><button type="button" onClick={()=>{editPolicyRequest.current?.abort();setEditing(null);}} className="rounded border px-4 py-2 text-sm">{opsText(language, "Cancel")}</button></div>
     </form>}
 
 
 
+    <form onSubmit={event=>{event.preventDefault();void load({...query,search:search.trim(),page:1});}} className="flex flex-wrap items-end gap-2">
+      <label className="text-sm text-slate-600">{registerCopy.search}<input type="search" value={search} maxLength={80} onChange={event=>setSearch(event.target.value)} className="mt-1 block max-w-full rounded-md border p-2"/></label>
+      <button type="submit" className="rounded-md border px-3 py-2 text-sm">{opsText(language,"Search")}</button>
+    </form>
+    {!loading&&!registerError&&pagination&&<p role="status" className="text-xs text-slate-600">{registerCopy.asOf} <bdi>{query.date}</bdi></p>}
     <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-      {loading?<p className="p-5 text-sm text-slate-500">{opsText(language, "Loading fixed asset register…")}</p>:assets.length===0?<p className="p-8 text-center text-sm text-slate-500">{opsText(language, "No fixed assets have been registered.")}</p>:<table className="w-full min-w-[1100px] text-start text-sm">
+      {loading?<p className="p-5 text-sm text-slate-500">{opsText(language, "Loading fixed asset register…")}</p>:registerError?null:assets.length===0?<p className="p-8 text-center text-sm text-slate-500">{query.search?registerCopy.empty:opsText(language, "No fixed assets have been registered.")}</p>:<table className="w-full min-w-[1100px] text-start text-sm">
         <thead><tr className="border-b bg-slate-50 text-slate-500"><th className="p-3">{opsText(language, "Asset")}</th><th className="p-3">{opsText(language, "Acquired")}</th><th className="p-3 text-right">{opsText(language, "Cost")}</th><th className="p-3 text-right">{opsText(language, "Monthly estimate")}</th><th className="p-3 text-right">{opsText(language, "Accumulated estimate")}</th><th className="p-3 text-right">{opsText(language, "Net book value")}</th><th className="p-3">{opsText(language, "Status")}</th><th className="p-3">{opsText(language, "Actions")}</th></tr></thead>
         <tbody>{assets.map(asset=><tr key={asset.id} className="border-b last:border-0 align-top">
-          <td className="p-3"><p className="font-semibold text-[#10294b]">{asset.asset_tag} · {asset.asset_name}</p><p className="text-xs text-slate-500"><bdi>{asset.category}</bdi> · {asset.location||"No location"}</p><p className="text-xs text-slate-500">{opsText(language, "Custodian:")} {asset.custodian_name||"Unassigned"}</p></td>
+          <td className="p-3"><p className="font-semibold text-[#10294b]">{asset.asset_tag} · {asset.asset_name}</p><p className="text-xs text-slate-500"><bdi>{asset.category}</bdi> · {asset.location||registerCopy.location}</p><p className="text-xs text-slate-500">{opsText(language, "Custodian:")} {asset.custodian_name||registerCopy.custodian}</p></td>
           <td className="p-3">{asset.acquisition_date}</td>
           <td className="p-3 text-end font-mono">{asset.currency_code} {asset.acquisition_cost}</td>
           <td className="p-3 text-end font-mono">{asset.currency_code} {asset.monthly_depreciation}</td>
@@ -242,6 +241,7 @@ export default function FixedAssetsPanel({
         </tr>)}</tbody>
       </table>}
     </div>
+    <OperationalRegistryPager meta={pagination} language={language} loading={loading} onPage={page=>void load({...query,page})}/>
     <AssetLifecyclePanel assets={assets} language={language} canRequest={canRequestLifecycle} canDispose={canDispose}
       canApprove={canApproveLifecycle} onChange={load} />
   </section>;

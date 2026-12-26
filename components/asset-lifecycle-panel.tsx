@@ -76,7 +76,8 @@ export default function AssetLifecyclePanel({ assets, language, canRequest, canD
   assets:{ id:string; asset_tag:string; asset_name:string }[];language:string;canRequest:boolean;canDispose:boolean;canApprove:boolean;onChange:()=>Promise<void>;
 }) {
   const t=words[language as keyof typeof words]??words.EN;
-  const [selected,setSelected]=useState("");
+  const [selected,setSelected]=useState<{id:string;asset_tag:string;asset_name:string}|null>(null);
+  const choices=selected&&!assets.some(item=>item.id===selected.id)?[selected,...assets]:assets;
   const [asset,setAsset]=useState<AssetLifecycle>();
   const [action,setAction]=useState<Action|"">("");
   const [error,setError]=useState("");
@@ -144,9 +145,9 @@ export default function AssetLifecyclePanel({ assets, language, canRequest, canD
 
   return <section dir={language==="EN"?"ltr":"rtl"} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
     <h3 className="font-semibold text-[#10294b]">{t.title}</h3>
-    <form className="flex flex-wrap items-end gap-2" onSubmit={event=>{event.preventDefault();if(selected)void run(()=>read(selected));}}>
-      <label>{t.asset}<select required className={input} value={selected} onChange={event=>setSelected(event.target.value)}><option value=""/>
-        {assets.map(item=><option key={item.id} value={item.id}>{item.asset_tag} · {item.asset_name}</option>)}</select></label>
+    <form className="flex flex-wrap items-end gap-2" onSubmit={event=>{event.preventDefault();if(selected)void run(()=>read(selected.id));}}>
+      <label>{t.asset}<select required className={input} value={selected?.id??""} disabled={busy} onChange={event=>{setSelected(choices.find(item=>item.id===event.target.value)??null);setAsset(undefined);setAction("");setError("");}}><option value=""/>
+        {choices.map(item=><option key={item.id} value={item.id}>{item.asset_tag} · {item.asset_name}</option>)}</select></label>
       <button disabled={busy} className={button}>{busy?t.working:t.open}</button>
     </form>
     {error&&<p role="alert" className="text-sm text-red-700">{t.errors[error as keyof typeof t.errors]??t.errors.asset_failure}</p>}

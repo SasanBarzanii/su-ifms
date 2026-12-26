@@ -36,6 +36,20 @@ describe("proxy authentication behavior", () => {
     expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
   });
 
+  it("does not confuse a connection failure with an invalid API session", async () => {
+    getClaims.mockResolvedValue({ data: { claims: null }, error: { name: "AuthRetryableFetchError", status: 0 } });
+    const response = await proxy(new NextRequest("http://localhost:3000/api/me"));
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).not.toHaveProperty("permissions");
+  });
+
+  it("handles an exception during API authentication without granting access", async () => {
+    getClaims.mockRejectedValue(new TypeError("offline"));
+    const response = await proxy(new NextRequest("http://localhost:3000/api/me"));
+    expect(response.status).toBe(503);
+  });
+
   it("redirects unauthenticated pages to login", async () => {
     getClaims.mockResolvedValue({ data: { claims: null }, error: null });
     const response = await proxy(new NextRequest("http://localhost:3000/chart-of-accounts"));

@@ -245,7 +245,7 @@ try {
  const {id:schedule}=await tuition(makerSession,200,{action:"schedule",...student,annual_fee:"100",currency:"IQD",effective_from:"2026-12-01",source_reference:"Synthetic integration"});
  await tuition(makerSession,403,{action:"activate_schedule",id:schedule,approval_reference:"SYN-SELF"});
  await tuition(reviewSession,200,{action:"activate_schedule",id:schedule,approval_reference:"SYN-INDEPENDENT"});
- const {id:plan}=await tuition(makerSession,200,{action:"plan",name:"Synthetic plan",academic_year:"2026-2027",source_reference:"Synthetic plan",effective_from:"2026-12-22",lines:[{percentage:100,due_date:"2026-12-22",label:"Synthetic installment"}]});
+ const {id:plan}=await tuition(makerSession,200,{action:"plan",name:"Synthetic plan",academic_year:"2026-2027",source_reference:"Synthetic plan",effective_from:"2026-12-22",lines:[{percentage:"100.0000",due_date:"2026-12-22",label:"Synthetic installment"}]});
  await tuition(reviewSession,200,{action:"activate_plan",id:plan,approval_reference:"SYN-INDEPENDENT"});
  await tuition(makerSession,200,{action:"assess",student_id:studentId,schedule_id:schedule,plan_id:plan});
  register=await json(makerSession,"/api/tuition?year=2026-2027",200);

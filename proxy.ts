@@ -2,6 +2,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getPublicSupabaseConfig } from "@/src/lib/supabase-config";
+import { isAuthServiceUnavailable } from "@/src/lib/auth-service-availability";
 
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
@@ -37,8 +38,24 @@ export async function proxy(request: NextRequest) {
     }
   );
 
-  const { data, error } = await supabase.auth.getClaims();
-  const claims = error ? null : data?.claims;
+  function authUnavailableResponse() {
+    return NextResponse.json(
+      { error: "Authentication service temporarily unavailable. Try again." },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  // /api/me and other JSON endpoints can distinguish a temporary outage from
+  // missing session claims. Never allow the request through without verification.
+  let claims;
+  try {
+    const { data, error } = await supabase.auth.getClaims();
+    if (pathname.startsWith("/api/") && isAuthServiceUnavailable(error)) return authUnavailableResponse();
+    claims = error ? null : data?.claims;
+  } catch {
+    if (pathname.startsWith("/api/")) return authUnavailableResponse();
+    claims = null;
+  }
 
   const isLoginPage = pathname === "/login";
 

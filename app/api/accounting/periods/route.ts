@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/src/lib/supabase-server";
 import { requirePermission } from "@/src/lib/authorization";
+import { registryPage, registryMeta, registrySearch } from "@/src/lib/operational-registry";
 import { isIsoDate } from "@/src/lib/journal-entry-validation";
 
 const PERIOD_TYPES = ["monthly", "quarterly", "annual"] as const;
@@ -86,7 +87,7 @@ function validatePeriodCreateBody(body: unknown): PeriodCreateValidation {
   };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const allowed = await requirePermission("accounting", "view");
 
@@ -97,13 +98,27 @@ export async function GET() {
       );
     }
 
+    const paging = registryPage(request);
+    const financialYear = paging?.params.get("financial_year");
+    const status = paging?.params.get("status");
+    if (!paging || (financialYear && !/^[1-9][0-9]{0,3}$/.test(financialYear)) ||
+        (status && !["open", "closed", "locked"].includes(status))) {
+      return NextResponse.json({ error: "Invalid accounting period filter or page." }, { status: 400 });
+    }
+    const search = registrySearch(paging.params);
     const supabase = await createClient();
-    const { data, error } = await supabase
+    let query = supabase
       .from("accounting_periods")
-      .select("id, period_name, financial_year, start_date, end_date, status")
-      .order("start_date", { ascending: false });
+      .select("id, period_name, financial_year, start_date, end_date, status", { count: "exact" })
+      .order("start_date", { ascending: false })
+      .order("id", { ascending: true })
+      .range(paging.offset, paging.end);
+    if (financialYear) query = query.eq("financial_year", Number(financialYear));
+    if (status) query = query.eq("status", status);
+    if (search) query = query.ilike("period_name", `%${search}%`);
+    const { data, error, count } = await query;
 
-    if (error) {
+    if (error || count == null) {
       console.error("Accounting periods database error:");
 
       return NextResponse.json(
@@ -115,7 +130,8 @@ export async function GET() {
     return NextResponse.json({
       success: true,
       periods: data ?? [],
-    });
+      pagination: registryMeta(paging.page, count, data?.length ?? 0),
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     console.error("Accounting periods API error:");
 

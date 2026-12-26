@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/src/lib/supabase-server";
 import { requirePermission } from "@/src/lib/authorization";
+import { registryMeta, registryPage, registrySearch } from "@/src/lib/operational-registry";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MONEY_PATTERN = /^(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,2})?$/;
@@ -34,15 +35,22 @@ export async function GET(request: Request) {
     if (!(await requirePermission("assets", "view"))) {
       return NextResponse.json({ error: "You do not have permission to view fixed assets." }, { status: 403 });
     }
-    const date = new URL(request.url).searchParams.get("as_of_date") ?? new Date().toISOString().slice(0, 10);
+    const paging = registryPage(request);
+    if (!paging) return NextResponse.json({ error: "Invalid page." }, { status: 400 });
+    const date = paging.params.get("as_of_date") ?? new Date().toISOString().slice(0, 10);
     if (!validDate(date)) return NextResponse.json({ error: "A valid as-of date is required." }, { status: 400 });
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("list_fixed_asset_register", { p_as_of_date: date });
-    if (error) {
+    const search = registrySearch(paging.params);
+    let query = supabase.rpc("list_fixed_asset_register", { p_as_of_date: date }, { count: "exact" });
+    if (search) query = query.or(`asset_tag.ilike.%${search}%,asset_name.ilike.%${search}%`);
+    const { data, error, count } = await query.order("asset_tag", { ascending: true }).order("id", { ascending: true }).range(paging.offset, paging.end);
+    // A missing total must never be represented as a complete register.
+    if (error || count === null) {
       console.error("Fixed asset register query failed.");
       return NextResponse.json({ error: "Unable to retrieve fixed assets." }, { status: 500 });
     }
-    return NextResponse.json({ success: true, as_of_date: date, assets: data ?? [] });
+    const assets = data ?? [];
+    return NextResponse.json({ success: true, as_of_date: date, assets, pagination: registryMeta(paging.page, count, assets.length) });
   } catch {
     return NextResponse.json({ error: "Unable to load fixed assets." }, { status: 500 });
   }

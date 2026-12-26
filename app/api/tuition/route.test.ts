@@ -397,10 +397,11 @@ describe("Tuition remaining workflow API contracts", () => {
     expect(rpcMock).not.toHaveBeenCalled();
   });
   it("forwards plan to its configured database workflow", async () => {
-    const response = await POST(request({"action":"plan","name":"Fixture plan","academic_year":"TEST-YEAR","source_reference":"TEST","lines":[],"effective_from":"2026-01-01"}));
+    const lines=[{percentage:"100.0000",due_date:"2026-01-02",label:"Fixture"}];
+    const response = await POST(request({"action":"plan","name":"Fixture plan","academic_year":"TEST-YEAR","source_reference":"TEST","lines":lines,"effective_from":"2026-01-01"}));
     expect(response.status).toBe(200);
     expect(requirePermissionMock).toHaveBeenCalledWith("tuition", "manage_schedules");
-    expect(rpcMock).toHaveBeenCalledWith("create_tuition_installment_plan_version", {"p_name":"Fixture plan","p_year":"TEST-YEAR","p_source":"TEST","p_lines":[],"p_effective_from":"2026-01-01","p_effective_to":null,"p_revision_of_plan_id":null});
+    expect(rpcMock).toHaveBeenCalledWith("create_tuition_installment_plan_version", {"p_name":"Fixture plan","p_year":"TEST-YEAR","p_source":"TEST","p_lines":lines,"p_effective_from":"2026-01-01","p_effective_to":null,"p_revision_of_plan_id":null});
   });
   it("denies unauthorized plan", async () => {
     requirePermissionMock.mockResolvedValue(false);
@@ -482,5 +483,29 @@ describe("Independent legacy receipt evidence reviews",()=>{
   const response=await POST(request({action:"decide_receipt_evidence_review",id:requestId,decision:"approved",decision_reference:"DOC-2"}));
   expect(response.status).toBe(400);
   expect(rpcMock).toHaveBeenCalledWith("decide_tuition_receipt_evidence_review",{p_review:requestId,p_decision:"approved",p_decision_reference:"DOC-2"});
+ });
+});
+
+describe("Exact tuition plan and schedule amounts at the API boundary",()=>{
+ it.each([["99.9999"],["50.0001","50.0000"],["50.00001","49.99999"],["0","100"],["100",""],[100]])("rejects malformed or inexact submitted percentages %s",async(...percentages)=>{
+  const response=await POST(request({action:"plan",name:"Synthetic",academic_year:"2026-2027",effective_from:"2026-01-01",lines:percentages.map((percentage,index)=>({percentage,due_date:"2026-01-02",label:"Fixture "+index}))}));
+  expect(response.status).toBe(400);
+  expect(rpcMock).not.toHaveBeenCalled();
+ });
+ it("passes exactly 100.0000 percent as the original decimal strings",async()=>{
+  const lines=["33.3333","33.3333","33.3334"].map((percentage,index)=>({percentage,due_date:"2026-01-02",label:"Fixture "+index}));
+  const response=await POST(request({action:"plan",name:"Synthetic",academic_year:"2026-2027",effective_from:"2026-01-01",lines}));
+  expect(response.status).toBe(200);
+  expect(rpcMock).toHaveBeenCalledWith("create_tuition_installment_plan_version",expect.objectContaining({p_lines:lines}));
+ });
+ it("requests decimal values as text from PostgREST before JS JSON decoding",async()=>{
+  const query={select:vi.fn().mockReturnThis(),is:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),order:vi.fn().mockReturnThis(),or:vi.fn().mockReturnThis(),range:vi.fn().mockResolvedValue({data:[],error:null,count:0})};
+  const schedules={...query,select:vi.fn().mockReturnThis(),range:vi.fn().mockResolvedValue({data:[{annual_fee:"9999999999999999.99",currency:"IQD"}],error:null,count:1})};
+  const plans={...query,select:vi.fn().mockReturnThis(),range:vi.fn().mockResolvedValue({data:[{tuition_installment_plan_lines:[{percentage:"100.0000"}]}],error:null,count:1})};
+  createClientMock.mockResolvedValueOnce({from:vi.fn((name:string)=>name==="tuition_fee_schedules"?schedules:name==="tuition_installment_plans"?plans:query),rpc:rpcMock});
+  const response=await GET(new Request("http://localhost/api/tuition"));
+  expect(schedules.select).toHaveBeenCalledWith(expect.stringContaining("annual_fee::text"),{count:"exact"});
+  expect(plans.select).toHaveBeenCalledWith(expect.stringContaining("percentage::text"),{count:"exact"});
+  expect(await response.json()).toMatchObject({schedules:[{annual_fee:"9999999999999999.99",currency:"IQD"}],plans:[{tuition_installment_plan_lines:[{percentage:"100.0000"}]}]});
  });
 });

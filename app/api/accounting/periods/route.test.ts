@@ -43,7 +43,7 @@ describe("Accounting periods API", () => {
   it("denies users without accounting.view before querying data", async () => {
     requirePermissionMock.mockResolvedValue(false);
 
-    const response = await GET();
+    const response = await GET(new Request("http://localhost/api/accounting/periods"));
 
     expect(requirePermissionMock).toHaveBeenCalledWith("accounting", "view");
     expect(response.status).toBe(403);
@@ -81,20 +81,22 @@ describe("Accounting periods API", () => {
       select: vi.fn(),
       order: vi.fn(),
       eq: vi.fn(),
+      range: vi.fn(),
     };
     query.select.mockReturnValue(query);
-    query.order.mockResolvedValue({ data: periods, error: null });
+    query.order.mockReturnValue(query);
+    query.range.mockResolvedValue({ data: periods, error: null, count: periods.length });
     createClientMock.mockResolvedValue({
       from: vi.fn().mockReturnValue(query),
     });
 
-    const response = await GET();
+    const response = await GET(new Request("http://localhost/api/accounting/periods"));
     const payload = await response.json();
 
     expect(response.status).toBe(200);
-    expect(payload).toEqual({ success: true, periods });
+    expect(payload).toEqual({ success: true, periods, pagination: {page: 1, page_size: 50, total: 3, has_more: false} });
     expect(query.select).toHaveBeenCalledWith(
-      "id, period_name, financial_year, start_date, end_date, status"
+      "id, period_name, financial_year, start_date, end_date, status", {count: "exact"}
     );
     expect(query.order).toHaveBeenCalledWith("start_date", {
       ascending: false,
@@ -106,21 +108,45 @@ describe("Accounting periods API", () => {
     const query = {
       select: vi.fn(),
       order: vi.fn(),
+      range: vi.fn(),
     };
     query.select.mockReturnValue(query);
-    query.order.mockResolvedValue({ data: [], error: null });
+    query.order.mockReturnValue(query);
+    query.range.mockResolvedValue({ data: [], error: null, count: 0 });
     createClientMock.mockResolvedValue({
       from: vi.fn().mockReturnValue(query),
     });
 
-    const response = await GET();
+    const response = await GET(new Request("http://localhost/api/accounting/periods"));
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
       success: true,
       periods: [],
+      pagination: {page: 1, page_size: 50, total: 0, has_more: false},
     });
   });
+
+  it("can request the record after the former 1,000-row boundary with server filters", async () => {
+    const period = { id: "oldest", period_name: "Historical", status: "locked" };
+    const query = {select: vi.fn(), order: vi.fn(), range: vi.fn(), eq: vi.fn(), ilike: vi.fn()};
+    for (const key of ["select", "order", "range", "eq"] as const) query[key].mockReturnValue(query);
+    query.ilike.mockResolvedValue({data: [period], count: 1001, error: null});
+    createClientMock.mockResolvedValue({from: vi.fn().mockReturnValue(query)});
+    const response = await GET(new Request("http://localhost/api/accounting/periods?page=21&financial_year=2026&status=locked&q=Historical"));
+    expect(query.range).toHaveBeenCalledWith(1000,1049);
+    expect(query.eq).toHaveBeenCalledWith("financial_year",2026);
+    expect(query.eq).toHaveBeenCalledWith("status","locked");
+    expect(query.ilike).toHaveBeenCalledWith("period_name","%Historical%");
+    expect(await response.json()).toEqual({success: true, periods: [period], pagination: {page: 21,page_size: 50,total: 1001,has_more: false}});
+  });
+
+  it("rejects invalid filters and does not access data", async () => {
+    const response = await GET(new Request("http://localhost/api/accounting/periods?page=0&status=invalid"));
+    expect(response.status).toBe(400);
+    expect(createClientMock).not.toHaveBeenCalled();
+  });
+
 
   describe("Accounting period creation API", () => {
     it("denies users without accounting.create before querying data", async () => {
@@ -281,9 +307,11 @@ describe("Accounting periods API", () => {
     const query = {
       select: vi.fn(),
       order: vi.fn(),
+      range: vi.fn(),
     };
     query.select.mockReturnValue(query);
-    query.order.mockResolvedValue({
+    query.order.mockReturnValue(query);
+    query.range.mockResolvedValue({
       data: null,
       error: { message: "private database policy detail" },
     });
@@ -291,7 +319,7 @@ describe("Accounting periods API", () => {
       from: vi.fn().mockReturnValue(query),
     });
 
-    const response = await GET();
+    const response = await GET(new Request("http://localhost/api/accounting/periods"));
     const payload = await response.json();
 
     expect(response.status).toBe(500);

@@ -4,6 +4,7 @@
 import { accountingAccountName, accountingBalance, accountingType, useAccountingUi } from "@/components/accounting-ui-language";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { AuthorizationStatus, useWorkspaceAuthorization } from "@/components/workspace-authorization";
 
 type Account = {
   id: string;
@@ -64,8 +65,9 @@ export default function ChartOfAccountsPage() {
   const [summaryCounts, setSummaryCounts] = useState({ active: 0, inactive: 0, postable: 0 });
   const [hasMoreAccounts, setHasMoreAccounts] = useState(false);
   const [parentOptions, setParentOptions] = useState<Account[]>([]);
-  const [permissions, setPermissions] = useState<string[]>([]);
-  const [permissionsLoaded, setPermissionsLoaded] = useState(false);
+  const { authorization, retry } = useWorkspaceAuthorization();
+  const permissions = authorization.status === "ready" ? authorization.identity.permissions : [];
+  const permissionsLoaded = authorization.status === "ready";
 
   const [search, setSearch] = useState("");
   const [type, setType] = useState("");
@@ -83,47 +85,6 @@ export default function ChartOfAccountsPage() {
   const canCreate = permissions.includes("accounting.create");
   const canEdit = permissions.includes("accounting.edit");
   const canDelete = permissions.includes("accounting.delete");
-
-  // Load the current user's permissions.
-  useEffect(() => {
-    let active = true;
-
-    async function loadPermissions() {
-      try {
-        const response = await fetch("/api/me", {
-          cache: "no-store",
-        });
-
-        if (!response.ok) {
-          throw new Error("Unable to load user permissions.");
-        }
-
-        const data = await response.json();
-
-        if (active) {
-          setPermissions(
-            Array.isArray(data.permissions) ? data.permissions : []
-          );
-        }
-      } catch {
-        console.error("Permission loading error:");
-
-        if (active) {
-          setPermissions([]);
-        }
-      } finally {
-        if (active) {
-          setPermissionsLoaded(true);
-        }
-      }
-    }
-
-    loadPermissions();
-
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const loadAccounts = useCallback(async (requestedPage = accountPage) => {
     setLoading(true);
@@ -430,12 +391,10 @@ export default function ChartOfAccountsPage() {
       : t("Parent account");
   }
 
-  if (!permissionsLoaded) {
+  if (authorization.status !== "ready") {
     return (
-      <main dir={dir} lang={lang} className="flex min-h-screen items-center justify-center bg-slate-100">
-        <p className="text-sm font-medium text-slate-600">
-          {t("Checking your permissions...")}
-        </p>
+      <main dir={dir} lang={lang} className="flex min-h-screen items-center justify-center bg-slate-100 p-5">
+        <AuthorizationStatus status={authorization.status} language={language} retry={retry} />
       </main>
     );
   }
