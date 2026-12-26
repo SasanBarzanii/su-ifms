@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { listDatabaseRegressionSuites } from "./database-regression-suites.mjs";
+import { listDatabaseRegressionSuites, stageDatabaseRegressionSuites } from "./database-regression-suites.mjs";
 
 const repoRoot = process.cwd();
 const installedSupabaseExecutable = process.env.SUPABASE_CLI || (() => {
@@ -147,7 +147,7 @@ try {
   writeFileSync(configPath, config);
 
   for (const name of migrationFiles) copyFileSync(path.join(migrationsRoot, name), path.join(tempMigrations, name));
-  for (const name of testNames) copyFileSync(path.join(testsRoot, name), path.join(tempTests, name));
+  stageDatabaseRegressionSuites(testsRoot, tempTests, testNames);
 
   const exclude = "gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor";
   started = true;
