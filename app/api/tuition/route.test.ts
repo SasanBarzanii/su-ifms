@@ -319,6 +319,17 @@ describe("Tuition remaining workflow API contracts", () => {
     expect(requirePermissionMock).toHaveBeenCalledWith("tuition", "manage_schedules");
     expect(rpcMock).toHaveBeenCalledWith("create_tuition_fee_schedule", {"p_year":"TEST-YEAR","p_faculty":"Fixture faculty","p_department":"Fixture department","p_level":"Fixture level","p_mode":"Fixture mode","p_fee":"123","p_currency":"TEST","p_effective":"2026-01-01","p_effective_to":null,"p_source":"TEST"});
   });
+  it.each(["123.456", "123.450", "0", "0.00", "-1", "1e3", "Infinity", "NaN", "10000000000000000.00", "", 123.45, null])("rejects unsupported annual fee %s before any database call", async annual_fee => {
+    const response = await POST(request({action:"schedule",annual_fee}));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({error:"Enter a positive annual fee with at most 16 integral digits and two decimal places."});
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+  it.each(["0.01", "90071992547409.93", "9999999999999999.99"])("forwards annual fee %s as an exact string", async annual_fee => {
+    const response = await POST(request({action:"schedule",annual_fee}));
+    expect(response.status).toBe(200);
+    expect(rpcMock).toHaveBeenCalledWith("create_tuition_fee_schedule",expect.objectContaining({p_fee:annual_fee}));
+  });
   it("denies unauthorized schedule", async () => {
     requirePermissionMock.mockResolvedValue(false);
     const response = await POST(request({"action":"schedule","academic_year":"TEST-YEAR","faculty_name":"Fixture faculty","department_name":"Fixture department","study_level":"Fixture level","study_mode":"Fixture mode","annual_fee":"123","currency":"TEST","effective_from":"2026-01-01","source_reference":"TEST"}));

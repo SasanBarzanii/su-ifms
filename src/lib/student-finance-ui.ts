@@ -117,6 +117,7 @@ const errorTranslations: Readonly<Record<string, readonly [string, string]>> = {
   "Select a student, fee schedule and plan.":["خوێندکار، خشتەی کرێ و پلانی قست هەڵبژێرە.","اختر طالباً وجدول رسوم وخطة أقساط."],
   "Select an installment.":["قستێک هەڵبژێرە.","اختر قسطاً."],
   "Tuition record already exists.":["ئەم تۆماری کرێی خوێندنە پێشتر هەیە.","سجل الرسوم الدراسية هذا موجود مسبقاً."],
+  "Enter a positive annual fee with at most 16 integral digits and two decimal places.":["کرێیەکی ساڵانەی ئەرێنی بنووسە کە بەر لە خاڵ زۆرترین ١٦ ژمارە و دوای خاڵ زۆرترین دوو ژمارە بێت.","أدخل رسوماً سنوية موجبة بحد أقصى 16 رقماً قبل الفاصلة العشرية ومنزلتين عشريتين."],
   "Tuition action failed validation.":["زانیارییە داواکراوەکان و سیاسەتی پەسەندکراو بپشکنە.","تحقق من البيانات المطلوبة والسياسة المعتمدة."],
   "The receipt window was blocked. Allow pop-ups and try printing again.":["پەنجەرەی پسووڵە ڕاگیرا. ڕێگە بە پەنجەرەی دەرپەڕیو بدە و دووبارە هەوڵی چاپکردن بدە.","حُجبت نافذة الإيصال. اسمح بالنوافذ المنبثقة وأعد محاولة الطباعة."],
 };

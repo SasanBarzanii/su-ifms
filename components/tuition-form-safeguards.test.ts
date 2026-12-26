@@ -7,6 +7,10 @@ const installments = readFileSync(resolve(process.cwd(), "components/tuition-ins
 const corrections = readFileSync(resolve(process.cwd(), "components/tuition-payment-corrections-panel.tsx"), "utf8");
 
 describe("Tuition financial form safeguards", () => {
+  it("keeps annual fee input as decimal text and rejects unsupported precision before submitting", () => {
+    expect(installments).toContain('type="text" inputMode="decimal" dir="ltr" value={scheduleForm.annual_fee}');
+    expect(installments).toContain('if(!isValidTuitionFeeAmount(scheduleForm.annual_fee)){setError(');
+  });
   it("opens each payment with blank amount, method and reference", () => {
     expect(installments).toContain('setPayRow(r);setPayment({amount:"",payment_date:today(),payment_method:"",reference_number:""})');
   });

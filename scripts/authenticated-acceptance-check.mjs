@@ -242,6 +242,8 @@ try {
  const student={student_number:"SYN-STACK-01",full_name:"Synthetic Integration Student",admission_date:"2026-12-01",academic_year:"2026-2027",faculty_name:"Synthetic Faculty",department_name:"Synthetic Department",study_level:"Bachelor",study_mode:"morning",enrollment_start_date:"2026-12-22",is_current:true};
  const {id:studentId}=await json(makerSession,"/api/student-finance/students",201,student);
  const tuition=(session,code,body)=>json(session,"/api/tuition",code,body);
+ await tuition(makerSession,400,{action:"schedule",...student,annual_fee:"123.456",currency:"IQD",effective_from:"2026-12-01",source_reference:"SYN-INVALID-PRECISION"});
+ assert.equal(psql("select count(*) from public.tuition_fee_schedules where source_reference='SYN-INVALID-PRECISION'"),"0");
  const {id:schedule}=await tuition(makerSession,200,{action:"schedule",...student,annual_fee:"100",currency:"IQD",effective_from:"2026-12-01",source_reference:"Synthetic integration"});
  await tuition(makerSession,403,{action:"activate_schedule",id:schedule,approval_reference:"SYN-SELF"});
  await tuition(reviewSession,200,{action:"activate_schedule",id:schedule,approval_reference:"SYN-INDEPENDENT"});
@@ -272,6 +274,32 @@ try {
  assert.match(print.headers.get("content-type"),/^text\/html/);
  assert.match(await print.text(),/dir="rtl"/);
  console.log("FINANCIAL_HTTP_PASS independent_approval=true exact_amount=true concurrent_payment_retry=true register_and_report_match=true authorized_rtl_print=true");
+ // Real authenticated asset-register search through Next, PostgREST and PostgreSQL.
+ // Only synthetic assets and policy settings in this disposable stack.
+ psql(`INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,created_by,approved_by,approved_at,approval_reference)
+ VALUES('assets.options','Assets','Synthetic asset search options',
+ '{"categories":[{"value":"IT equipment"}],"currencies":[{"value":"IQD","label":"Iraqi Dinar"}],"useful_life_months":[12],"residual_value_max_percent":10,"require_supporting_document":false,"capitalization_thresholds":[],"depreciation_start_conventions":[]}',
+ 'json','2026-01-01',1,'active','${maker.id}','${reviewer.id}',now(),'SYN-ASSET-SEARCH');`);
+ const assetTags=["LAB_0042","LABX0042","LAB%0042*",'LAB"\\0042',"LAB (Room 2),.:" ];
+ for (const [index,asset_tag] of assetTags.entries()) {
+  await call(testerSession,"/api/assets",201,{
+   asset_tag,asset_name:`Synthetic test equipment ${index+1}`,category:"IT equipment",
+   acquisition_date:"2026-01-01",depreciation_start_date:"2026-01-01",acquisition_cost:"100.00",
+   residual_value:"0.00",useful_life_months:12,currency_code:"IQD"
+  });
+ }
+ async function findAssets(term,expected) {
+  const endpoint="/api/assets?"+new URLSearchParams({q:term,as_of_date:"2026-12-22"});
+  const found=await json(testerSession,endpoint,200);
+  assert.equal(found.pagination.total,expected.length);
+  assert.deepEqual(found.assets.map(row=>row.asset_tag).sort(),[...expected].sort());
+ }
+ for(const tag of assetTags) await findAssets(tag,[tag]);
+ await findAssets("lab",assetTags);
+ await findAssets("test equipment 2",["LABX0042"]);
+ await findAssets("LABZ0042",[]);
+ await call(outsiderSession,"/api/assets?q=LAB_0042",403);
+ console.log("ASSET_SEARCH_HTTP_PASS exact_tag=true partial_case_insensitive=true literal_special_characters=true name_search=true permission_denial=true");
 } finally {
  if(app)app.kill("SIGTERM");
  if(started)try{cli("stop","--no-backup");}catch(error){console.warn("Runner cleanup deferred:",error.message);}

@@ -61,7 +61,7 @@ INSERT INTO public.institutional_policy_settings(setting_key,category,label,valu
 
 SET LOCAL ROLE authenticated;
 DO $custom$
-DECLARE v_student_id uuid; fee_schedule_id uuid;
+DECLARE v_student_id uuid; fee_schedule_id uuid; v_bad_fee numeric; v_exact_fee_id uuid;
 BEGIN
  IF public.student_academic_options(DATE '2026-02-01')->'study_modes'->0->>'value' IS DISTINCT FROM 'synthetic-cohort' THEN
   RAISE EXCEPTION 'Approved custom mode not available';
@@ -71,6 +71,27 @@ BEGIN
  fee_schedule_id:=public.create_tuition_fee_schedule('2026-2027','Synthetic facility','Synthetic faculty','synthetic-level',
     'synthetic-cohort',100,'IQD',DATE '2026-02-01',NULL,'SYN-TUITION-FEE');
  PERFORM set_config('test.academic_fee_schedule',fee_schedule_id::text,true);
+ IF has_function_privilege('authenticated','public.create_tuition_fee_schedule(text,text,text,text,text,numeric,text,date,text)','EXECUTE')
+  OR has_function_privilege('anon','public.create_tuition_fee_schedule(text,text,text,text,text,numeric,text,date,text)','EXECUTE')
+  OR has_function_privilege('anon','public.create_tuition_fee_schedule(text,text,text,text,text,numeric,text,date,date,text)','EXECUTE') THEN
+  RAISE EXCEPTION 'Legacy or anonymous fee-schedule RPC execution unexpectedly granted';
+ END IF;
+ -- Validate precision at the RPC before PostgreSQL can coerce and round the amount.
+ FOREACH v_bad_fee IN ARRAY ARRAY[123.456::numeric,123.450::numeric,0::numeric,-1::numeric,
+    10000000000000000::numeric,'NaN'::numeric,'Infinity'::numeric,'-Infinity'::numeric,NULL::numeric]
+ LOOP
+  BEGIN
+   PERFORM public.create_tuition_fee_schedule('2026-2027','Synthetic facility','Precision fixture','synthetic-level',
+    'synthetic-cohort',v_bad_fee,'IQD',DATE '2026-02-01',NULL,'SYN-INVALID-FEE-PRECISION');
+   RAISE EXCEPTION 'Unsupported annual fee accepted: %',v_bad_fee;
+  EXCEPTION WHEN invalid_parameter_value THEN
+   IF SQLERRM <> 'Annual fee must be a positive amount with at most 16 integral digits and two decimal places.' THEN RAISE; END IF;
+  END;
+ END LOOP;
+ v_exact_fee_id:=public.create_tuition_fee_schedule('2026-2027','Synthetic facility','Precision fixture','synthetic-level',
+    'synthetic-cohort',9999999999999999.99::numeric,'IQD',DATE '2026-02-01',NULL,'SYN-EXACT-FEE-PRECISION');
+ PERFORM set_config('test.exact_fee_schedule',v_exact_fee_id::text,true);
+
  IF NOT EXISTS (SELECT 1 FROM public.student_enrollments e WHERE e.student_id=v_student_id
     AND academic_policy_setting_id='abababab-7100-4000-8000-000000000003') THEN
   RAISE EXCEPTION 'Enrollment did not capture the applied policy';
@@ -87,6 +108,16 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.tuition_fee_schedules WHERE id=current_setting('test.academic_fee_schedule')::uuid
   AND academic_policy_setting_id='abababab-7100-4000-8000-000000000003' AND study_mode='synthetic-cohort') THEN
   RAISE EXCEPTION 'Fee schedule did not use the shared policy';
+ END IF;
+ IF EXISTS(SELECT 1 FROM public.tuition_fee_schedules WHERE source_reference='SYN-INVALID-FEE-PRECISION')
+  OR EXISTS(SELECT 1 FROM public.audit_logs WHERE new_values->>'source_reference'='SYN-INVALID-FEE-PRECISION') THEN
+  RAISE EXCEPTION 'Invalid annual fee created a financial record or audit event';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.tuition_fee_schedules WHERE id=current_setting('test.exact_fee_schedule')::uuid
+    AND annual_fee::text='9999999999999999.99')
+  OR NOT EXISTS(SELECT 1 FROM public.audit_logs WHERE record_id=current_setting('test.exact_fee_schedule')::uuid
+    AND action='TUITION_FEE_SCHEDULE_CREATED' AND new_values->>'annual_fee'='9999999999999999.99') THEN
+  RAISE EXCEPTION 'Maximum exact annual fee was changed or audit evidence disagreed';
  END IF;
 END $fee$;
 UPDATE public.institutional_policy_settings SET status='superseded' WHERE id='abababab-7100-4000-8000-000000000003';

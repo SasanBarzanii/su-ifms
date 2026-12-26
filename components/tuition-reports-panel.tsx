@@ -36,8 +36,12 @@ export default function TuitionReportsPanel({language,canView,canExport}:Props){
  async function run(page=1,scope=selectedScope){
   if(!canView||operation.current||scope!==selectedScope||scopeRevision!==revision.current)return;
   operation.current="read";
-  const requestedRevision=scopeRevision;
-  setBusy("read");setError("");
+  // A refresh of the same filters is a new report attempt, not a continuation
+  // of the old result. Invalidate its totals, rows and any captured print/page
+  // handlers before requesting fresh evidence, including on pagination.
+  const requestedRevision=++revision.current;
+  setScopeRevision(requestedRevision);
+  setData(null);setSubmitted("");setBusy("read");setError("");
   try{
    const params=new URLSearchParams(scope);params.set("language",language);params.set("page",String(page));
    const r=await fetch("/api/financial-reports/tuition?"+params.toString(),{cache:"no-store"}),d=await r.json();
