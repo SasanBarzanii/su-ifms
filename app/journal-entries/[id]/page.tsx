@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchRegistryOptions } from "@/src/lib/operational-registry";
+
 import { accountingAccountName, accountingStatus, useAccountingUi } from "@/components/accounting-ui-language";
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
@@ -9,10 +11,10 @@ import {
   formatMonetaryTotal,
 } from "@/src/lib/journal-entry-validation";
 import { JournalEntryAuditHistory } from "@/components/journal-entry-audit-history";
+import { AuthorizationStatus, useWorkspaceAuthorization } from "@/components/workspace-authorization";
 import {
   handleJournalActionResponse,
   JournalEntryWorkflowActions,
-  loadJournalActionPermissions,
 } from "@/components/journal-entry-workflow-actions";
 
 type JournalLine = {
@@ -89,31 +91,22 @@ function JournalEntryDetailsContent() {
   const [correctionReason, setCorrectionReason] = useState("");
   const [correctionError, setCorrectionError] = useState("");
   const [correcting, setCorrecting] = useState(false);
-  const [actionPermissions, setActionPermissions] = useState({
-    canSubmit: false,
-    canApprove: false,
-    canReverse: false,
-  });
+  const { authorization, retry } = useWorkspaceAuthorization();
+  const verifiedPermissions = authorization.status === "ready" ? authorization.identity.permissions : [];
+  const actionPermissions = {
+    canSubmit: verifiedPermissions.includes("accounting.create"),
+    canApprove: verifiedPermissions.includes("accounting.approve"),
+    canReverse: verifiedPermissions.includes("accounting.reverse"),
+  };
 
   useEffect(() => {
-    let active = true;
-
-    void loadJournalActionPermissions().then((permissions) => {
-      if (active) {
-        setActionPermissions(permissions);
-        if (permissions.canReverse) {
-          void fetch("/api/accounting/periods", { cache: "no-store" })
-            .then((response) => response.json())
-            .then((result) => setOpenPeriods((result.periods ?? []).filter((period: AccountingPeriod) => period.status === "open")))
-            .catch(() => setOpenPeriods([]));
-        }
-      }
-    });
-
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (!actionPermissions.canReverse) return;
+    const controller = new AbortController();
+    void fetchRegistryOptions<AccountingPeriod>("/api/accounting/periods?status=open", "periods", controller.signal)
+      .then(options => { if (!controller.signal.aborted) setOpenPeriods(options); })
+      .catch(() => { if (!controller.signal.aborted) { setOpenPeriods([]); setCorrectionError("Unable to load accounting options."); } });
+    return () => controller.abort();
+  }, [actionPermissions.canReverse]);
 
   useEffect(() => {
     if (!id) return;
@@ -300,6 +293,7 @@ function JournalEntryDetailsContent() {
           </div>
         </section>
 
+        {authorization.status !== "ready" && <AuthorizationStatus status={authorization.status} language={language} retry={retry} />}
         <JournalEntryWorkflowActions
           status={entry.status}
           canSubmit={actionPermissions.canSubmit}

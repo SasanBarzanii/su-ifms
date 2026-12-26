@@ -1,6 +1,7 @@
 "use client";
 
 import { useAccountingUi } from "@/components/accounting-ui-language";
+import { fetchWorkspaceAuthorization } from "@/src/lib/workspace-authorization";
 
 export type JournalActionPermissions = {
   canSubmit: boolean;
@@ -15,38 +16,14 @@ const NO_JOURNAL_ACTION_PERMISSIONS: JournalActionPermissions = {
 };
 
 export async function loadJournalActionPermissions(): Promise<JournalActionPermissions> {
-  try {
-    const response = await fetch("/api/me", { cache: "no-store" });
-
-    if (!response.ok) {
-      throw new Error("Unable to load journal action permissions.");
-    }
-
-    const payload: unknown = await response.json();
-
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-      return NO_JOURNAL_ACTION_PERMISSIONS;
-    }
-
-    if (!("permissions" in payload)) {
-      return NO_JOURNAL_ACTION_PERMISSIONS;
-    }
-
-    const permissions = payload.permissions;
-
-    if (!Array.isArray(permissions)) {
-      return NO_JOURNAL_ACTION_PERMISSIONS;
-    }
-
-    return {
-      canSubmit: permissions.includes("accounting.create"),
-      canApprove: permissions.includes("accounting.approve"),
-      canReverse: permissions.includes("accounting.reverse"),
-    };
-  } catch (error) {
-    console.error("Journal action permission loading failed.", error);
-    return NO_JOURNAL_ACTION_PERMISSIONS;
-  }
+  const result = await fetchWorkspaceAuthorization();
+  if (result.status !== "ready") return NO_JOURNAL_ACTION_PERMISSIONS;
+  const permissions = result.identity.permissions;
+  return {
+    canSubmit: permissions.includes("accounting.create"),
+    canApprove: permissions.includes("accounting.approve"),
+    canReverse: permissions.includes("accounting.reverse"),
+  };
 }
 
 export async function handleJournalActionResponse(

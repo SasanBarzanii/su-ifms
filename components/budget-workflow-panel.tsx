@@ -1,5 +1,7 @@
 "use client";
 
+import BudgetRegisterPicker from "@/components/budget-register-picker";
+import { fetchRegistryOptions } from "@/src/lib/operational-registry";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 type Operation = "allocate" | "revise" | "transfer" | "close";
@@ -133,17 +135,13 @@ export default function BudgetWorkflowPanel({ language, permissions }: { languag
   if (!canView) return null;
 
   async function read(selectedYear: string, nextPage: number, loadAccounts = false) {
-    const [response, accountResponse] = await Promise.all([
+    const [response, accountOptions] = await Promise.all([
       fetch(`/api/budget/workflow?year=${encodeURIComponent(selectedYear)}&page=${nextPage}`, { cache: "no-store" }),
-      loadAccounts && canEdit ? fetch("/api/budget/accounts", { cache: "no-store" }) : Promise.resolve(null),
+      loadAccounts && canEdit ? fetchRegistryOptions<Account>("/api/budget/accounts", "accounts") : Promise.resolve(null),
     ]);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
-    if (accountResponse) {
-      const items = await accountResponse.json();
-      if (!accountResponse.ok) throw new Error("budget_failure");
-      setAccounts(items.accounts);
-    }
+    if (accountOptions) setAccounts(accountOptions);
     setRegister(data);
     if (selectedYear !== activeYear) changeDate("");
     setActiveYear(selectedYear);
@@ -218,12 +216,13 @@ export default function BudgetWorkflowPanel({ language, permissions }: { languag
         <label>{t.date}<input required type="date" name="effective_date" className={field} value={effectiveDate} onChange={(event) => changeDate(event.target.value)} /></label>
         <p role="status" className="self-end text-sm">{!effectiveDate ? t.selectDate : policyError ? t.errors[policyError as keyof typeof t.errors] ?? t.errors.budget_failure : !usablePolicy ? t.loadingPolicy : `${t.policy}: ${usablePolicy.policy_version}`}</p>
         {operation === "allocate" ? <>
-          <label>{t.account}<select required name="account_id" className={field}><option value="" />{accounts.map((account) =>
-            <option key={account.account_id} value={account.account_id}>{account.account_code} · {account.account_name}</option>)}</select></label>
+          <BudgetRegisterPicker key={effectiveDate + "-account"} label={t.account} language={language} name="account_id" className={field} required disabled={busy || !usablePolicy}
+            options={accounts.map(account => ({id:account.account_id,label:`${account.account_code} · ${account.account_name}`}))}/>
           <label>{t.currency}<select required name="currency" className={field} value={currency} disabled={!usablePolicy} onChange={(event) => setCurrency(event.target.value)}><option value="" />{(usablePolicy?.currency_options ?? []).map((currency) =>
             <option key={currency} value={currency}>{currency}</option>)}</select></label>
-          <label>{t.unit}<select key={effectiveDate} name="unit_id" className={field} disabled={usablePolicy?.allocation_scope !== "account_unit"} required={usablePolicy?.allocation_scope === "account_unit"}><option value="" />{register.units.map((unit) =>
-            <option key={unit.id} value={unit.id}>{unit.name}</option>)}</select></label>
+          <BudgetRegisterPicker key={effectiveDate + "-unit"} label={t.unit} language={language} name="unit_id" className={field}
+            disabled={busy || usablePolicy?.allocation_scope !== "account_unit"} required={usablePolicy?.allocation_scope === "account_unit"}
+            options={register.units.map(unit => ({id:unit.id,label:unit.name}))}/>
         </> : <label>{t.allocation}<select required name="allocation_id" className={field}><option value="" />
           {allocations.filter((item) => !item.closed).map((item) =>
             <option key={item.id} value={item.id}>{item.account_code} · {item.currency} · {unitName(item.unit_id)}</option>)}</select></label>}

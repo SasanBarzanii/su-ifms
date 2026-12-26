@@ -21,4 +21,18 @@ describe("Fixed Assets panel", () => {
     expect(markup).toContain("Register a fixed asset");
     expect(markup).toContain("Depreciation start date");
   });
+
+  it.each([
+    ["EN", "ltr", "Search assets by tag or name"],
+    ["KU", "rtl", "گەڕان بۆ موڵک بە تاگ یان ناو"],
+    ["AR", "rtl", "البحث عن أصل بالرقم أو الاسم"],
+  ])("exposes the new register search in %s", (language, direction, searchLabel)=>{
+    const markup=renderToStaticMarkup(createElement(FixedAssetsPanel,{
+      canView:true,canCreate:false,canEdit:false,canDispose:false,canViewAudit:false,language,
+    }));
+    expect(markup).toContain(`dir="${direction}"`);
+    expect(markup).toContain(searchLabel);
+    expect(markup).toContain('type="search"');
+  });
+
 });

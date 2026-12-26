@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 const { state } = vi.hoisted(() => ({ state: { values: [] as unknown[], index: 0 } }));
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
-  return { ...actual, useState: () => [state.values[state.index++], vi.fn()], useEffect: () => {} };
+  return { ...actual, useState: (initial: unknown) => [state.index < state.values.length ? state.values[state.index++] : initial, vi.fn()], useEffect: () => {} };
 });
 import BudgetWorkflowPanel from "./budget-workflow-panel";
 const registry = {

@@ -1,5 +1,6 @@
 
 import { createClient } from "@/src/lib/supabase-server";
+import { isAuthServiceUnavailable } from "@/src/lib/auth-service-availability";
 
 export type UserAuthorization = {
   userId: string;
@@ -17,15 +18,20 @@ export async function getUserAuthorization(): Promise<UserAuthorization | null> 
     error: userError,
   } = await supabase.auth.getUser();
 
+  if (isAuthServiceUnavailable(userError)) {
+    throw new Error("User authorization service unavailable.");
+  }
   if (userError || !user) {
     return null;
   }
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("full_name")
     .eq("user_id", user.id)
     .maybeSingle();
+
+  if (profileError) throw new Error("Unable to load user profile.");
 
   const { data: assignments, error: roleError } = await supabase
     .from("user_roles")
@@ -42,14 +48,14 @@ export async function getUserAuthorization(): Promise<UserAuthorization | null> 
     `)
     .eq("user_id", user.id);
 
-  if (roleError) {
+  if (roleError || !Array.isArray(assignments)) {
     throw new Error("Unable to load user permissions.");
   }
 
   const roles: string[] = [];
   const permissions = new Set<string>();
 
-  for (const assignment of assignments ?? []) {
+  for (const assignment of assignments) {
     type RoleRelation = {
       name: string;
       role_permissions?: Array<{

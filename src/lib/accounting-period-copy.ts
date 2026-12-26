@@ -1,6 +1,10 @@
 import { tReport } from "@/src/lib/reporting-workspace";
 
 const COPY = {
+  "All statuses": ["هەموو دۆخەکان", "جميع الحالات"],
+  "Period name search": ["گەڕان بە ناوی ماوە", "البحث باسم الفترة"],
+  "Filter periods": ["پاڵاوتنی ماوەکان", "تصفية الفترات"],
+  "Invalid accounting period filter or page.": ["پاڵاوتن یان پەڕەی ماوەی ژمێریاری دروست نییە.", "مرشح الفترة المحاسبية أو رقم الصفحة غير صالح."],
   "Accounting Period Register": ["تۆماری ماوە ژمێریارییەکان", "سجل الفترات المحاسبية"],
   "View accounting periods and their statuses.": ["ماوە ژمێریارییەکان و دۆخەکانیان ببینە.", "اعرض الفترات المحاسبية وحالاتها."],
   "Create Accounting Period": ["دروستکردنی ماوەی ژمێریاری", "إنشاء فترة محاسبية"],

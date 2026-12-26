@@ -7,7 +7,8 @@ import BudgetWorkflowPanel from "@/components/budget-workflow-panel";
 import PayrollPanel from "@/components/payroll-panel";
 
 import SourceJournalsPanel from "@/components/source-journals-panel";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { AuthorizationStatus, useWorkspaceAuthorization } from "@/components/workspace-authorization";
 import Link from "next/link";
 import LogoutButton from "@/components/logout-button";
 import { BrandMarks, BrandWelcome, BrandLanguagePicker, useBrandLanguage } from "@/components/brand-experience";
@@ -74,29 +75,8 @@ export default function Home() {
   const [active, setActive] = useState("Executive Dashboard");
   const language = useBrandLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [permissions, setPermissions] = useState<string[] | null>(null);
-
-  useEffect(() => {
-    async function loadPermissions() {
-      try {
-        const response = await fetch("/api/me", {
-          cache: "no-store",
-        });
-
-        if (!response.ok) {
-          throw new Error("Unable to load permissions");
-        }
-
-        const data = await response.json();
-        setPermissions(data.permissions ?? []);
-      } catch {
-        console.error("Permission loading failed:");
-        setPermissions([]);
-      }
-    }
-
-    loadPermissions();
-  }, []);
+  const { authorization, retry } = useWorkspaceAuthorization();
+  const permissions = authorization.status === "ready" ? authorization.identity.permissions : null;
 
   const current = translations[language];
   const moduleName = (name: string) => moduleLabel(name,language);
@@ -152,8 +132,8 @@ export default function Home() {
 
           <nav className="flex-1 space-y-5 overflow-y-auto px-4 py-6">
             {permissions === null ? (
-              <p className="px-3 text-sm text-blue-200">
-                {shell("loading")}
+              <p className="px-3 text-sm text-blue-200" role={authorization.status === "loading" ? "status" : "alert"}>
+                {shell(authorization.status === "loading" ? "loading" : authorization.status === "unauthenticated" ? "sessionRequired" : "permissionUnavailable")}
               </p>
             ) : visibleModules.length === 0 ? (
               <p className="px-3 text-sm text-blue-200">
@@ -236,7 +216,7 @@ export default function Home() {
               <BrandLanguagePicker language={language} />
 
               <div className="ms-2 flex items-center gap-3">
-                <UserProfile language={language} />
+                <UserProfile language={language} authorization={authorization} />
 
                 <div className="hidden h-9 w-9 items-center justify-center rounded-full bg-[#10294b] text-sm font-bold text-white sm:flex">
                   SU
@@ -282,9 +262,9 @@ export default function Home() {
               </details>
             )}
 
-            {permissions === null ? (
-              <p role="status" className="text-sm text-slate-600">{shell("loading")}</p>
-            ) : visibleModules.length === 0 &&
+            {authorization.status !== "ready" ? (
+              <AuthorizationStatus status={authorization.status} language={language} retry={retry} />
+            ) : permissions === null ? null : visibleModules.length === 0 &&
             !permissions.includes("exchange_rates.view") &&
             !permissions.includes("exchange_rates.manage") ? (
               <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">

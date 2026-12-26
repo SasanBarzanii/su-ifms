@@ -26,7 +26,7 @@ const copy = {
     systemRole: "System role", customRole: "Custom role", protected: "System roles are protected.",
     chooseUser: "Choose user", chooseRole: "Choose role", assign: "Assign role", revoke: "Revoke",
     noPermission: "Your account does not have permission to manage this area.",
-    success: "Changes saved.", error: "The request could not be completed.",
+    success: "Changes saved.", error: "The request could not be completed.", loadFailed: "Unable to load administration data. Check your connection and refresh before continuing.",
     permissionCount: "permissions", lastSignIn: "Last sign-in", never: "Never",
     sensitive: "Granting administrative permissions requires the separate system-administration permission.",
   },
@@ -42,7 +42,7 @@ const copy = {
     systemRole: "ڕۆڵی سیستەم", customRole: "ڕۆڵی تایبەت", protected: "ڕۆڵەکانی سیستەم پارێزراون.",
     chooseUser: "بەکارهێنەر هەڵبژێرە", chooseRole: "ڕۆڵ هەڵبژێرە", assign: "دیاریکردنی ڕۆڵ", revoke: "لابردن",
     noPermission: "هەژمارەکەت مۆڵەتی بەڕێوەبردنی ئەم بەشەی نییە.",
-    success: "گۆڕانکارییەکان پاشەکەوت کران.", error: "داواکارییەکە جێبەجێ نەکرا.",
+    success: "گۆڕانکارییەکان پاشەکەوت کران.", error: "داواکارییەکە جێبەجێ نەکرا.", loadFailed: "نەتوانرا داتاکانی بەڕێوەبردن بار بکرێن. پەیوەندییەکەت بپشکنە و پێش بەردەوامبوون نوێیان بکەوە.",
     permissionCount: "مۆڵەت", lastSignIn: "دوایین چوونەژوورەوە", never: "هەرگیز",
     sensitive: "دیاریکردنی مۆڵەتی بەڕێوەبەری پێویستی بە مۆڵەتی جیاوازی بەڕێوەبردنی سیستەم هەیە.",
   },
@@ -58,7 +58,7 @@ const copy = {
     systemRole: "دور نظام", customRole: "دور مخصص", protected: "أدوار النظام محمية.",
     chooseUser: "اختر مستخدماً", chooseRole: "اختر دوراً", assign: "تعيين الدور", revoke: "إلغاء",
     noPermission: "حسابك لا يملك صلاحية إدارة هذا القسم.",
-    success: "تم حفظ التغييرات.", error: "تعذر إكمال الطلب.",
+    success: "تم حفظ التغييرات.", error: "تعذر إكمال الطلب.", loadFailed: "تعذر تحميل بيانات الإدارة. تحقق من اتصالك وحدّث البيانات قبل المتابعة.",
     permissionCount: "صلاحيات", lastSignIn: "آخر تسجيل دخول", never: "أبداً",
     sensitive: "يتطلب منح صلاحيات الإدارة صلاحية منفصلة لإدارة النظام.",
   },
@@ -93,6 +93,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
   const [requestedSection, setRequestedSection] = useState<SettingsSection | null>(null);
   const activeTab = requestedSection && sections.includes(requestedSection) ? requestedSection : null;
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const loadSequence = useRef(0);
   const sectionHeading = useRef<HTMLHeadingElement>(null);
   const focusHeading = useRef(false);
@@ -106,6 +107,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
     const sequence = ++loadSequence.current;
     const isCurrent = () => sequence === loadSequence.current;
     setLoading(true);
+    setLoadFailed(false);
     setError("");
     try {
       if (activeTab === "users") {
@@ -113,7 +115,8 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
           supabase.rpc("admin_page_users", { p_search: usersSearch, p_offset: usersOffset, p_limit: USER_PAGE_SIZE }),
           canLoadAssignableRoles ? supabase.rpc("admin_list_roles") : Promise.resolve(null),
         ]);
-        if (rpcError || availableRoles?.error) throw new Error(t.error);
+        if (rpcError || availableRoles?.error ||
+            (availableRoles && !Array.isArray(availableRoles.data))) throw new Error(t.error);
         if (!isCurrent()) return;
         const page = data as { rows?: User[]; total?: number } | null;
         if (!page || !Array.isArray(page.rows) || typeof page.total !== "number" || !Number.isSafeInteger(page.total)) throw new Error(t.error);
@@ -131,7 +134,8 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
           supabase.rpc("admin_list_roles"),
           supabase.rpc("admin_list_permissions"),
         ]);
-        if (roleError || permissionError) throw new Error(t.error);
+        if (roleError || permissionError ||
+            !Array.isArray(roleData) || !Array.isArray(permissionData)) throw new Error(t.error);
         if (!isCurrent()) return;
         const nextRoles = (roleData ?? []) as Role[];
         setRoles(nextRoles);
@@ -147,8 +151,12 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
       }
     } catch {
       if (isCurrent()) {
-        if (activeTab === "users") { setUsers([]); setUsersTotal(0); setSelectedUser(""); }
-        setError(t.error);
+        setLoadFailed(true);
+        setUsers([]); setUsersTotal(0); setSelectedUser("");
+        setRoles([]); setAvailablePermissions([]);
+        setSelectedRole(""); selectedRoleRef.current = "";
+        setSelectedPermissionIds([]); setSelectedAssignmentRole("");
+        setRoleNameDraft(""); setRoleDescriptionDraft("");
       }
     } finally {
       if (isCurrent()) setLoading(false);
@@ -175,6 +183,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
     loadSequence.current += 1;
     focusHeading.current = true;
     setRequestedSection(section);
+    setLoadFailed(false);
     setLoading(section !== null && section !== "policies");
     setError("");
     setMessage("");
@@ -185,6 +194,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
     loadSequence.current += 1;
     setLoading(true);
     setSelectedUser("");
+    setLoadFailed(false);
     setUsersSearch(search);
     setUsersOffset(offset);
   }
@@ -192,6 +202,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
   const currentRole = roles.find((role) => role.id === selectedRole);
 
   const run = async (operation: () => Promise<{ error: { message: string } | null }>, successMessage = t.success) => {
+    if (loading || loadFailed) return;
     setBusy(true); setError(""); setMessage("");
     try {
       const result = await operation();
@@ -309,8 +320,9 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
       )}
       {loading ? <p className="rounded-xl bg-white p-6 text-sm text-slate-500">{t.loading}</p> : null}
       {message ? <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p> : null}
+      {loadFailed ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{t.loadFailed}</p> : null}
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
-      {!loading && activeTab === "users" && (
+      {!loading && !loadFailed && activeTab === "users" && (
         <div className="space-y-5">
           {canManageUsers && (
             <div className="rounded-xl border bg-white p-5">
@@ -350,7 +362,7 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
       )}
       {activeTab === "policies" && <><InstitutionalPolicySettingsPanel permissions={permissions} language={language} /><FinancialStatementSettings permissions={permissions} language={language} /></>}
       {activeTab === "audit" && <AuditCompliancePanel key="administration-audit" scope="administration" embedded language={language}/>}
-      {!loading && activeTab === "roles" && (
+      {!loading && !loadFailed && activeTab === "roles" && (
         <div className="grid gap-5 xl:grid-cols-[minmax(220px,0.8fr)_minmax(0,1.5fr)]">
           <div className="space-y-4">
             {canManageRoles && <form onSubmit={(event) => { event.preventDefault(); void createRole(); }} className="space-y-3 rounded-xl border bg-white p-5">
