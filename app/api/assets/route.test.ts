@@ -45,7 +45,7 @@ describe("Fixed assets API", () => {
       expect(url.searchParams.get("order")).toBe("asset_tag.asc,id.asc");
       expect(url.searchParams.get("offset")).toBe("1000");
       expect(url.searchParams.get("limit")).toBe("50");
-      expect(url.searchParams.get("or")).toBe("(asset_tag.ilike.%TEST%,asset_name.ilike.%TEST%)");
+      expect(url.searchParams.get("or")).toBe('(asset_tag.imatch."***=TEST",asset_name.imatch."***=TEST")');
       expect(new Headers(init?.headers).get("prefer")).toContain("count=exact");
       expect(JSON.parse(String(init?.body))).toEqual({p_as_of_date:"2026-02-28"});
       return new Response(JSON.stringify([{id:"asset-1001",asset_tag:"TEST-1001",net_book_value:"123.45"}]), {
@@ -57,6 +57,47 @@ describe("Fixed assets API", () => {
     const result = await GET(req("GET",undefined,"http://localhost/api/assets?as_of_date=2026-02-28&page=21&q=TEST"));
     expect(result.status).toBe(200);
     expect(await result.json()).toEqual({success:true,as_of_date:"2026-02-28",assets:[{id:"asset-1001",asset_tag:"TEST-1001",net_book_value:"123.45"}],pagination:{page:21,page_size:50,total:1001,has_more:false}});
+    expect(http).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["LAB_0042", "LAB_0042"],
+    ["lab", "lab"],
+    ["LAB%0042*", "LAB%0042*"],
+    ["LAB (Room 2),.:", "LAB (Room 2),.:"],
+    ['LAB"\\0042', 'LAB\\"\\\\0042'],
+    ["  ئاری  ٠٤٢  ", "ئاری  ٠٤٢"],
+    ["🧪".repeat(50), "🧪".repeat(50)],
+    ["a".repeat(199)+"z", "a".repeat(199)+"z"],
+  ])("preserves the literal asset tag/name search %s in the serialized PostgREST filter", async (term, escapedTerm) => {
+    const http = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      expect(url.searchParams.get("or")).toBe(`(asset_tag.imatch."***=${escapedTerm}",asset_name.imatch."***=${escapedTerm}")`);
+      expect(url.searchParams.get("offset")).toBe("0");
+      expect(url.searchParams.get("limit")).toBe("50");
+      return new Response(JSON.stringify([{id:"asset-matching",asset_tag:term.trim()}]), {
+        status: 200, headers:{"content-type":"application/json","content-range":"0-0/1"},
+      });
+    });
+    const client = createClient("https://synthetic.example.invalid", "synthetic-public-key", {global:{fetch:http},auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+    createClientMock.mockResolvedValue(client);
+    const params = new URLSearchParams({as_of_date:"2026-02-28", q:term});
+    const result = await GET(req("GET",undefined,`http://localhost/api/assets?${params}`));
+    expect(result.status).toBe(200);
+    expect((await result.json()).assets).toEqual([{id:"asset-matching",asset_tag:term.trim()}]);
+    expect(http).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats a blank search as unfiltered and rejects an invalid null byte", async () => {
+    const http = vi.fn(async (input: RequestInfo | URL) => {
+      expect(new URL(String(input)).searchParams.has("or")).toBe(false);
+      return new Response("[]", {status:200, headers:{"content-type":"application/json","content-range":"*/0"}});
+    });
+    const client = createClient("https://synthetic.example.invalid", "synthetic-public-key", {global:{fetch:http},auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+    createClientMock.mockResolvedValue(client);
+    expect((await GET(req("GET",undefined,"http://localhost/api/assets?q=%20%20"))).status).toBe(200);
+    expect((await GET(req("GET",undefined,"http://localhost/api/assets?q=LAB%000042"))).status).toBe(400);
+    expect((await GET(req("GET",undefined,"http://localhost/api/assets?q="+"a".repeat(201)))).status).toBe(400);
     expect(http).toHaveBeenCalledTimes(1);
   });
 

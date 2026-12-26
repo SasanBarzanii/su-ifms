@@ -28,6 +28,7 @@ const copy = {
       source_rate_required: "An approved exchange rate and rounding rule are required.",
       source_amount_precision: "The amount cannot be posted under the approved rounding rule.",
       source_ledger_currency: "The mapping currency differs from the configured ledger currency.",
+      source_draft_refresh_failed: "The draft was created, but refreshing events failed. Find events again to see its updated journal status.",
       source_failure: "Could not complete the source journal operation.",
     },
   },
@@ -52,6 +53,7 @@ const copy = {
       source_rate_required: "نرخی ئاڵوگۆڕ و یاسای خڕکردنەوەی پەسەندکراو پێویستن.",
       source_amount_precision: "بڕەکە بە یاسای خڕکردنەوەی پەسەندکراو تۆمار ناکرێت.",
       source_ledger_currency: "دراوی بەستنەوە لە دراوی دەفتەری گشتی جیاوازە.",
+      source_draft_refresh_failed: "ڕەشنووسەکە دروست کرا، بەڵام نوێکردنەوەی ڕووداوەکان سەرکەوتوو نەبوو. دووبارە بەدوای ڕووداوەکاندا بگەڕێ تا دۆخی نوێی تۆمارەکە ببینیت.",
       source_failure: "کرداری تۆماری سەرچاوە تەواو نەبوو.",
     },
   },
@@ -76,6 +78,7 @@ const copy = {
       source_rate_required: "يلزم سعر صرف وقاعدة تقريب معتمدان.",
       source_amount_precision: "لا يمكن ترحيل المبلغ بموجب قاعدة التقريب المعتمدة.",
       source_ledger_currency: "تختلف عملة الربط عن عملة دفتر الأستاذ المحددة.",
+      source_draft_refresh_failed: "تم إنشاء المسودة، لكن تعذر تحديث الأحداث. ابحث عن الأحداث مرة أخرى لمعرفة حالة القيد المحدّثة.",
       source_failure: "تعذر إتمام عملية قيد المصدر.",
     },
   },
@@ -125,7 +128,11 @@ export default function SourceJournalsPanel({ language, permissions }: { languag
   async function run(mode: "read" | "write", perform: (requestedRevision: number) => Promise<void>) {
     if (operation.current || scopeRevision !== revision.current) return;
     operation.current = mode;
-    const requestedRevision = scopeRevision;
+    // Every read or write invalidates previous evidence, even with identical filters.
+    // Advancing the revision also prevents stale event handlers from acting after a failed refresh.
+    const requestedRevision = ++revision.current;
+    setScopeRevision(requestedRevision);
+    setResults(undefined);
     setBusy(mode);
     setError("");
     try {
@@ -154,7 +161,11 @@ export default function SourceJournalsPanel({ language, permissions }: { languag
         body: JSON.stringify({ kind: loaded.kind, event_id: eventId, journal_date: journalDate || null }),
       });
       if (!response.ok) throw new Error((await response.json()).error);
-      await load(loaded, loaded.page, requestedRevision);
+      try {
+        await load(loaded, loaded.page, requestedRevision);
+      } catch {
+        throw new Error("source_draft_refresh_failed");
+      }
     });
   }
 

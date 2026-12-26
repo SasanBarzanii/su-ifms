@@ -150,6 +150,84 @@ describe("financial source journal selection", () => {
     expect(fetchMock.mock.calls[3][0]).toContain("kind=expense_payment");
   });
 
+  it("invalidates same-filter rows and old actions before a refresh and never restores them on failure", async () => {
+    start();
+    fetchMock.mockResolvedValueOnce(sourceResponse("old-event"));
+    submit(source());
+    await settle();
+    const staleDraft = button(source(), "Generate draft")!;
+    const staleNext = button(source(), "Next")!;
+    const pending = delayedResponse();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    submit(source());
+    expect(elements(source(), "tbody")).toHaveLength(0);
+    expect(button(source(), "Generate draft")).toBeUndefined();
+    pending.resolve(Response.json({ error: "source_failure" }, { status: 500 }));
+    await settle();
+    expect(button(source(), "Generate draft")).toBeUndefined();
+    expect(button(source(), "Next")).toBeUndefined();
+    expect(elements(source(), "p").some((p) => p.props.role === "alert")).toBe(true);
+    staleDraft.props.onClick!();
+    staleNext.props.onClick!();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fetchMock.mockResolvedValueOnce(sourceResponse("fresh-event"));
+    submit(source());
+    await settle();
+    expect(button(source(), "Generate draft")).toBeDefined();
+    staleDraft.props.onClick!();
+    staleNext.props.onClick!();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("withholds previously eligible draft actions when post succeeds but its subsequent refresh fails", async () => {
+    start();
+    fetchMock.mockResolvedValueOnce(sourceResponse("original-event"));
+    submit(source());
+    await settle();
+    const staleDraft = button(source(), "Generate draft")!;
+    const pending = delayedResponse();
+    fetchMock.mockResolvedValueOnce(Response.json({ journal_id: "created-journal" })).mockReturnValueOnce(pending.promise);
+    staleDraft.props.onClick!();
+    expect(button(source(), "Generate draft")).toBeUndefined();
+    await settle();
+    pending.resolve(Response.json({ error: "source_failure" }, { status: 503 }));
+    await settle();
+    expect(button(source(), "Generate draft")).toBeUndefined();
+    expect(elements(source(), "tbody")).toHaveLength(0);
+    expect(elements(source(), "p").find((p) => p.props.role === "alert")?.props.children).toContain("The draft was created");
+    for (const language of ["KU", "AR"]) {
+      expect(source(language)?.props.dir).toBe("rtl");
+      expect(elements(source(language), "p").find((p) => p.props.role === "alert")?.props.children).not.toContain("The draft was created");
+    }
+    staleDraft.props.onClick!();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    fetchMock.mockResolvedValueOnce(Response.json({ rows: [{ ...event("original-event"), status: "draft", journal_id: "created-journal" }], has_more: false }));
+    submit(source());
+    await settle();
+    expect(elements(source(), "tbody")).toHaveLength(1);
+    expect(button(source(), "Generate draft")).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("clears old results when a page request fails or a write has an ambiguous network outcome", async () => {
+    start();
+    fetchMock.mockResolvedValueOnce(sourceResponse("event-one"));
+    submit(source());
+    await settle();
+    fetchMock.mockRejectedValueOnce(new Error("offline"));
+    button(source(), "Next")!.props.onClick!();
+    await settle();
+    expect(button(source(), "Generate draft")).toBeUndefined();
+    fetchMock.mockResolvedValueOnce(sourceResponse("event-one"));
+    submit(source());
+    await settle();
+    fetchMock.mockRejectedValueOnce(new Error("lost response"));
+    button(source(), "Generate draft")!.props.onClick!();
+    await settle();
+    expect(button(source(), "Generate draft")).toBeUndefined();
+    expect(elements(source(), "tbody")).toHaveLength(0);
+  });
+
   it.each(["KU", "AR"])("localizes reload guidance and the panel direction in %s", (language) => {
     start();
     expect(source(language)?.props.dir).toBe("rtl");
@@ -196,6 +274,75 @@ describe("tuition financial report selection", () => {
     await loadYear("2026-2027");
     expect(button(report(), "Print / Save PDF")).toBeDefined();
     expect(fetchMock.mock.calls.at(-1)![0]).toContain("year=2026-2027");
+  });
+
+  it.each(["http", "network", "page"])("invalidates same-scope totals, print and paging during and after a failed %s refresh", async (failure) => {
+    await loadYear("2025-2026");
+    const old = report();
+    const print = button(old, "Print / Save PDF")!;
+    const next = button(old, "Next")!;
+    const oldGenerate = button(old, "Generate report")!;
+    expect(elements(old,"tbody")).toHaveLength(1);
+    expect(elements(old,"p").some((p)=>p.props.children==="2025-2026")).toBe(true);
+    const open = vi.fn();
+    vi.stubGlobal("window", {open});
+    // Keep the new refresh pending, including a deferred transport failure.
+    let resolve!: (value: Response)=>void;
+    let reject!: (reason: Error)=>void;
+    const pending = new Promise<Response>((ok,fail)=>{resolve=ok;reject=fail;});
+    fetchMock.mockReturnValueOnce(pending);
+    (failure==="page"?next:oldGenerate).props.onClick!();
+    expect(elements(report(),"tbody")).toHaveLength(0);
+    expect(elements(report(),"p").some((p)=>p.props.children==="2025-2026")).toBe(false);
+    expect(button(report(),"Print / Save PDF")).toBeUndefined();
+    await print.props.onClick!();
+    expect(open).not.toHaveBeenCalled();
+    if(failure==="network")reject(new Error("network unavailable"));
+    else resolve(Response.json({error:"report_query_failed"},{status:503}));
+    await settle();
+    const failed = report();
+    expect(elements(failed,"tbody")).toHaveLength(0);
+    expect(elements(failed,"p").some((p)=>p.props.children==="2025-2026")).toBe(false);
+    expect(elements(failed,"p").some((p)=>p.props.role==="alert")).toBe(true);
+    expect(elements(failed,"p").some((p)=>p.props.role==="status")).toBe(true);
+    expect(button(failed,"Print / Save PDF")).toBeUndefined();
+    expect(button(failed,"Next")).toBeUndefined();
+    // Captured handlers for the invalid report must not become usable again,
+    // either after failure or after a successful retry of exactly those filters.
+    await print.props.onClick!();await next.props.onClick!();await oldGenerate.props.onClick!();
+    expect(open).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fetchMock.mockResolvedValueOnce(reportResponse("fresh-result"));
+    button(failed,"Generate report")!.props.onClick!();
+    await settle();
+    const fresh = report();
+    expect(button(fresh,"Print / Save PDF")).toBeDefined();
+    expect(elements(fresh,"p").some((p)=>p.props.children==="fresh-result")).toBe(true);
+    await print.props.onClick!();await next.props.onClick!();await oldGenerate.props.onClick!();
+    expect(open).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(["KU","AR"])("shows localized refresh failure without stale report contents in %s",async language=>{
+    input(report(language),0,"2025-2026");
+    fetchMock.mockResolvedValueOnce(reportResponse("initial-result"));
+    elements(report(language),"button")[0].props.onClick!();
+    await settle();
+    const translated=report(language);
+    expect(elements(translated,"tbody")).toHaveLength(1);
+    expect(elements(translated,"p").some(p=>p.props.children==="initial-result")).toBe(true);
+    const generate=elements(translated,"button")[0];
+    fetchMock.mockRejectedValueOnce(new Error("network unavailable"));
+    generate.props.onClick!();
+    await settle();
+    const failed=report(language);
+    expect(failed.props.dir).toBe("rtl");
+    expect(elements(failed,"tbody")).toHaveLength(0);
+    expect(elements(failed,"button")).toHaveLength(1);
+    const alert=elements(failed,"p").find(p=>p.props.role==="alert");
+    expect(alert?.props.children).toEqual(expect.any(String));
+    expect(alert?.props.children).not.toBe("network unavailable");
+    expect(elements(failed,"p").find(p=>p.props.role==="status")?.props.children).not.toBe("Generate the report for the selected filters before printing.");
   });
 
   it("prints precisely the newly generated report and keeps filters locked until the PDF arrives", async () => {

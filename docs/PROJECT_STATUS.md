@@ -5,6 +5,10 @@
 **Snapshot:** 22 December 2026. Source baseline: [main e8d95e8](https://github.com/SasanBarzanii/su-ifms/commit/e8d95e8dc8c5880e15fef644fe3079a00af64f47). This is a dated reconciliation of the owner-supplied progress, current repository inventory and earlier read-only development database inspection in the same session. It is not a complete independent workflow audit.
 
 
+## December 26 targeted independent verification follow-up
+
+The independent PR #81 verification found seven passed and three incomplete items, plus two new issues. See [targeted follow-up](operations/december-26-post-remediation-verification.md) for the five corrections and validation scope. Verify exact merged checks and development migration/preview before acceptance; no production change is authorized.
+
 ## December 26 Codex review remediation candidate
 
 See [December 26 review remediation](operations/december-26-codex-review-remediation.md) for the ten new findings against merged PR #80, exact loaded financial contexts, date-specific policy requests, precision, searchable completeness and verified access/error states. Verify integrated checks, development migration compatibility and the protected preview separately. No institutional policy or production changes are authorized.

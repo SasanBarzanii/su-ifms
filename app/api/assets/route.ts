@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/src/lib/supabase-server";
 import { requirePermission } from "@/src/lib/authorization";
-import { registryMeta, registryPage, registrySearch } from "@/src/lib/operational-registry";
+import { registryMeta, registryPage } from "@/src/lib/operational-registry";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MONEY_PATTERN = /^(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,2})?$/;
@@ -39,10 +39,16 @@ export async function GET(request: Request) {
     if (!paging) return NextResponse.json({ error: "Invalid page." }, { status: 400 });
     const date = paging.params.get("as_of_date") ?? new Date().toISOString().slice(0, 10);
     if (!validDate(date)) return NextResponse.json({ error: "A valid as-of date is required." }, { status: 400 });
+    // Asset tags are arbitrary references, not sanitized names. Preserve punctuation,
+    // including underscores, and treat the entire term literally. PostgreSQL's
+    // ***= regex director disables pattern interpretation; imatch is case-insensitive.
+    // Quote and escape the value separately for PostgREST's logical-filter grammar.
+    const search = (paging.params.get("q") ?? "").trim();
+    if (Array.from(search).length > 200 || search.includes("\0")) return NextResponse.json({ error: "Invalid asset search." }, { status: 400 });
     const supabase = await createClient();
-    const search = registrySearch(paging.params);
+    const literal = `"***=${search.replace(/["\\]/g, "\\$&")}"`;
     let query = supabase.rpc("list_fixed_asset_register", { p_as_of_date: date }, { count: "exact" });
-    if (search) query = query.or(`asset_tag.ilike.%${search}%,asset_name.ilike.%${search}%`);
+    if (search) query = query.or(`asset_tag.imatch.${literal},asset_name.imatch.${literal}`);
     const { data, error, count } = await query.order("asset_tag", { ascending: true }).order("id", { ascending: true }).range(paging.offset, paging.end);
     // A missing total must never be represented as a complete register.
     if (error || count === null) {

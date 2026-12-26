@@ -219,7 +219,7 @@ export default function FixedAssetsPanel({
 
 
     <form onSubmit={event=>{event.preventDefault();void load({...query,search:search.trim(),page:1});}} className="flex flex-wrap items-end gap-2">
-      <label className="text-sm text-slate-600">{registerCopy.search}<input type="search" value={search} maxLength={80} onChange={event=>setSearch(event.target.value)} className="mt-1 block max-w-full rounded-md border p-2"/></label>
+      <label className="text-sm text-slate-600">{registerCopy.search}<input type="search" value={search} maxLength={200} onChange={event=>setSearch(event.target.value)} className="mt-1 block max-w-full rounded-md border p-2"/></label>
       <button type="submit" className="rounded-md border px-3 py-2 text-sm">{opsText(language,"Search")}</button>
     </form>
     {!loading&&!registerError&&pagination&&<p role="status" className="text-xs text-slate-600">{registerCopy.asOf} <bdi>{query.date}</bdi></p>}

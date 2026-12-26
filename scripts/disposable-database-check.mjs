@@ -4,6 +4,7 @@ import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
+import { listDatabaseRegressionSuites } from "./database-regression-suites.mjs";
 
 const repoRoot = process.cwd();
 const installedSupabaseExecutable = process.env.SUPABASE_CLI || (() => {
@@ -21,6 +22,7 @@ const supabasePrefix = installedSupabaseExecutable ? [] : ["exec", "--yes", "--p
 const migrationsRoot = path.join(repoRoot, "supabase", "migrations");
 const testsRoot = path.join(repoRoot, "supabase", "tests");
 const migrationFiles = readdirSync(migrationsRoot).filter((name) => name.endsWith(".sql")).sort();
+const testNames = listDatabaseRegressionSuites(testsRoot);
 if (!migrationFiles.length) throw new Error("No migration files were found.");
 
 const runId = (process.env.GITHUB_RUN_ID || "local").replace(/[^a-zA-Z0-9-]/g, "-").toLowerCase();
@@ -145,7 +147,7 @@ try {
   writeFileSync(configPath, config);
 
   for (const name of migrationFiles) copyFileSync(path.join(migrationsRoot, name), path.join(tempMigrations, name));
-  for (const name of readdirSync(testsRoot).filter((name) => name.endsWith(".sql"))) copyFileSync(path.join(testsRoot, name), path.join(tempTests, name));
+  for (const name of testNames) copyFileSync(path.join(testsRoot, name), path.join(tempTests, name));
 
   const exclude = "gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor";
   started = true;
@@ -176,56 +178,17 @@ try {
   if (JSON.stringify(ledger) !== JSON.stringify(expectedVersions)) throw new Error("Exact migration ledger does not match checked-in files.");
   console.log("MIGRATION_LEDGER_PASS versions=" + ledger.length + " staged_from_empty_database=true");
 
-  const testNames = [
-    "audit_logs_privilege_hardening.sql",
-    "core_permission_catalog.sql",
-    "journal_register_pagination.sql",
-    "financial_operation_transaction_fences.sql",
-    "institutional_policy_typed_values.sql",
-    "hr_leave_history_pages.sql",
-    "audit_register_scope_and_snapshots.sql",
-    "organizational_identity_foundation.sql",
-    "planned_budget_read_security.sql",
-    "budget_management_security.sql",
-    "fixed_assets_security.sql",
-    "exchange_rate_pair_ledger.sql",
-    "student_finance_security.sql",
-    "student_academic_options_integrity.sql",
-    "student_grants_security.sql",
-    "tuition_installments_security.sql",
-    "tuition_fee_schedule_approval_security.sql",
-    "tuition_payment_corrections_security.sql",
-    "tuition_payment_correction_migration_alignment.sql",
-    "settings_users_admin_security.sql",
-    "settings_user_review_pagination.sql",
-    "institutional_policy_settings_security.sql",
-    "institutional_policy_effective_indicators.sql",
-    "institutional_policy_import_security.sql",
-    "procurement_creation_audit.sql",
-    "procurement_supplier_policy_fail_closed.sql",
-    "purchase_order_draft_status_hardening.sql",
-    "r1_accounting_privileges.sql",
-    "r1_accounting_behavior.sql",
-    "chart_of_accounts_hierarchy_security.sql",
-    "financial_reports_security.sql",
-    "general_ledger_rpc_bounds_security.sql",
-    "expenses_workflow_security.sql",
-    "attendance_scheduling_security.sql",
-    "attendance_register_security.sql",
-    "attendance_holiday_calendars_security.sql",
-  ];
-  // Run workforce-to-payroll and the Batch 2 financial regressions on the
-  // same migrated database as the existing authorization and ledger tests.
-  // Use exact suite families, not every unmanaged SQL file that may be
-  // added to the repository for inspection or operator use.
-  const workflowTests = readdirSync(tempTests)
-    .filter((name) => name === "human_resources_foundation.sql" || name === "reporting_release_verification.sql" || name === "operational_reporting_acceptance.sql" || name === "configurable_statement_workflow.sql" ||
-      /^(?:hr_|attendance_|payroll_|workforce_|settled_expense_|expense_correction|procurement_invoice_).*\.sql$/.test(name))
-    .sort();
-  for (const name of new Set([...testNames, ...workflowTests])) {
+  // Every checked-in SQL regression suite is executed. The inventory is
+  // discovered once from the repository, copied to the disposable workspace,
+  // and checked before the remaining concurrency/recovery tests.
+  let passedSuites = 0;
+  for (const name of testNames) {
     psql(dbContainer, readFileSync(path.join(tempTests, name), "utf8"));
+    passedSuites++;
     console.log("SQL_PASS " + name);
   }
+  if (passedSuites !== testNames.length) throw new Error("Incomplete SQL regression execution.");
+  console.log("SQL_SUITE_COVERAGE_PASS executed=" + passedSuites + " expected=" + testNames.length);
 
   const financialConcurrency = run(process.execPath, [path.join(repoRoot, "scripts", "financial-operation-concurrency-check.mjs"), dbContainer, project], {
     label: "Concurrent financial operation PostgreSQL regression",
