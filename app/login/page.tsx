@@ -5,6 +5,12 @@ import { createClient } from "@/src/lib/supabase-client";
 import { BRAND, CREATOR_CONTACT, BRAND_WELCOME_STORAGE_KEY, brandCopy } from "@/src/lib/brand";
 import { BrandLanguagePicker, BrandMarks, KurdistanFlag, useBrandLanguage } from "@/components/brand-experience";
 
+const campusCredit = {
+  EN: { photo: "Delizyan campus photo", license: "CC BY-SA 4.0" },
+  KU: { photo: "وێنەی کەمپی دێڵزیان", license: "CC BY-SA 4.0" },
+  AR: { photo: "صورة حرم ديلزيان", license: "CC BY-SA 4.0" },
+} as const;
+
 const copy = {
   EN: { welcome: "Welcome back", email: "Email address", password: "Password", signIn: "Sign in securely", signing: "Signing in…", authorized: "For authorized university personnel only", invalid: "Invalid email or password. Please try again.", connection: "Unable to connect. Please try again.", show: "Show", hide: "Hide" },
   KU: { welcome: "بەخێربێیتەوە", email: "ناونیشانی ئیمەیڵ", password: "وشەی نهێنی", signIn: "بە شێوەیەکی پارێزراو بچۆ ژوورەوە", signing: "دەچیتە ژوورەوە…", authorized: "تەنها بۆ کارمەندانی ڕێگەپێدراوی زانکۆ", invalid: "ئیمەیڵ یان وشەی نهێنی هەڵەیە. تکایە دووبارە هەوڵ بدەرەوە.", connection: "پەیوەندی سەرکەوتوو نەبوو. تکایە دووبارە هەوڵ بدەرەوە.", show: "پیشاندان", hide: "شاردنەوە" },
@@ -41,10 +47,9 @@ export default function LoginPage() {
     }
   }
 
-  return <main lang={identity.lang} dir={identity.dir} className="su-login-shell relative flex min-h-screen items-center justify-center overflow-hidden p-3 text-[#10294b] sm:p-8">
-    <div aria-hidden="true" className="su-login-orb su-login-orb-one" />
-    <div aria-hidden="true" className="su-login-grid" />
-    <div className="relative mx-auto grid w-full max-w-5xl overflow-hidden rounded-2xl border border-white/20 bg-[#f8f9fc] shadow-2xl lg:grid-cols-[1.05fr_0.95fr]">
+  return <main lang={identity.lang} dir={identity.dir} className="su-login-shell relative flex min-h-screen flex-col items-center justify-center gap-4 overflow-hidden px-3 text-[#10294b] sm:px-8">
+    <div aria-hidden="true" className="su-login-campus" />
+    <div className="su-login-card relative mx-auto grid w-full max-w-5xl overflow-hidden rounded-2xl border bg-[#f8f9fc] lg:grid-cols-[1.05fr_0.95fr]">
       <section className="flex min-w-0 flex-col justify-between gap-4 bg-[#10294b] p-5 text-white sm:gap-6 sm:p-10 lg:p-12">
         <div>
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -102,5 +107,10 @@ export default function LoginPage() {
       </section>
 
     </div>
+    <p className="su-login-credit relative">
+      <a href="https://commons.wikimedia.org/wiki/File:Soran_University_-_Delizyan_Cumpus.jpg" target="_blank" rel="noreferrer">{campusCredit[language].photo}</a>
+      {" · "}<bdi>Serchia</bdi>{" · "}
+      <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer"><bdi>{campusCredit[language].license}</bdi></a>
+    </p>
   </main>;
 }
