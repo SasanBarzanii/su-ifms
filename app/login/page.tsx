@@ -6,9 +6,9 @@ import { BRAND, CREATOR_CONTACT, BRAND_WELCOME_STORAGE_KEY, brandCopy } from "@/
 import { BrandLanguagePicker, BrandMarks, KurdistanFlag, useBrandLanguage } from "@/components/brand-experience";
 
 const campusCredit = {
-  EN: { photo: "Delizyan campus photo", license: "CC BY-SA 4.0" },
-  KU: { photo: "وێنەی کەمپی دێڵزیان", license: "CC BY-SA 4.0" },
-  AR: { photo: "صورة حرم ديلزيان", license: "CC BY-SA 4.0" },
+  EN: { photo: "Soran University campus", license: "CC BY-SA 4.0" },
+  KU: { photo: "کەمپی زانکۆی سۆران", license: "CC BY-SA 4.0" },
+  AR: { photo: "حرم جامعة سوران", license: "CC BY-SA 4.0" },
 } as const;
 
 const copy = {

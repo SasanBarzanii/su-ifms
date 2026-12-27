@@ -6,7 +6,7 @@ import { BRAND_ASSETS } from "@/src/lib/brand";
 import LoginPage from "./page";
 
 describe("campus login branding", () => {
-  it.each([["EN", "en", "ltr", "Delizyan campus photo"], ["KU", "ckb", "rtl", "وێنەی کەمپی دێڵزیان"], ["AR", "ar", "rtl", "صورة حرم ديلزيان"]] as const)("preserves sign-in and local attribution in %s", (language, lang, dir, credit) => {
+  it.each([["EN", "en", "ltr", "Soran University campus"], ["KU", "ckb", "rtl", "کەمپی زانکۆی سۆران"], ["AR", "ar", "rtl", "حرم جامعة سوران"]] as const)("preserves sign-in and local attribution in %s", (language, lang, dir, credit) => {
     const markup = renderToStaticMarkup(<BrandLanguageDocument initialLanguage={language}><LoginPage /></BrandLanguageDocument>);
     expect(markup).toContain(`lang="${lang}" dir="${dir}"`);
     expect(markup).toContain('aria-hidden="true" class="su-login-campus"');
