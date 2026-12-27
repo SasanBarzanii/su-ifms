@@ -5,6 +5,17 @@ html{min-height:100%;background:var(--background)}
 body{min-height:100%;background:var(--background);color:var(--foreground);font-family:var(--font-geist-sans),Arial,Helvetica,sans-serif}
 ::selection{color:#10294b;background:#ead9a9}
 .su-login-shell,.su-loading-page,.su-welcome-overlay{background:radial-gradient(ellipse at 18% 12%,rgba(214,180,90,.13),transparent 36%),radial-gradient(ellipse at 82% 88%,rgba(38,92,145,.32),transparent 38%),linear-gradient(135deg,#08182c 0%,#10294b 52%,#0b1e36 100%)}
+/* Login-only campus backdrop; loading/welcome surfaces retain their original branding. */
+.su-login-shell{isolation:isolate;min-height:100svh;padding-block:clamp(6rem,17vh,10rem) 3rem}
+.su-login-campus{position:absolute;inset:0;z-index:-1;pointer-events:none}
+.su-login-campus::before{content:"";position:absolute;inset:0 0 auto;height:max(34.9rem,46.51vw);background-image:linear-gradient(180deg,rgba(5,18,34,.18),rgba(8,25,46,.23) 38%,rgba(8,25,46,.72) 100%),url('/brand/soran-campus.webp');background-size:cover;background-position:center;mask-image:linear-gradient(#000 48%,transparent 100%)}
+.su-login-campus::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 82% 8%,rgba(228,198,110,.18),transparent 35%),linear-gradient(90deg,rgba(6,20,36,.35),transparent 35%,transparent 65%,rgba(6,20,36,.35))}
+.su-login-card{box-shadow:0 32px 90px rgba(2,12,27,.62),0 0 0 1px rgba(228,198,110,.2);border-color:rgba(228,198,110,.38)}
+.su-login-credit{color:#dce6f3;background:rgba(8,24,44,.86);border:1px solid rgba(228,198,110,.22);border-radius:9999px;padding:.35rem .85rem;text-align:center;font-size:.68rem;line-height:1.5}
+.su-login-credit a{text-decoration:underline;text-underline-offset:3px;color:#f4db96}
+.su-login-credit a:focus-visible{outline:2px solid #f4db96;outline-offset:3px;border-radius:2px}
+@media(min-width:1024px){.su-login-shell{padding-block:clamp(11rem,26vh,17rem) 3.5rem}}
+@media(max-width:639px){.su-login-campus::before{height:25rem;top:-5.5rem}.su-login-shell{padding-block:6.5rem 1.75rem}}
 .su-login-grid{position:absolute;inset:0;opacity:.12;background-image:linear-gradient(rgba(255,255,255,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.12) 1px,transparent 1px);background-size:56px 56px;mask-image:linear-gradient(to bottom,#000,transparent 85%)}
 .su-login-orb{position:absolute;width:24rem;height:24rem;border:1px solid rgba(214,180,90,.12);border-radius:9999px;pointer-events:none}
 .su-login-orb-one{top:-13rem;right:-8rem;box-shadow:0 0 0 34px rgba(214,180,90,.025),0 0 0 72px rgba(214,180,90,.018)}
