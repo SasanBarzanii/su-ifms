@@ -38,11 +38,18 @@ export async function proxy(request: NextRequest) {
     }
   );
 
+  // Supabase may update or remove session cookies during claims verification.
+  // Keep those updates on redirects and error responses, too.
+  function withAuthCookies(result: NextResponse) {
+    response.cookies.getAll().forEach(cookie => result.cookies.set(cookie));
+    return result;
+  }
+
   function authUnavailableResponse() {
-    return NextResponse.json(
+    return withAuthCookies(NextResponse.json(
       { error: "Authentication service temporarily unavailable. Try again." },
       { status: 503, headers: { "Cache-Control": "no-store" } }
-    );
+    ));
   }
 
   // /api/me and other JSON endpoints can distinguish a temporary outage from
@@ -66,13 +73,13 @@ export async function proxy(request: NextRequest) {
 
   if (!hasAuthenticatedSubject && !isLoginPage) {
     if (pathname.startsWith("/api/")) {
-      return NextResponse.json(
+      return withAuthCookies(NextResponse.json(
         { error: "Authentication required." },
         { status: 401, headers: { "Cache-Control": "no-store" } }
-      );
+      ));
     }
     const loginUrl = new URL("/login", request.url);
-    return NextResponse.redirect(loginUrl);
+    return withAuthCookies(NextResponse.redirect(loginUrl));
   }
 
   if (pathname.startsWith("/api/")) {

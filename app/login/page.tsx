@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { createClient } from "@/src/lib/supabase-client";
-import { classifyLoginFailure, loginFailureCopy, type LoginFailure } from "./login-feedback";
+import { classifyLoginFailure, verifyLoginSession, loginFailureCopy, type LoginFailure } from "./login-feedback";
 import { BRAND, CREATOR_CONTACT, BRAND_WELCOME_STORAGE_KEY, brandCopy } from "@/src/lib/brand";
 import { BrandLanguagePicker, BrandMarks, KurdistanFlag, useBrandLanguage } from "@/components/brand-experience";
 
@@ -34,9 +34,15 @@ export default function LoginPage() {
     setError("");
     setLoading(true);
     try {
-      const { error: loginError } = await createClient().auth.signInWithPassword({ email, password });
+      const { data, error: loginError } = await createClient().auth.signInWithPassword({ email, password });
       if (loginError) {
         setError(classifyLoginFailure(loginError));
+        setLoading(false);
+        return;
+      }
+      const sessionFailure = data.user?.id && data.session ? await verifyLoginSession(data.user.id) : "rejected";
+      if (sessionFailure) {
+        setError(sessionFailure);
         setLoading(false);
         return;
       }

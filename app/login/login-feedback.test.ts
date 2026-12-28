@@ -1,6 +1,6 @@
 import { AuthApiError, AuthInvalidCredentialsError, AuthRetryableFetchError, AuthUnknownError, createClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
-import { classifyLoginFailure, loginFailureCopy } from "./login-feedback";
+import { classifyLoginFailure, verifyLoginSession, loginFailureCopy } from "./login-feedback";
 
 describe("Sign-in error feedback", () => {
   it.each([
@@ -69,5 +69,14 @@ describe("Sign-in error feedback", () => {
     if (language !== "EN") {
       expect(Object.values(copy).every(message => !/[a-zA-Z]/.test(message))).toBe(true);
     }
+  });
+});
+
+
+describe("Cookie-backed sign-in confirmation", () => {
+  it.each([[200,{userId:"synthetic-user",permissions:[]},null],[200,{userId:"other",permissions:[]},"rejected"],[401,{},"rejected"],[503,{},"connection"],[200,{},"rejected"]] as const)("checks the actual authenticated account (%i)",async(status,payload,expected)=>{
+    vi.stubGlobal("fetch",vi.fn(async()=>new Response(JSON.stringify(payload),{status})));
+    try {expect(await verifyLoginSession("synthetic-user")).toBe(expected);}
+    finally {vi.unstubAllGlobals();}
   });
 });

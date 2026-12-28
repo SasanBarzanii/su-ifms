@@ -144,3 +144,7 @@ The connected **Soran University** Supabase project is owner-designated developm
 ## Status maintenance
 
 After every material task update snapshot date, exact main/branch SHA, PR state and current-head checks, implementation/evidence scope, dev ledger compatibility, outstanding defects/policy blockers and next action. Distinguish repo presence / merged / migrated / tested / integrated / production accepted. Do not calculate a completion percentage from screens, counts or CI. Production gate remains closed until [roadmap](ROADMAP.md) acceptance criteria and explicit owner release authorization.
+
+## 28 December 2026 — presentation UAT correction candidate
+
+See [live UAT corrections](agent-reports/2026-12-28-live-uat-corrections.md) for the seven findings, regression scope and remaining live acceptance gates. No policy or database migration changes.

@@ -12,7 +12,7 @@ import {
 } from "react";
 import { accountingPeriodMessage, accountingPeriodText, type AccountingPeriodText } from "@/src/lib/accounting-period-copy";
 import { auditActionLabel, auditDescriptionLabel } from "@/src/lib/audit-display";
-import { workspaceCount, workspaceDate, workspaceTimestamp } from "@/src/lib/workspace-format";
+import { workspaceYear, workspaceDate, workspaceTimestamp } from "@/src/lib/workspace-format";
 import OperationalRegistryPager from "@/components/operational-registry-pager";
 import type { RegistryMeta } from "@/src/lib/operational-registry";
 import { workspaceLanguage } from "@/src/lib/workspace-navigation";
@@ -20,7 +20,7 @@ import { workspaceLanguage } from "@/src/lib/workspace-navigation";
 type AccountingPeriod = {
   id: string;
   period_name: string;
-  financial_year: number;
+  financial_year: number | string;
   start_date: string;
   end_date: string;
   status: "open" | "closed" | "locked";
@@ -534,7 +534,7 @@ export function AccountingPeriodRegister({
                       <td className="p-3 font-medium text-[#10294b]">
                         <bdi>{period.period_name}</bdi>
                       </td>
-                      <td className="p-3">{workspaceCount(period.financial_year, language, false)}</td>
+                      <td className="p-3"><bdi>{workspaceYear(period.financial_year, language)}</bdi></td>
                       <td className="p-3"><time dateTime={period.start_date}>{workspaceDate(period.start_date, language)}</time></td>
                       <td className="p-3"><time dateTime={period.end_date}>{workspaceDate(period.end_date, language)}</time></td>
                       <td className="p-3 capitalize">{t(period.status)}</td>

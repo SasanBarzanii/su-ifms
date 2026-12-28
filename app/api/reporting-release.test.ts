@@ -90,3 +90,29 @@ describe("release reporting API boundaries",()=>{
    expect((await result.json()).summary.revenue).toBe("900719925474099.01");
  });
 });
+
+
+describe("Payroll report scope in downloadable documents",()=>{
+ const unit="10000000-0000-4000-8000-000000000001";
+ const get=(report:number,format:string)=>registers(new Request("http://test.invalid/api/financial-reports/register?report="+report+"&start_date=2026-12-01&end_date=2026-12-23&unit="+unit+"&format="+format));
+ const permissions=["reports.view","reports.view_payroll","reports.export_payroll","payroll.view","payroll.export"];
+ beforeEach(()=>{auth.mockReset();rpc.mockReset();auth.mockResolvedValue({permissions});});
+ it.each([40,41,42])("identifies the authorized unit in all document formats for report %s",async report=>{
+  for(const format of ["pdf","csv","xlsx"]){
+   rpc.mockResolvedValueOnce({data:"audit"}).mockResolvedValueOnce({data:{rows:[{period_name:"Synthetic",date:"2026-12-23",event:"settlement",currency:"IQD",component:"Synthetic",amount:"16.25"}],count:1}}).mockResolvedValueOnce({data:{units:[{id:unit,name:"Synthetic authorized faculty",can_read:true}]}});
+   const response=await get(report,format);
+   expect(response.status).toBe(200);
+   if(format==="xlsx"){
+    const {default:JSZip}=await import("jszip");
+    const zip=await JSZip.loadAsync(await response.arrayBuffer());
+    expect(await zip.file("xl/worksheets/sheet1.xml")!.async("string")).toContain("Synthetic authorized faculty");
+   }else expect(await response.text()).toContain("Synthetic authorized faculty");
+  }
+ });
+ it("does not expose a document when the unit is not permitted",async()=>{
+  rpc.mockResolvedValueOnce({data:"audit"}).mockResolvedValueOnce({data:{rows:[],count:0}}).mockResolvedValueOnce({data:{units:[{id:unit,name:"Synthetic forbidden unit",can_read:false}]}});
+  const response=await get(40,"pdf");
+  expect(response.status).toBe(403);
+  expect(await response.text()).not.toContain("Synthetic forbidden unit");
+ });
+});
