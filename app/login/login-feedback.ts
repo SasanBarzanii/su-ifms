@@ -38,3 +38,19 @@ export const loginFailureCopy = {
     rejected: "تعذّر تسجيل الدخول. حاول مرة أخرى أو تواصل مع مسؤول النظام في الجامعة إذا استمرت المشكلة.",
   },
 } as const;
+
+
+// The password endpoint returning success is not sufficient: the browser's
+// cookie-backed server request must verify the same account before navigation.
+export async function verifyLoginSession(userId: string): Promise<LoginFailure | null> {
+  try {
+    const response = await fetch("/api/me", { cache: "no-store" });
+    if (response.status === 401 || response.status === 403) return "rejected";
+    if (!response.ok) return "connection";
+    const payload: unknown = await response.json();
+    if (!payload || typeof payload !== "object" || !("userId" in payload) || payload.userId !== userId ||
+        !("permissions" in payload) || !Array.isArray(payload.permissions) ||
+        !payload.permissions.every(permission => typeof permission === "string")) return "rejected";
+    return null;
+  } catch { return "connection"; }
+}

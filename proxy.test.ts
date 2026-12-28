@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { getClaims } = vi.hoisted(() => ({ getClaims: vi.fn() }));
+const { getClaims, captureCookies } = vi.hoisted(() => ({ getClaims: vi.fn(), captureCookies: vi.fn() }));
 vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({ auth: { getClaims } }),
+  createServerClient: (_url: string, _key: string, options: {cookies: unknown}) => { captureCookies(options.cookies); return { auth: { getClaims } }; },
 }));
 vi.mock("@/src/lib/supabase-config", () => ({
   getPublicSupabaseConfig: () => ({
@@ -55,6 +55,17 @@ describe("proxy authentication behavior", () => {
     const response = await proxy(new NextRequest("http://localhost:3000/chart-of-accounts"));
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toContain("/login");
+  });
+
+  it.each(["/api/me","/"] as const)("preserves session-cookie removal in auth denial for %s",async(path)=>{
+    getClaims.mockImplementation(async()=>{
+      captureCookies.mock.lastCall![0].setAll([{name:"synthetic-session",value:"",options:{path:"/",maxAge:0}}]);
+      return {data:{claims:null},error:null};
+    });
+    const result=await proxy(new NextRequest("http://localhost:3000"+path));
+    expect(result.status).toBe(path==="/"?307:401);
+    expect(result.cookies.get("synthetic-session")?.value).toBe("");
+    expect(result.headers.get("set-cookie")).toContain("Max-Age=0");
   });
 
   it("denies API requests when session claims are expired or invalid", async () => {

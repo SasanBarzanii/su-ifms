@@ -133,6 +133,7 @@ export const reportRegisters: readonly Register[] = [
 ];
 
 export const reportFields: Record<string, Localized> = {
+ org_unit_name:["Organizational unit","یەکەی ڕێکخراوەیی","الوحدة التنظيمية"],
  date_basis:["Date basis","بنەمای بەروار","أساس التاريخ"],
  transaction_date:["Payment / return date","بەرواری پارەدان / گەڕاندنەوە","تاريخ الدفع / الإرجاع"],
  confirmation_date:["Confirmation date (UTC)","بەرواری پشتڕاستکردنەوە (UTC)","تاريخ التأكيد (UTC)"],
@@ -262,10 +263,15 @@ export function registerCell(row:Record<string,unknown>, column:string, language
   return typeof value === "string" || (typeof value === "number" && Number.isSafeInteger(value)) ? String(value) : "";
 }
 
-export function encodeRegisterCsv(report:Register,rows:Record<string,unknown>[],language:string) {
+export function encodeRegisterCsv(report:Register,rows:Record<string,unknown>[],language:string,scope:Record<string,string>={}) {
   const quote=(s:string)=>'"'+s.replaceAll('"','""')+'"';
+  const scopeFields = report.domain==="payroll" && scope.org_unit_name ? ["org_unit_name", "start_date", "end_date"] : [];
+  const safeText = (value:string) => /^[\u0000-\u0020]*[=+\-@]/.test(value)||/^[\t\r\n]/.test(value) ? "'"+value : value;
+  // Payroll export metadata is provided by the server after authorization. It
+  // remains present even on an empty report, without fabricating data rows.
+  const context = scopeFields.length ? [scopeFields.map(c=>quote(tReport(reportFields[c],language))).join(","),scopeFields.map(c=>quote(safeText(scope[c]??""))).join(","),""] : [];
   const headers=report.columns.map(c=>quote(tReport(reportFields[c],language)));
-  return "\uFEFF"+[headers.join(","),...rows.map(row=>report.columns.map(column=>{
+  return "\uFEFF"+[...context,headers.join(","),...rows.map(row=>report.columns.map(column=>{
     const value=registerCell(row,column,language);
     const isExactAmount=monetaryReportColumns.has(column)&&/^-?\d+(\.\d+)?$/.test(value);
     // Operational text must not be executed as a spreadsheet formula on opening.

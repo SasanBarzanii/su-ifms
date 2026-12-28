@@ -41,9 +41,18 @@ export async function GET(request:Request) {
     if(!data||!Array.isArray(data.rows)||!data.rows.every((x:unknown)=>x!==null&&typeof x==="object"&&!Array.isArray(x))||
        !Number.isSafeInteger(data.count)||data.count<0) return reject("report_query_failed",500);
     if(statement&&(!Number.isSafeInteger(data.version)||data.version<1))return reject("report_query_failed",500);
-    const documentScope=statement?{...filters,statement_version:String(data.version)}:filters;
+    const documentScope:Record<string,string>=statement?{...filters,statement_version:String(data.version)}:{...filters};
     if(format!=="view") {
       if(data.count>maximum || data.rows.length!==data.count) return reject("report_export_narrow_range",422);
+      if(report.domain==="payroll") {
+        // Resolve the name from the same permission-filtered unit register as
+        // the UI; never trust an arbitrary display label from the URL.
+        const {data:workspace,error:unitError}=await db.rpc("payroll_workspace",{p_org_unit_id:null,p_period_id:null});
+        if(unitError) return reject(unitError.code==="42501"?"report_forbidden":"report_query_failed",unitError.code==="42501"?403:500);
+        const unit=Array.isArray(workspace?.units)?workspace.units.find((u:{id?:unknown;name?:unknown;can_read?:unknown})=>u.id===filters.org_unit_id&&u.can_read===true):null;
+        if(!unit||typeof unit.name!=="string"||!unit.name.trim()) return reject("report_forbidden",403);
+        documentScope.org_unit_name=unit.name;
+      }
       if(format==="xlsx") {
         const bytes=await writeReportWorkbook(report,data.rows,language,documentScope);
         return new Response(new Uint8Array(bytes),{headers:{
@@ -55,7 +64,7 @@ export async function GET(request:Request) {
         ...privateReportHeaders,"Content-Type":"text/html; charset=utf-8",
         "Content-Security-Policy":"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
       }});
-      return new Response(encodeRegisterCsv(report,data.rows,language),{headers:{
+      return new Response(encodeRegisterCsv(report,data.rows,language,documentScope),{headers:{
         ...privateReportHeaders,"Content-Type":"text/csv; charset=utf-8","Content-Disposition":`attachment; filename="su-ifms-report-${report.n}.csv"`,
       }});
     }

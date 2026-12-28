@@ -233,6 +233,23 @@ async def run():
             await expect(page.get_by_text("FX-slow", exact=True)).to_have_count(0)
             assert not route_errors, "Unexpected browser fixture route errors."
             print("BROWSER_EXCHANGE_PASS failed_search=true delayed_search=true", flush=True)
+
+            # UAT-01: repeat a real password sign-in after normal sign-out.
+            # The second tab shares the isolated test session; no real user or
+            # production account is touched. Close it before starting a new session.
+            second = await context.new_page()
+            await second.goto(app + "/")
+            await expect(second.get_by_role("button", name="Budgets & Assets", exact=True)).to_be_visible(timeout=90_000)
+            await page.get_by_role("button", name="Sign out", exact=True).click()
+            await expect(page.locator("#email")).to_be_visible(timeout=30_000)
+            await second.reload()
+            await expect(second.locator("#email")).to_be_visible(timeout=30_000)
+            await second.close()
+            await page.locator("#email").fill(config["email"])
+            await page.locator("#password").fill(config["password"])
+            await page.get_by_role("button", name="Sign in securely").click()
+            await expect(page.get_by_role("button", name="Budgets & Assets", exact=True)).to_be_visible(timeout=90_000)
+            print("BROWSER_SESSION_RECOVERY_PASS signed_out=true old_tab_redirected=true real_relogin=true", flush=True)
         finally:
             await context.close()
             await browser.close()
