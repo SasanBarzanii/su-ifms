@@ -817,7 +817,7 @@ export default function ChartOfAccountsPage() {
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3" aria-label={t("Chart of Accounts pagination")}>
             <p className="text-sm text-slate-600">
-              {accountCount === 0
+              {loading ? t("Loading accounts...") : registerFailed ? "—" : accountCount === 0
                 ? t("No matching accounts")
                 : `${t("Showing")} ${(accountPage - 1) * accountPageSize + 1}–${(accountPage - 1) * accountPageSize + accounts.length} ${t("of")} ${accountCount} ${t("Matching accounts").toLocaleLowerCase()}`}
             </p>
