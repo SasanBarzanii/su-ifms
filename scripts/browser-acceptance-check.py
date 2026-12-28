@@ -178,7 +178,7 @@ async def run():
             await asyncio.sleep(1.1)
             await expect(page.get_by_text("AC-2024 · Synthetic 2024", exact=True)).to_have_count(0)
             await page.get_by_role("button", name="Edit amount", exact=True).click()
-            await page.get_by_label("Planned amount · AC-2027", exact=True).fill("456.78")
+            await page.get_by_label("Planned amount for AC-2027", exact=True).fill("456.78")
             await page.get_by_role("button", name="Save", exact=True).click()
             await expect(page.get_by_text("Unable to confirm allocation update. Refresh the register before trying again.", exact=True)).to_be_visible()
             assert writes == [{"id": "allocation-2027", "planned_amount": "456.78"}], "Budget targeted a wrong allocation or retried an uncertain write."
@@ -191,11 +191,10 @@ async def run():
             await expect(page.get_by_text("AC-2026 · Synthetic 2026", exact=True)).to_be_visible()
             row = page.locator("tr").filter(has_text="AC-2026")
             await row.get_by_role("button", name="Edit amount", exact=True).click()
-            for language in ("کوردی", "العربية"):
+            for language, label in (("کوردی", "بڕی پلاندانراو بۆ AC-2026"), ("العربية", "المبلغ المخطط للحساب AC-2026")):
                 await page.get_by_role("button", name=language, exact=True).click()
                 await expect(page.locator("html")).to_have_attribute("dir", "rtl")
-                label = await row.locator("input").get_attribute("aria-label")
-                assert label and "Planned amount" not in label and "AC-2026" in label
+                await expect(row.locator("input")).to_have_attribute("aria-label", label)
             await page.get_by_role("button", name="English", exact=True).click()
             await expect(page.locator("html")).to_have_attribute("dir", "ltr")
             print("BROWSER_BUDGET_LOCALIZATION_PASS ku=true ar=true", flush=True)
