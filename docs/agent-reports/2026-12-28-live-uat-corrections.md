@@ -13,3 +13,9 @@ Baseline: main `cee9f9efb0be04106b208d08e97d5b9321ed5314` (PR #86), after manual
 | UAT-07 HR contract button label | Use localized Add employment contract and reset the relevant form. | Source inspection and targeted UI acceptance. |
 
 Remaining gates: full CI, verified private deployment, repeated manual walkthrough. Do not report the original session failure's root cause or exhaustive production readiness merely because checks pass.
+
+## Live preview follow-up
+
+The protected preview for merged PR #87 was exercised in the browser: all 17 navigation tabs, 60 main financial registers and nine Tuition reports (64 populated, five valid empty). The December general ledger balances exactly, all three affected payroll prints include the authorized unit, actual allowance CSV and XLSX include unit and dates, and a controlled two-tab sign-out followed by re-login succeeded. Historical period UAT-OCT26 displays correctly, Sorani ledger dates use ISO in browsers lacking the locale, and Add employment contract opens its correct form.
+
+A residual loading-state family was observed in nested HR professional/leave panels, employee pickers, procurement requisition list, Chart of Accounts pagination, and initial student/audit counts. This follow-up distinguishes pending, failed and successful empty states rather than misreporting absent records/policies. No operational demo records were altered. A deployment-only routing failure was corrected with the explicit Next.js framework configuration; keep that configuration in source to prevent recurrence. The final preview still requires targeted retesting on the merged candidate.

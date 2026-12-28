@@ -4,6 +4,11 @@ import HumanResourcesPanel from "./human-resources-panel";
 import AttendanceSchedulingPanel from "./attendance-scheduling-panel";
 import TuitionInstallmentsPanel from "./tuition-installments-panel";
 import StudentGrantsPanel from "./student-grants-panel";
+import WorkforceEmployeePicker from "./workforce-employee-picker";
+import HrProfessionalRecordsPanel from "./hr-professional-records-panel";
+import HrLeaveAdministrationPanel from "./hr-leave-administration-panel";
+import HrLeaveBalancesPanel from "./hr-leave-balances-panel";
+import PurchaseRequisitionsPanel from "./purchase-requisitions-panel";
 
 describe("Live presentation loading state regressions",()=>{
  it("does not claim HR configuration is missing before the read finishes",()=>{
@@ -29,5 +34,28 @@ describe("Live presentation loading state regressions",()=>{
   expect(html).not.toContain("No student awards recorded.");
   expect(html).not.toContain("No payment records recorded.");
   expect(html).toContain("Loading");
+ });
+});
+
+
+describe("Nested register loading states",()=>{
+ it.each(["EN","KU","AR"] as const)("employee picker distinguishes pending and no matches in %s",language=>{
+  const html=renderToStaticMarkup(<WorkforceEmployeePicker language={language} value="" onChange={()=>{}}/>);
+  expect(html).toContain('role="status"');
+  expect(html).not.toMatch(/No matching employees|هیچ کارمەندێک نەدۆزرایەوە|لا يوجد موظفون مطابقون/);
+ });
+ it("professional records and leave requests do not report missing policy before data arrives",()=>{
+  const professional=renderToStaticMarkup(<HrProfessionalRecordsPanel language="EN" permissions={["hr.view","hr.view_professional_records","hr.manage_professional_records"]}/>);
+  const leave=renderToStaticMarkup(<HrLeaveAdministrationPanel language="EN" permissions={["hr.view","hr.view_leave_requests","hr.manage_leave_requests"]}/>);
+  expect(professional).not.toContain("Configure and approve qualification_types");
+  expect(leave).not.toContain("Configure and approve leave_types");
+ });
+ it("leave ledger and purchase requisitions show loading, not false empty",()=>{
+  const balances=renderToStaticMarkup(<HrLeaveBalancesPanel language="EN" permissions={["hr.view_leave_balances"]}/>);
+  const reqs=renderToStaticMarkup(<PurchaseRequisitionsPanel language="EN" permissions={["purchase_requisitions.view_own"]}/>);
+  expect(balances).toContain("Loading balances");
+  expect(balances).not.toContain("No posted balance entries.");
+  expect(reqs).toContain("Loading requisitions");
+  expect(reqs).not.toContain("No requisitions found.");
  });
 });

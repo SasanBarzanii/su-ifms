@@ -54,14 +54,17 @@ export default function PurchaseRequisitionsPanel({language,permissions}:{langua
   const [lines,setLines]=useState([{key:"first",description:"",unit:"",quantity:""}]);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const [read,setRead]=useState<{page:number;status:"ready"|"failed"}>();
+  const ready=read?.page===page&&read.status==="ready";
+  const readFailed=read?.page===page&&read.status==="failed";
   const retry=useRef<{fingerprint:string;id:string}|null>(null);
 
   useEffect(()=>{
     const controller=new AbortController();
     fetch(`/api/procurement/requisitions?page=${page}`,{cache:"no-store",signal:controller.signal})
       .then(async response=>{const data=await response.json();if(!response.ok)throw new Error(data.error);
-        setRows(data.rows);setOptions(data.options);})
-      .catch(reason=>{if(!controller.signal.aborted)setError(reason.message);});
+        if(controller.signal.aborted)return;setRows(data.rows);setOptions(data.options);setRead({page,status:"ready"});setError("");})
+      .catch(reason=>{if(!controller.signal.aborted){setRead({page,status:"failed"});setRows([]);setError(reason.message);}});
     return ()=>controller.abort();
   },[page]);
 
@@ -71,7 +74,7 @@ export default function PurchaseRequisitionsPanel({language,permissions}:{langua
     const updated=await fetch(`/api/procurement/requisitions?page=${page}`,{cache:"no-store"});
     const result=await updated.json();
     if(!updated.ok)throw new Error(result.error);
-    setRows(result.rows);
+    setRows(result.rows);setRead({page,status:"ready"});
   }
 
   async function run(operation:()=>Promise<void>) {
@@ -105,7 +108,7 @@ export default function PurchaseRequisitionsPanel({language,permissions}:{langua
   return <section dir={language==="EN"?"ltr":"rtl"} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
     <h3 className="font-semibold text-[#10294b]">{t.title}</h3>
     {error&&<p role="alert" className="text-sm text-red-700">{t.errors[error as keyof typeof t.errors]??t.errors.requisition_failure}</p>}
-    {options&&permissions.includes("purchase_requisitions.create")&&permissions.includes("purchase_requisitions.view_own")&&<form onSubmit={request} className="space-y-3">
+    {ready&&options&&permissions.includes("purchase_requisitions.create")&&permissions.includes("purchase_requisitions.view_own")&&<form onSubmit={request} className="space-y-3">
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         <label>{t.reference}<input name="reference" required maxLength={120} className={field}/></label>
         <label>{t.needed}<input name="needed_on" required type="date" className={field}/></label>
@@ -126,8 +129,8 @@ export default function PurchaseRequisitionsPanel({language,permissions}:{langua
         onClick={()=>setLines([...lines,{key:crypto.randomUUID(),description:"",unit:"",quantity:""}])}>{t.add}</button>
         <button disabled={busy||!options.categories.length||!options.currencies.length} className={button}>{t.submit}</button></div>
     </form>}
-    {rows.length===0&&<p className="text-sm">{busy?t.loading:t.empty}</p>}
-    {rows.slice(0,50).map(row=><article key={row.id} className="space-y-1 rounded border p-3 text-sm">
+    {!ready&&!readFailed?<p role="status" className="text-sm">{t.loading}</p>:ready&&rows.length===0&&<p className="text-sm">{t.empty}</p>}
+    {ready&&rows.slice(0,50).map(row=><article key={row.id} className="space-y-1 rounded border p-3 text-sm">
       <h4 className="font-semibold"><bdi>{row.reference}</bdi> · {t.status[row.decision??"pending"]}</h4>
       <p><bdi>{row.needed_on} · {row.category} · {row.currency} {row.unit_name}</bdi> · {t.policy} {row.policy_version}</p>
       <p>{row.justification}</p>
@@ -146,8 +149,8 @@ export default function PurchaseRequisitionsPanel({language,permissions}:{langua
       </form>}
     </article>)}
     <div className="flex gap-2">
-      <button className={button} disabled={busy||page===1} onClick={()=>setPage(page-1)}>{t.previous}</button>
-      <button className={button} disabled={busy||rows.length<=50||page>=2001} onClick={()=>setPage(page+1)}>{t.next}</button>
+      <button className={button} disabled={busy||!ready||page===1} onClick={()=>setPage(page-1)}>{t.previous}</button>
+      <button className={button} disabled={busy||!ready||rows.length<=50||page>=2001} onClick={()=>setPage(page+1)}>{t.next}</button>
     </div>
   </section>;
 }

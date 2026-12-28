@@ -6,9 +6,9 @@ type Employee = { id: string; employee_number: string; full_name: string; full_n
 type Language = "EN" | "KU" | "AR";
 
 const copy = {
-  EN: ["Search by name or employee number", "Previous", "Next", "No matching employees", "Unable to load employees", "Choose an employee"],
-  KU: ["بە ناو یان ژمارەی کارمەند بگەڕێ", "پێشوو", "دواتر", "هیچ کارمەندێک نەدۆزرایەوە", "نەتوانرا کارمەندەکان بار بکرێن", "کارمەندێک هەڵبژێرە"],
-  AR: ["ابحث بالاسم أو الرقم الوظيفي", "السابق", "التالي", "لا يوجد موظفون مطابقون", "تعذر تحميل الموظفين", "اختر موظفًا"],
+  EN: ["Search by name or employee number", "Previous", "Next", "No matching employees", "Unable to load employees", "Choose an employee", "Loading employees…"],
+  KU: ["بە ناو یان ژمارەی کارمەند بگەڕێ", "پێشوو", "دواتر", "هیچ کارمەندێک نەدۆزرایەوە", "نەتوانرا کارمەندەکان بار بکرێن", "کارمەندێک هەڵبژێرە", "کارمەندەکان بار دەکرێن…"],
+  AR: ["ابحث بالاسم أو الرقم الوظيفي", "السابق", "التالي", "لا يوجد موظفون مطابقون", "تعذر تحميل الموظفين", "اختر موظفًا", "جارٍ تحميل الموظفين…"],
 } as const;
 
 export default function WorkforceEmployeePicker({
@@ -22,8 +22,12 @@ export default function WorkforceEmployeePicker({
   const [options, setOptions] = useState<Employee[]>([]);
   const [current, setCurrent] = useState<Employee | null>(null);
   const [hasMore, setHasMore] = useState(false);
-  const [error, setError] = useState(false);
-  const [searchLabel, previous, next, empty, failed, choose] = copy[language];
+  const [readState, setReadState] = useState<{key:string;status:"ready"|"failed"} | null>(null);
+  const [searchLabel, previous, next, empty, failed, choose, loadingLabel] = copy[language];
+  const key=JSON.stringify([query,page,date,value,unseparated,includeArchived]);
+  const ready=readState?.key===key&&readState.status==="ready";
+  const error=readState?.key===key&&readState.status==="failed";
+  const visibleOptions=ready?options:[];
   const display = (row: Employee) => row.employee_number + " · " +
     ((language === "KU" ? row.full_name_ku : language === "AR" ? row.full_name_ar : row.full_name) || row.full_name);
   useEffect(() => {
@@ -39,16 +43,17 @@ export default function WorkforceEmployeePicker({
         const res = await fetch("/api/hr/employee-picker?" + params, { cache: "no-store", signal: controller.signal });
         if (!res.ok) throw new Error();
         const data = await res.json();
+        if(controller.signal.aborted)return;
         setOptions(data.employees ?? []);
         setCurrent(data.selected ?? null);
         setHasMore(data.has_more === true);
-        setError(false);
+        setReadState({key,status:"ready"});
       } catch {
-        if (!controller.signal.aborted) { setError(true); setHasMore(false); }
+        if (!controller.signal.aborted) { setReadState({key,status:"failed"}); setHasMore(false); }
       }
     }, delay);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [query, page, date, value, unseparated, includeArchived]);
+  }, [query, page, date, value, unseparated, includeArchived, key]);
 
   const selected = [current, fallback].find(e => e?.id === value);
   return <div className="grid gap-2">
@@ -57,14 +62,14 @@ export default function WorkforceEmployeePicker({
     <select aria-label={choose} required className={className ?? "rounded border bg-white p-2"} value={value}
       onChange={e => onChange(e.target.value)}>
       <option value="">—</option>
-      {value && !options.some(e => e.id === value) && <option value={value}>{selected ? display(selected) : value}</option>}
-      {options.map(e => <option key={e.id} value={e.id}>{display(e)}</option>)}
+      {value && !visibleOptions.some(e => e.id === value) && <option value={value}>{selected ? display(selected) : value}</option>}
+      {visibleOptions.map(e => <option key={e.id} value={e.id}>{display(e)}</option>)}
     </select>
-    {error ? <p role="alert" className="text-xs text-red-700">{failed}</p> : options.length === 0 && <p className="text-xs text-slate-500">{empty}</p>}
+    {error ? <p role="alert" className="text-xs text-red-700">{failed}</p> : !ready ? <p role="status" className="text-xs text-slate-500">{loadingLabel}</p> : visibleOptions.length === 0 && <p className="text-xs text-slate-500">{empty}</p>}
     {(page > 1 || hasMore) && <div className="flex gap-2 text-xs">
-      <button type="button" className="rounded border px-2 py-1 disabled:opacity-50" disabled={page === 1}
+      <button type="button" className="rounded border px-2 py-1 disabled:opacity-50" disabled={!ready||page === 1}
         onClick={() => setPage(p => p - 1)}>{previous}</button>
-      <button type="button" className="rounded border px-2 py-1 disabled:opacity-50" disabled={!hasMore}
+      <button type="button" className="rounded border px-2 py-1 disabled:opacity-50" disabled={!ready||!hasMore}
         onClick={() => setPage(p => p + 1)}>{next}</button>
     </div>}
   </div>;
