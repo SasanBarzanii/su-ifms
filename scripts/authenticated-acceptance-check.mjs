@@ -300,6 +300,15 @@ try {
  await findAssets("LABZ0042",[]);
  await call(outsiderSession,"/api/assets?q=LAB_0042",403);
  console.log("ASSET_SEARCH_HTTP_PASS exact_tag=true partial_case_insensitive=true literal_special_characters=true name_search=true permission_denial=true");
+ // A real Chromium harness exercises the existing portal on this exact isolated
+ // stack. Its network-failure fixtures are local browser intercepts only; no
+ // hosted credentials or data are accepted. Failure is never a silent skip.
+ if (!process.env.SU_IFMS_BROWSER_PYTHON) throw new Error("Required isolated browser runtime was not prepared.");
+ const browserEvidence=run(process.env.SU_IFMS_BROWSER_PYTHON,["scripts/browser-acceptance-check.py"],JSON.stringify({app:appUrl,api:apiUrl,email:tester.email,password}));
+ console.log(browserEvidence);
+ for(const marker of ["BROWSER_RUNTIME_PASS","BROWSER_LOGIN_PASS","BROWSER_BUDGET_PASS","BROWSER_BUDGET_LOCALIZATION_PASS","BROWSER_STUDENT_PASS","BROWSER_EXCHANGE_PASS"]) {
+   assert.ok(browserEvidence.split("\n").some(line=>line.startsWith(marker)), "Missing browser evidence: "+marker);
+ }
 } finally {
  if(app)app.kill("SIGTERM");
  if(started)try{cli("stop","--no-backup");}catch(error){console.warn("Runner cleanup deferred:",error.message);}
