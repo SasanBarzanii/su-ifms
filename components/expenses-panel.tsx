@@ -68,22 +68,25 @@ export default function ExpensesPanel(p:Props){
  const t=expenseText[p.language as keyof typeof expenseText]??expenseText.EN;
  const [pagination,setPagination]=useState<RegistryMeta>(),[query,setQuery]=useState({q:"",status:"all",page:"1"}),[search,setSearch]=useState(""),[auditPaging,setAuditPaging]=useState<Record<string,RegistryMeta>>({});
  const [rows,setRows]=useState<Expense[]>([]),[audit,setAudit]=useState<Record<string,AuditItem[]>>({}),[auditOpen,setAuditOpen]=useState("");
+ const [registerFailed,setRegisterFailed]=useState(false);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [kind,setKind]=useState("direct"),[reject,setReject]=useState<{id:string;reason:string}|null>(null);
  const [payment,setPayment]=useState<{id:string;currency:string;amount:string;date:string;method:string;reference:string}|null>(null);
  const [form,setForm]=useState({reference_number:"",category:"",description:"",expense_date:localCalendarDate(),due_date:"",amount:"",currency_code:"",supplier_id:"",supplier_invoice_number:"",supporting_reference:"",purchase_order_id:"",budget_allocation_id:""});
- const requestId=useRef(0);
+ const requestId=useRef(0),queryRef=useRef(query),verifiedRows=useRef<Expense[]>([]);
  const load=useCallback(async()=>{
   const id=++requestId.current;
   try{
-   setLoading(true);setError("");
-   const r=await fetch("/api/expenses?"+new URLSearchParams(query),{cache:"no-store"}),d=await r.json();
-   if(!r.ok)throw new Error(d.error||"Unable to load expense register.");
-   if(id!==requestId.current)return;setRows(d.expenses||[]);setPagination(d.pagination);
-  }catch(e){if(id===requestId.current)setError(e instanceof Error?e.message:"Unable to load expenses.");}
+   setLoading(true);setRegisterFailed(false);verifiedRows.current=[];setRows([]);setPagination(undefined);setPayment(null);setReject(null);setAuditOpen("");setError("");
+   const r=await fetch("/api/expenses?"+new URLSearchParams(queryRef.current),{cache:"no-store"}),d=await r.json();
+   if(!r.ok||!Array.isArray(d.expenses))throw new Error(d.error||"Unable to load expense register.");
+   if(id!==requestId.current)return;verifiedRows.current=d.expenses||[];setRows(verifiedRows.current);setPagination(d.pagination);
+  }catch(e){if(id===requestId.current){setRegisterFailed(true);setRows([]);setPagination(undefined);setError(e instanceof Error?e.message:"Unable to load expenses.");}}
   finally{if(id===requestId.current)setLoading(false);}
- },[query]);
- useEffect(()=>{const timeoutId=window.setTimeout(()=>{void load();},0);return ()=>window.clearTimeout(timeoutId);},[load]);
+ },[]);
+ function updateQuery(next:typeof query){queryRef.current=next;setQuery(next);void load();}
+ const invalidateRegister=useCallback(()=>{requestId.current++;},[]);
+ useEffect(()=>{const timeoutId=window.setTimeout(()=>{void load();},0);return ()=>{window.clearTimeout(timeoutId);invalidateRegister();};},[load,invalidateRegister]);
  const draftPolicy=useDatedPolicyOptions("/api/expenses/policy-options",form.expense_date,p.canCreate,normalizeExpensePolicyOptions);
  const paymentPolicy=useDatedPolicyOptions("/api/expenses/policy-options",payment?.date??"",!!payment&&p.canPay,normalizeExpensePolicyOptions);
  const draftOptions=draftPolicy.options??emptyExpensePolicyOptions();
@@ -104,6 +107,7 @@ export default function ExpensesPanel(p:Props){
   catch(e){setError(e instanceof Error?e.message:"Unable to create record.");}finally{setBusy("");}
  }
  async function act(id:string,action:string,reason?:string){
+  if(busy||loading||!verifiedRows.current.some(row=>row.id===id))return;
   setBusy(id);setError("");setNotice("");
   try{const r=await fetch("/api/expenses/"+id+"/actions",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,reason})}),d=await r.json();if(!r.ok)throw new Error(d.error||"Action failed.");setNotice("Expense action completed.");setReject(null);await load();}
   catch(e){setError(e instanceof Error?e.message:"Unable to complete action.");}finally{setBusy("");}
@@ -113,12 +117,13 @@ export default function ExpensesPanel(p:Props){
  }
  async function showAudit(id:string){if(auditOpen===id){setAuditOpen("");return;}setAuditOpen(id);await loadAudit(id);}
  async function pay(event:React.FormEvent<HTMLFormElement>){
-  event.preventDefault();if(busy||!payment||!canRecordWithPolicy)return;setBusy(payment.id);setError("");setNotice("");
+  event.preventDefault();if(busy||loading||!payment||!verifiedRows.current.some(row=>row.id===payment.id)||!canRecordWithPolicy)return;setBusy(payment.id);setError("");setNotice("");
   try{const r=await fetch("/api/expenses/"+payment.id+"/payments",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({amount:payment.amount,currency_code:payment.currency,payment_date:payment.date,payment_method:payment.method,payment_reference:payment.reference})}),d=await r.json();if(!r.ok)throw new Error(d.error||"Unable to record payment.");setNotice("Payment record saved. This does not initiate a bank transfer.");setPayment(current=>current===payment?null:current);await load();}
   catch(e){setError(e instanceof Error?e.message:"Unable to record payment.");}finally{setBusy("");}
  }
  async function decidePayment(event:React.FormEvent<HTMLFormElement>,expenseId:string,paymentId:string){
   event.preventDefault();
+  if(busy||loading||!verifiedRows.current.some(row=>row.id===expenseId))return;
   const {submitter}=event.nativeEvent as SubmitEvent;
   if(!(submitter instanceof HTMLButtonElement))return;
   const reference=new FormData(event.currentTarget).get("reference");
@@ -136,7 +141,7 @@ export default function ExpensesPanel(p:Props){
  const status=(s:string)=>s==="approved"?"bg-emerald-100 text-emerald-800":s==="submitted"?"bg-blue-100 text-blue-800":s==="rejected"||s==="cancelled"?"bg-red-100 text-red-800":"bg-amber-100 text-amber-800";
  return <div dir={opsDirection(p.language)} lang={opsLocale(p.language)} className="space-y-6">
   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-   {([["Matching records",pagination?.total??rows.length],["Awaiting approval on page",rows.filter(x=>x.status==="submitted").length],["Approved payables on page",rows.filter(x=>x.status==="approved").length],["Payment records on page",rows.reduce((n,x)=>n+x.expense_payments.length,0)]] as const).map(([label,value])=><div key={String(label)} className="rounded-xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">{opsText(p.language, label)}</p><p className="mt-2 text-2xl font-bold text-[#10294b]">{loading?"—":value}</p></div>)}
+   {([["Matching records",pagination?.total??rows.length],["Awaiting approval on page",rows.filter(x=>x.status==="submitted").length],["Approved payables on page",rows.filter(x=>x.status==="approved").length],["Payment records on page",rows.reduce((n,x)=>n+x.expense_payments.length,0)]] as const).map(([label,value])=><div key={String(label)} className="rounded-xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">{opsText(p.language, label)}</p><p className="mt-2 text-2xl font-bold text-[#10294b]">{loading||registerFailed?"—":value}</p></div>)}
   </div>
   {error&&<div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{invoiceMatchError(error,p.language)??t.errors[error as keyof typeof t.errors]??opsError(p.language, error, "Unable to complete action.")}</div>}
   {notice&&<div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice === "settlement" ? t.saved : notice === "Draft expense record created." ? opsText(p.language, "Draft expense record created.") : notice === "Expense action completed." ? opsText(p.language, "Expense action completed.") : opsText(p.language, "Payment record saved. This does not initiate a bank transfer.")}</div>}
@@ -162,8 +167,8 @@ export default function ExpensesPanel(p:Props){
   </section>}
   {reject&&<form onSubmit={e=>{e.preventDefault();void act(reject.id,"reject",reject.reason);}} className="rounded-xl border border-red-200 bg-white p-4"><label className="block text-sm font-semibold">{opsText(p.language, "Rejection reason")}<textarea required maxLength={1000} value={reject.reason} onChange={e=>setReject({...reject,reason:e.target.value})} className="mt-2 w-full rounded-md border p-2"/></label><div className="mt-2 flex gap-2"><button disabled={!!busy} className="rounded bg-red-700 px-4 py-2 text-sm text-white">{opsText(p.language, "Confirm rejection")}</button><button type="button" onClick={()=>setReject(null)} className="rounded border px-4 py-2 text-sm">{opsText(p.language, "Cancel")}</button></div></form>}
   {payment&&<form onSubmit={pay} className="rounded-xl border border-slate-200 bg-white p-4"><h3 className="font-bold text-[#10294b]">{opsText(p.language, "Record payment")}</h3><p className="text-xs text-slate-500">{opsText(p.language, "Records a payment already made; this does not move money.")}</p><p className="text-xs text-slate-500">{p.language==="KU"?"ڕێکەوتی بنەڕەتی بە کاتی UTC ـە؛ ڕێکەوتی بەڵگەی پارەدان بپشکنە.":p.language==="AR"?"التاريخ الافتراضي بحسب UTC؛ تحقّق من تاريخ مستند الدفع.":"The default date is UTC; verify the date on the payment evidence."}</p>{policyStatus(paymentPolicy,false)}{paymentPolicy.options&&paymentOptions.payment_methods.length===0&&<p role="status" className="mt-2 text-xs text-amber-800">{t.noPaymentMethods}</p>}<div className="mt-3 grid gap-3 md:grid-cols-2"><label className="text-sm">{opsText(p.language, "Amount")}<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,2})?" value={payment.amount} onChange={e=>setPayment({...payment,amount:e.target.value})} className="mt-1 w-full rounded border p-2"/></label><label className="text-sm">{opsText(p.language, "Payment date")}<input required type="date" value={payment.date} onChange={e=>{paymentPolicy.invalidate();setPayment({...payment,date:e.target.value,method:""});}} className="mt-1 w-full rounded border p-2"/></label><label className="text-sm">{opsText(p.language, "Method")}<select required value={payment.method} onChange={e=>setPayment({...payment,method:e.target.value})} disabled={!!busy||paymentPolicy.loading||paymentOptions.payment_methods.length===0} className="mt-1 w-full rounded border p-2"><option value="">{opsText(p.language, "Select an approved payment method")}</option>{paymentOptions.payment_methods.map(x=><option key={x.value} value={x.value}>{optionLabel(x)}</option>)}</select></label><label className="text-sm">{opsText(p.language, "Payment reference")}<input required maxLength={100} value={payment.reference} onChange={e=>setPayment({...payment,reference:e.target.value})} className="mt-1 w-full rounded border p-2"/></label></div><div className="mt-3 flex gap-2"><button disabled={!!busy||!canRecordWithPolicy} className="rounded bg-[#10294b] px-4 py-2 text-sm text-white">{opsText(p.language, "Save payment")}</button><button type="button" onClick={()=>{paymentPolicy.invalidate();setPayment(null);}} className="rounded border px-4 py-2 text-sm">{opsText(p.language, "Cancel")}</button></div></form>}
-  <section className="rounded-xl border border-slate-200 bg-white shadow-sm"><div className="border-b p-5"><h3 className="font-bold text-[#10294b]">{opsText(p.language, "Expense register")}</h3><p className="mt-1 text-xs text-slate-500">{opsText(p.language, "Amounts remain in original currency; no conversion is inferred.")}</p><form onSubmit={e=>{e.preventDefault();setQuery(x=>({...x,q:search,page:"1"}))}} className="mt-3 flex flex-wrap items-end gap-2"><label>{opsText(p.language,"Search expenses")}<input value={search} onChange={e=>setSearch(e.target.value)} className="ml-2 rounded border p-2" /></label><label>{opsText(p.language,"Status")}<select value={query.status} onChange={e=>setQuery(x=>({...x,status:e.target.value,page:"1"}))} className="ml-2 rounded border p-2"><option value="all">{opsText(p.language,"All")}</option>{["draft","submitted","approved","rejected","cancelled"].map(status=><option key={status} value={status}>{opsStatus(p.language,status)}</option>)}</select></label><button className="rounded border p-2">{opsText(p.language,"Search")}</button></form></div>
-   {loading?<p className="p-6 text-sm text-slate-500">{opsText(p.language, "Loading expense records…")}</p>:rows.length===0?<p className="p-8 text-center text-sm text-slate-500">{opsText(p.language, "No expense records have been created yet.")}</p>:<div className="divide-y">{rows.map(row=><article key={row.id} className="p-4 md:p-5">
+  <section className="rounded-xl border border-slate-200 bg-white shadow-sm"><div className="border-b p-5"><h3 className="font-bold text-[#10294b]">{opsText(p.language, "Expense register")}</h3><p className="mt-1 text-xs text-slate-500">{opsText(p.language, "Amounts remain in original currency; no conversion is inferred.")}</p><form onSubmit={e=>{e.preventDefault();updateQuery({...queryRef.current,q:search,page:"1"})}} className="mt-3 flex flex-wrap items-end gap-2"><label>{opsText(p.language,"Search expenses")}<input value={search} onChange={e=>setSearch(e.target.value)} className="ml-2 rounded border p-2" /></label><label>{opsText(p.language,"Status")}<select value={query.status} onChange={e=>updateQuery({...queryRef.current,status:e.target.value,page:"1"})} className="ml-2 rounded border p-2"><option value="all">{opsText(p.language,"All")}</option>{["draft","submitted","approved","rejected","cancelled"].map(status=><option key={status} value={status}>{opsStatus(p.language,status)}</option>)}</select></label><button className="rounded border p-2">{opsText(p.language,"Search")}</button></form></div>
+   {loading?<p className="p-6 text-sm text-slate-500">{opsText(p.language, "Loading expense records…")}</p>:registerFailed?null:rows.length===0?<p className="p-8 text-center text-sm text-slate-500">{opsText(p.language, "No expense records have been created yet.")}</p>:<div className="divide-y">{rows.map(row=><article key={row.id} className="p-4 md:p-5">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-semibold text-[#10294b]">{row.reference_number} · {["direct","supplier_invoice","reimbursement"].includes(row.expense_type) ? typeLabel(row.expense_type) : row.expense_type}</p><p className="mt-1 text-sm text-slate-600"><bdi>{row.category}</bdi> · <bdi>{row.description}</bdi></p><p className="mt-1 text-xs text-slate-500">{row.suppliers?.supplier_name??(row.expense_type === "reimbursement" ? opsText(p.language, "Employee reimbursement") : opsText(p.language, "No supplier"))} · {row.expense_date}{row.supplier_invoice_number? <> · {opsText(p.language, "Invoice")} <bdi>{row.supplier_invoice_number}</bdi></> : null}</p></div><div className="text-end"><p className="font-bold tabular-nums text-[#10294b]">{row.currency_code} {row.amount}</p><span className={"mt-1 inline-block rounded-full px-2 py-1 text-xs font-semibold "+status(row.status)}>{opsStatus(p.language, row.status)}</span></div></div>
     {row.tax_and_fees&&<p className="text-xs text-slate-600">{t.charges} <bdi>{row.tax_and_fees} {row.currency_code}</bdi></p>}
     {row.rejection_reason&&<p className="mt-2 text-sm text-red-700">{opsText(p.language, "Rejection reason:")} {row.rejection_reason}</p>}
@@ -189,7 +194,7 @@ export default function ExpensesPanel(p:Props){
         language={p.language} onPaymentChanged={load} />}
       </li>)}</ul></details>}
    </article>)}</div>}
-   <div className="p-4"><OperationalRegistryPager meta={pagination} language={p.language} loading={loading} onPage={n=>setQuery(x=>({...x,page:String(n)}))}/></div>
+   <div className="p-4"><OperationalRegistryPager meta={pagination} language={p.language} loading={loading} onPage={n=>updateQuery({...queryRef.current,page:String(n)})}/></div>
   </section>
  </div>;
 }

@@ -139,6 +139,7 @@ export default function PurchaseOrderWorkflowPanel({ orders, language, permissio
   const [error, setError] = useState("");
 
   async function load(id: string) {
+    setOrder(undefined);setLines([]);
     const response = await fetch(`/api/procurement/purchase-orders/${id}/workflow`, { cache: "no-store" });
     const data: Order & { error?: string } = await response.json();
     if (!response.ok) throw new Error(data.error);
@@ -156,7 +157,7 @@ export default function PurchaseOrderWorkflowPanel({ orders, language, permissio
 
   function transact(event: FormEvent<HTMLFormElement>, action: Action) {
     event.preventDefault();
-    if (!order) return;
+    if (!order || busy || order.id!==selected || !orders.some(item=>item.id===order.id)) return;
     const form = event.currentTarget;
     const values = new FormData(form);
     const { submitter } = event.nativeEvent as SubmitEvent;
@@ -191,13 +192,13 @@ export default function PurchaseOrderWorkflowPanel({ orders, language, permissio
   return <section dir={language === "EN" ? "ltr" : "rtl"} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
     <h3 className="font-semibold text-[#10294b]">{t.title}</h3>
     <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); if (selected) void run(() => load(selected)); }}>
-      <label>{t.purchaseOrder}<select className={field} value={selected} onChange={(event) => select(event.target.value)} required>
+      <label>{t.purchaseOrder}<select className={field} value={selected} disabled={busy} onChange={(event) => {select(event.target.value);setOrder(undefined);setLines([]);setError("");}} required>
         <option value="" />{orders.map((item) => <option value={item.id} key={item.id}>{item.po_number}</option>)}
       </select></label>
       <button className={button} disabled={busy}>{busy ? t.busy : t.open}</button>
     </form>
     {error && <p role="alert" className="text-sm text-red-700">{t.errors[error as keyof typeof t.errors] ?? t.errors.procurement_failure}</p>}
-    {order && <div className="space-y-4" key={order.id}>
+    {order && order.id===selected && orders.some(item=>item.id===order.id) && <div className="space-y-4" key={order.id}>
       <p><bdi>{order.number}</bdi> · {t.states[order.status]}{order.total && <> · {t.total} <bdi>{order.total} {order.currency}</bdi></>}</p>
       {order.status === "draft" && <p className="select-all text-xs text-slate-500"><bdi>{order.id}</bdi></p>}
       {order.status === "draft" && order.maker && can("create") && <form className="space-y-3" onSubmit={(event) => transact(event,"save_lines")}>

@@ -1,5 +1,5 @@
 import { describe,expect,it } from "vitest";
-import { boundedReportDates, encodeRegisterCsv, mayExportRegister, mayReadRegister, readRegisterQuery, printRegisterHtml, reportFields, reportRegisters, tReport } from "./reporting-workspace";
+import { boundedReportDates, encodeRegisterCsv, mayExportRegister, mayReadRegister, readRegisterQuery, printRegisterHtml, registerCell, reportFields, reportRegisters, tReport } from "./reporting-workspace";
 import { modulePermissions } from "./module-permissions";
 import { workspaceModuleLabels } from "./workspace-navigation";
 
@@ -61,6 +61,16 @@ describe("authorized financial registers",()=>{
      expect(html).toContain('<bdi>DEMO-01/2026</bdi>');
      expect(html).toContain('<bdi>1100.08</bdi>');
      expect(html).toContain("/brand/saen.png");
+   }
+ });
+ it("displays closed and open budget allocation evidence in every language instead of blank cells",()=>{
+   for(const [language,open,closed] of [["EN","Open","Closed"],["KU","کراوە","داخراو"],["AR","مفتوح","مغلق"]]){
+     expect(registerCell({closed:false},"closed",language)).toBe(open);
+     expect(registerCell({closed:true},"closed",language)).toBe(closed);
+     expect(registerCell({},"closed",language)).toBe("");
+     const report=reportRegisters.find(x=>x.domain==="budget"&&x.columns.includes("closed"))!;
+     expect(encodeRegisterCsv(report,[{closed:false},{closed:true}],language)).toContain('"'+closed+'"');
+     expect(printRegisterHtml(report,[{closed:false},{closed:true}],{},language)).toContain('<bdi>'+open+'</bdi>');
    }
  });
  it("exports exact decimal text and neutralizes formula-style text",()=>{

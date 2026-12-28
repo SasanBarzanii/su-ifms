@@ -57,7 +57,7 @@ function hr(language: "EN" | "KU" | "AR", loadingDate?: string) {
 function expenses(language: "EN" | "KU" | "AR", loadingDate?: string) {
   arrange([
     undefined, { q: "", status: "all", page: "1" }, "", {},
-    [], {}, "", false, "", "", "", "direct", null,
+    [], {}, "", false, false, "", "", "", "direct", null,
     { id: "synthetic", currency: "IQD", amount: "1.00", date: dates.payment, method: "method_" + dates.payment, reference: "ref" },
     { reference_number: "ref", category: "cat_" + dates.expense, description: "synthetic", expense_date: dates.expense,
       due_date: "", amount: "1.00", currency_code: "IQD", supplier_id: "", supplier_invoice_number: "", supporting_reference: "ref",

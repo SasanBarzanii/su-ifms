@@ -2,7 +2,7 @@
 "use client";
 
 import { accountingAccountName, accountingBalance, accountingType, useAccountingUi } from "@/components/accounting-ui-language";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { AuthorizationStatus, useWorkspaceAuthorization } from "@/components/workspace-authorization";
 
@@ -73,6 +73,7 @@ export default function ChartOfAccountsPage() {
   const [type, setType] = useState("");
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
+  const [registerFailed,setRegisterFailed]=useState(false);
   const [saving, setSaving] = useState(false);
   const [deletingAccountId, setDeletingAccountId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -86,9 +87,17 @@ export default function ChartOfAccountsPage() {
   const canEdit = permissions.includes("accounting.edit");
   const canDelete = permissions.includes("accounting.delete");
 
-  const loadAccounts = useCallback(async (requestedPage = accountPage) => {
-    setLoading(true);
+  const requestVersion = useRef(0);
+  const verifiedAccounts = useRef<Account[]>([]);
+  const filtersRef = useRef({search,type,status,page:accountPage});
+  const loadAccounts = useCallback(async (requestedPage = filtersRef.current.page) => {
+    const version=++requestVersion.current;
+    const {search,type,status}=filtersRef.current;
+    const fresh=()=>requestVersion.current===version;
+    setLoading(true);setRegisterFailed(false);
     setError("");
+    verifiedAccounts.current=[];setAccounts([]);setAccountCount(0);setHasMoreAccounts(false);setParentOptions([]);
+    setSummaryCounts({active:0,inactive:0,postable:0});
 
     try {
       const params = new URLSearchParams();
@@ -121,10 +130,7 @@ export default function ChartOfAccountsPage() {
         throw new Error(summaryData.error || "Unable to load account totals.");
       }
 
-      setAccounts(listData.accounts ?? []);
-      setAccountCount(listData.count ?? 0);
-      setHasMoreAccounts(Boolean(listData.hasMore));
-      setSummaryCounts(summaryData.summary ?? { active: 0, inactive: 0, postable: 0 });
+      if(!fresh())return;
 
       const allParents: Account[] = [];
       let parentPage = 1;
@@ -140,6 +146,7 @@ export default function ChartOfAccountsPage() {
         if (!parentResponse.ok) {
           throw new Error(parentData.error || "Unable to load parent accounts.");
         }
+        if(!fresh())return;
         allParents.push(...(parentData.accounts ?? []));
         parentHasMore = Boolean(parentData.hasMore);
         parentPage += 1;
@@ -147,18 +154,27 @@ export default function ChartOfAccountsPage() {
       if (parentHasMore) {
         throw new Error("The parent account list exceeds the safe selector limit. Narrow the Chart of Accounts before editing its hierarchy.");
       }
+      if(!fresh())return;
+      verifiedAccounts.current=listData.accounts??[];setAccounts(verifiedAccounts.current);
+      setAccountCount(listData.count ?? 0);
+      setHasMoreAccounts(Boolean(listData.hasMore));
+      setSummaryCounts(summaryData.summary ?? { active: 0, inactive: 0, postable: 0 });
       setParentOptions(allParents);
     } catch (err) {
+      if(!fresh())return;
+      setRegisterFailed(true);setAccounts([]);setAccountCount(0);setHasMoreAccounts(false);setParentOptions([]);
+      setSummaryCounts({active:0,inactive:0,postable:0});
       setError(
         err instanceof Error
           ? err.message
           : "Unable to load the Chart of Accounts."
       );
     } finally {
-      setLoading(false);
+      if(fresh())setLoading(false);
     }
-  }, [search, type, status, accountPage, accountPageSize]);
+  }, [accountPageSize]);
 
+  const invalidateRegister=useCallback(()=>{requestVersion.current++;},[]);
   useEffect(() => {
     if (!permissionsLoaded) return;
 
@@ -170,8 +186,16 @@ export default function ChartOfAccountsPage() {
       }
     }, 0);
 
-    return () => window.clearTimeout(timeoutId);
-  }, [permissionsLoaded, canView, loadAccounts]);
+    return () => {window.clearTimeout(timeoutId);invalidateRegister();};
+  }, [permissionsLoaded, canView, loadAccounts,invalidateRegister]);
+
+  function changeFilters(next:Partial<typeof filtersRef.current>) {
+    const updated={...filtersRef.current,...next};
+    filtersRef.current=updated;
+    setSearch(updated.search);setType(updated.type);setStatus(updated.status);setAccountPage(updated.page);
+    if(editingAccountId){setEditingAccountId(null);setShowForm(false);setForm(initialForm);}
+    void loadAccounts();
+  }
 
   const activeCount = summaryCounts.active;
   const inactiveCount = summaryCounts.inactive;
@@ -215,7 +239,7 @@ export default function ChartOfAccountsPage() {
   }
 
   function openEditForm(account: Account) {
-    if (!canEdit) return;
+    if (!canEdit || loading || !verifiedAccounts.current.some(row=>row.id===account.id)) return;
 
     setError("");
     setSuccess("");
@@ -249,6 +273,7 @@ export default function ChartOfAccountsPage() {
 
   async function saveAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if(saving||loading||deletingAccountId||(editingAccountId&&!verifiedAccounts.current.some(row=>row.id===editingAccountId)))return;
     setError("");
     setSuccess("");
 
@@ -313,7 +338,7 @@ export default function ChartOfAccountsPage() {
       setEditingAccountId(null);
       setShowForm(false);
 
-      setAccountPage(1);
+      filtersRef.current={...filtersRef.current,page:1};setAccountPage(1);
       await loadAccounts(1);
     } catch (err) {
       setError(
@@ -332,7 +357,7 @@ export default function ChartOfAccountsPage() {
       return;
     }
 
-    if (saving || deletingAccountId !== null) return;
+    if (loading || saving || deletingAccountId !== null || !verifiedAccounts.current.some(row=>row.id===account.id)) return;
 
     const confirmed = window.confirm(
       `${t("WARNING: You are about to delete this account:")}\n\n` +
@@ -450,21 +475,21 @@ export default function ChartOfAccountsPage() {
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <p className="text-sm text-slate-500">{t("Active Accounts")}</p>
             <p className="mt-2 text-3xl font-bold text-[#10294b]">
-              {activeCount}
+              {loading||registerFailed?"—":activeCount}
             </p>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <p className="text-sm text-slate-500">{t("Inactive Accounts")}</p>
             <p className="mt-2 text-3xl font-bold text-slate-600">
-              {inactiveCount}
+              {loading||registerFailed?"—":inactiveCount}
             </p>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <p className="text-sm text-slate-500">{t("Postable Accounts")}</p>
             <p className="mt-2 text-3xl font-bold text-emerald-700">
-              {postableCount}
+              {loading||registerFailed?"—":postableCount}
             </p>
           </div>
         </section>
@@ -483,7 +508,7 @@ export default function ChartOfAccountsPage() {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => loadAccounts()}
+                onClick={() => changeFilters({})}
                 disabled={loading || deletingAccountId !== null}
                 className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"
               >
@@ -505,7 +530,7 @@ export default function ChartOfAccountsPage() {
                 <button
                   type="button"
                   onClick={closeForm}
-                  disabled={saving}
+                  disabled={saving||loading}
                   className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50"
                 >
                   {t("Close Form")}
@@ -717,7 +742,7 @@ export default function ChartOfAccountsPage() {
                   <button
                     type="button"
                     onClick={closeForm}
-                    disabled={saving}
+                    disabled={saving||loading}
                     className="rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 disabled:opacity-50"
                   >
                     {t("Cancel")}
@@ -761,14 +786,14 @@ export default function ChartOfAccountsPage() {
           <div className="mt-6 grid gap-4 md:grid-cols-3">
             <input
               value={search}
-              onChange={(e) => { setAccountPage(1); setSearch(e.target.value); }}
+              onChange={(e) => changeFilters({page:1,search:e.target.value})}
               placeholder={t("Search code or account name...")}
               className="w-full rounded-lg border border-slate-300 p-3"
             />
 
             <select
               value={type}
-              onChange={(e) => { setAccountPage(1); setType(e.target.value); }}
+              onChange={(e) => changeFilters({page:1,type:e.target.value})}
               className="w-full rounded-lg border border-slate-300 bg-white p-3"
             >
               <option value="">{t("All account types")}</option>
@@ -781,7 +806,7 @@ export default function ChartOfAccountsPage() {
 
             <select
               value={status}
-              onChange={(e) => { setAccountPage(1); setStatus(e.target.value); }}
+              onChange={(e) => changeFilters({page:1,status:e.target.value})}
               className="w-full rounded-lg border border-slate-300 bg-white p-3"
             >
               <option value="">{t("All account statuses")}</option>
@@ -799,7 +824,7 @@ export default function ChartOfAccountsPage() {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setAccountPage((current) => Math.max(1, current - 1))}
+                onClick={() => changeFilters({page:Math.max(1,accountPage-1)})}
                 disabled={loading || accountPage <= 1}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50"
               >
@@ -807,7 +832,7 @@ export default function ChartOfAccountsPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setAccountPage((current) => current + 1)}
+                onClick={() => changeFilters({page:accountPage+1})}
                 disabled={loading || !hasMoreAccounts}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50"
               >
@@ -841,7 +866,7 @@ export default function ChartOfAccountsPage() {
                       {t("Loading accounts...")}
                     </td>
                   </tr>
-                ) : accounts.length === 0 ? (
+                ) : registerFailed ? null : accounts.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="px-4 py-12 text-center">
                       <p className="font-semibold text-slate-700">
