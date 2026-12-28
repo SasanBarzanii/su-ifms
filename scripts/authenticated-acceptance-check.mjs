@@ -23,6 +23,11 @@ function run(cmd,args,input) {
  try { return execFileSync(cmd,args,{input,encoding:"utf8",maxBuffer:8*1024*1024,stdio:[input===undefined?"ignore":"pipe","pipe","pipe"]}).trim(); }
  catch (error) {
   const safe = String(error.stderr ?? "").split("\n").filter(line=>/^(ERROR:|psql:|failed to|Error response from daemon)/.test(line)).slice(-4);
+  // Retain successful browser stages when a later check fails, without
+  // emitting raw request bodies or any credential-bearing diagnostics.
+  for (const line of String(error.stdout ?? "").split("\n")) {
+    if (/^BROWSER_[A-Z_]+_PASS(?: [a-z_=]+)*$/.test(line)) console.log(line);
+  }
   throw new Error(cmd+" "+args[0]+" failed "+(error.status ?? "")+" "+safe.join(" / "));
  }
 }
