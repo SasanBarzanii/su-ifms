@@ -23,5 +23,15 @@ jobs:
         with:
           version: 3.0.0
       - run: npm ci
-      - name: Rehearse database upgrade and real authenticated app workflows
+      - name: Prepare isolated Chromium browser runner
+        run: |
+          python3 -m venv "$RUNNER_TEMP/su-ifms-browser"
+          "$RUNNER_TEMP/su-ifms-browser/bin/python" -m pip install playwright==1.62.0
+          echo "SU_IFMS_BROWSER_PYTHON=$RUNNER_TEMP/su-ifms-browser/bin/python" >> "$GITHUB_ENV"
+          if command -v google-chrome >/dev/null && google-chrome --version; then
+            echo "SU_IFMS_BROWSER_EXECUTABLE=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            "$RUNNER_TEMP/su-ifms-browser/bin/python" -m playwright install --with-deps chromium
+          fi
+      - name: Rehearse database upgrade, real authenticated workflows and browser regressions
         run: node scripts/authenticated-acceptance-check.mjs

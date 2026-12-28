@@ -23,6 +23,11 @@ function run(cmd,args,input) {
  try { return execFileSync(cmd,args,{input,encoding:"utf8",maxBuffer:8*1024*1024,stdio:[input===undefined?"ignore":"pipe","pipe","pipe"]}).trim(); }
  catch (error) {
   const safe = String(error.stderr ?? "").split("\n").filter(line=>/^(ERROR:|psql:|failed to|Error response from daemon)/.test(line)).slice(-4);
+  // Retain successful browser stages when a later check fails, without
+  // emitting raw request bodies or any credential-bearing diagnostics.
+  for (const line of String(error.stdout ?? "").split("\n")) {
+    if (/^BROWSER_[A-Z_]+_PASS(?: [a-z_=]+)*$/.test(line)) console.log(line);
+  }
   throw new Error(cmd+" "+args[0]+" failed "+(error.status ?? "")+" "+safe.join(" / "));
  }
 }
@@ -300,6 +305,15 @@ try {
  await findAssets("LABZ0042",[]);
  await call(outsiderSession,"/api/assets?q=LAB_0042",403);
  console.log("ASSET_SEARCH_HTTP_PASS exact_tag=true partial_case_insensitive=true literal_special_characters=true name_search=true permission_denial=true");
+ // A real Chromium harness exercises the existing portal on this exact isolated
+ // stack. Its network-failure fixtures are local browser intercepts only; no
+ // hosted credentials or data are accepted. Failure is never a silent skip.
+ if (!process.env.SU_IFMS_BROWSER_PYTHON) throw new Error("Required isolated browser runtime was not prepared.");
+ const browserEvidence=run(process.env.SU_IFMS_BROWSER_PYTHON,["scripts/browser-acceptance-check.py"],JSON.stringify({app:appUrl,api:apiUrl,email:tester.email,password}));
+ console.log(browserEvidence);
+ for(const marker of ["BROWSER_RUNTIME_PASS","BROWSER_LOGIN_PASS","BROWSER_BUDGET_PASS","BROWSER_BUDGET_LOCALIZATION_PASS","BROWSER_STUDENT_PASS","BROWSER_EXCHANGE_PASS"]) {
+   assert.ok(browserEvidence.split("\n").some(line=>line.startsWith(marker)), "Missing browser evidence: "+marker);
+ }
 } finally {
  if(app)app.kill("SIGTERM");
  if(started)try{cli("stop","--no-backup");}catch(error){console.warn("Runner cleanup deferred:",error.message);}

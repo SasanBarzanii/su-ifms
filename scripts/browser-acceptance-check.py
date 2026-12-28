@@ -1,0 +1,247 @@
+"""Browser regression against the authenticated, disposable CI application.
+
+Only the deliberately delayed/failed register requests in these scenarios
+are intercepted. Real sign-in, access control, shell navigation and UI
+rendering use the same isolated Supabase and Next.js stack as HTTP acceptance.
+No external URLs, live deployment, or real credentials are accepted.
+"""
+import asyncio
+import json
+import os
+import re
+import sys
+from urllib.parse import parse_qs, urlparse
+
+from playwright.async_api import Error as BrowserError, async_playwright, expect
+
+expect.set_options(timeout=45_000)
+
+
+def local_origin(value):
+    parsed = urlparse(value)
+    return parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost") and not parsed.username and not parsed.password
+
+
+def meta(page=1):
+    return {"page": page, "page_size": 50, "total": 1, "has_more": False}
+
+
+def budget(year):
+    return {
+        "id": f"allocation-{year}", "financial_year": int(year),
+        "account_id": f"account-{year}", "account_code": f"AC-{year}",
+        "account_name": f"Synthetic {year}", "planned_amount": "123.45",
+    }
+
+
+def student(label):
+    return {
+        "id": f"student-{label}", "student_number": f"ST-{label}",
+        "full_name": f"Synthetic {label}", "full_name_ku": None,
+        "full_name_ar": None, "email": None, "phone": None,
+        "admission_date": "2026-01-01", "archived_at": None,
+        "student_enrollments": [],
+    }
+
+
+def rate(label):
+    return {
+        "id": f"FX-{label}", "currency_code": "USD", "target_currency_code": "IQD",
+        "rate_to_iqd": "1500", "conversion_rate": "1500", "rate_type": "TEST",
+        "source": f"Synthetic {label}", "effective_date": "2026-01-01",
+        "created_by": "fixture", "created_at": "2026-01-01T00:00:00Z",
+    }
+
+
+async def run():
+    if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+        raise RuntimeError("Dedicated GitHub-hosted runner only.")
+    config = json.load(sys.stdin)
+    app, api = config["app"], config["api"]
+    if app != "http://127.0.0.1:3137" or not local_origin(api) or not config["email"].endswith("@example.com"):
+        raise RuntimeError("Only isolated acceptance fixture origins and accounts are allowed.")
+
+    async with async_playwright() as p:
+        executable = os.environ.get("SU_IFMS_BROWSER_EXECUTABLE")
+        browser = await p.chromium.launch(**({"executable_path": executable} if executable else {}))
+        print("BROWSER_RUNTIME_PASS", flush=True)
+        context = await browser.new_context(viewport={"width": 1366, "height": 850}, locale="en-US")
+        page = await context.new_page()
+        page.set_default_timeout(45_000)
+        writes = []
+        delayed = {key: asyncio.Event() for key in ("budget", "student", "rate")}
+        route_errors = []
+
+        async def intercept(route):
+            req = route.request
+            parsed = urlparse(req.url)
+            query = {key: values[0] for key, values in parse_qs(parsed.query).items()}
+            is_delayed = False
+            try:
+                if parsed.path == "/api/budget/accounts":
+                    await route.fulfill(json={"accounts": [{
+                        "account_id": "account-2026", "account_code": "AC-2026",
+                        "account_name": "Synthetic", "account_type": "expense",
+                    }], "pagination": meta()})
+                elif parsed.path == "/api/budget/planned":
+                    year = query.get("financial_year", "2026")
+                    if year == "2024":
+                        is_delayed = True
+                        delayed["budget"].set()
+                        await asyncio.sleep(1)
+                    if year == "2025":
+                        await route.fulfill(status=503, json={"error": "Synthetic fixture failure"})
+                    else:
+                        await route.fulfill(json={"planned_budget_lines": [budget(year)], "pagination": meta(int(query.get("page", "1")))})
+                elif parsed.path == "/api/budget/lines":
+                    assert req.method == "PATCH"
+                    writes.append(req.post_data_json)
+                    await route.abort("failed")
+                elif parsed.path == "/api/student-finance/students" and req.method == "GET":
+                    label = query.get("q", "base")
+                    if label == "slow":
+                        is_delayed = True
+                        delayed["student"].set()
+                        await asyncio.sleep(1)
+                    if label == "fail":
+                        await route.fulfill(status=503, json={"error": "Synthetic fixture failure"})
+                    else:
+                        await route.fulfill(json={"students": [student(label)], "count": 1, "page": int(query.get("page", "1"))})
+                elif parsed.path == "/api/exchange-rates" and req.method == "GET":
+                    label = query.get("q", "base")
+                    if label == "slow":
+                        is_delayed = True
+                        delayed["rate"].set()
+                        await asyncio.sleep(1)
+                    if label == "fail":
+                        await route.fulfill(status=503, json={"error": "Synthetic fixture failure"})
+                    else:
+                        await route.fulfill(json={
+                            "currencies": [{"currency_code": "USD", "currency_name": "Dollar"},
+                                           {"currency_code": "IQD", "currency_name": "Dinar"}],
+                            "exchange_rates": [rate(label)], "pagination": meta(int(query.get("page", "1"))),
+                        })
+                else:
+                    await route.continue_()
+            except BrowserError:
+                # A newer filter intentionally aborts the delayed former request.
+                if not is_delayed:
+                    route_errors.append(parsed.path)
+
+        try:
+            await page.route(app + "/api/**", intercept)
+            await page.goto(app + "/login")
+            await expect(page.locator("#email")).to_be_visible()
+            # Test the real login page and the SDK's response handling. Only the
+            # synthetic temporary outage is intercepted; success uses real Auth.
+            auth_pattern = re.compile(re.escape(api.rstrip("/")) + r"/auth/v1/token(?:\?.*)?$")
+
+            async def outage(route):
+                if route.request.method == "OPTIONS":
+                    await route.fulfill(status=204, headers={
+                        "access-control-allow-origin": "*",
+                        "access-control-allow-headers": "*",
+                        "access-control-allow-methods": "POST, OPTIONS",
+                    })
+                    return
+                await route.fulfill(status=503, json={"code": "unexpected_failure", "message": "Synthetic service outage"},
+                                    headers={"access-control-allow-origin": "*"})
+
+            await page.locator("#email").fill(config["email"])
+            await page.locator("#password").fill("synthetic-wrong-password")
+            await page.get_by_role("button", name="Sign in securely").click()
+            await expect(page.locator("form").get_by_role("alert")).to_contain_text("Invalid email or password")
+            await page.route(auth_pattern, outage)
+            await page.locator("#password").fill(config["password"])
+            await page.get_by_role("button", name="Sign in securely").click()
+            await expect(page.locator("form").get_by_role("alert")).to_contain_text("temporarily unavailable")
+            await page.unroute(auth_pattern, outage)
+            await page.get_by_role("button", name="Sign in securely").click()
+            await expect(page.get_by_role("button", name="Budgets & Assets", exact=True)).to_be_visible(timeout=90_000)
+            print("BROWSER_LOGIN_PASS credential_denial=true outage_feedback=true real_login=true", flush=True)
+
+            # B01/B02/B03: open the actual Budget module, not a test-only route.
+            await page.get_by_role("button", name="Budgets & Assets", exact=True).click()
+            await expect(page.get_by_text("AC-2026 · Synthetic 2026", exact=True)).to_be_visible()
+            year = page.locator('input[name="financial_year"]')
+            action = page.get_by_role("button", name="Filter planned rows", exact=True)
+            await year.fill("2025")
+            await action.click()
+            await expect(page.get_by_text("Unable to load budget allocations.", exact=True)).to_be_visible()
+            await expect(page.get_by_role("button", name="Edit amount", exact=True)).to_have_count(0)
+            await year.fill("2024")
+            await action.click()
+            await asyncio.wait_for(delayed["budget"].wait(), 20)
+            await year.fill("2027")
+            await action.click()
+            await expect(page.get_by_text("AC-2027 · Synthetic 2027", exact=True)).to_be_visible()
+            await asyncio.sleep(1.1)
+            await expect(page.get_by_text("AC-2024 · Synthetic 2024", exact=True)).to_have_count(0)
+            await page.get_by_role("button", name="Edit amount", exact=True).click()
+            await page.get_by_label("Planned amount for AC-2027", exact=True).fill("456.78")
+            await page.get_by_role("button", name="Save", exact=True).click()
+            await expect(page.get_by_text("Unable to confirm allocation update. Refresh the register before trying again.", exact=True)).to_be_visible()
+            assert writes == [{"id": "allocation-2027", "planned_amount": "456.78"}], "Budget targeted a wrong allocation or retried an uncertain write."
+            await expect(page.get_by_role("button", name="Edit amount", exact=True)).to_have_count(0)
+            print("BROWSER_BUDGET_PASS delayed_year=true failed_search=true interrupted_write=true", flush=True)
+
+            # B04: real accessible labels in both RTL languages.
+            await year.fill("2026")
+            await action.click()
+            await expect(page.get_by_text("AC-2026 · Synthetic 2026", exact=True)).to_be_visible()
+            row = page.locator("tr").filter(has_text="AC-2026")
+            await row.get_by_role("button", name="Edit amount", exact=True).click()
+            for language, label in (("کوردی", "بڕی پلاندانراو بۆ AC-2026"), ("العربية", "المبلغ المخطط للحساب AC-2026")):
+                await page.get_by_role("button", name=language, exact=True).click()
+                await expect(page.locator("html")).to_have_attribute("dir", "rtl")
+                await expect(row.locator("input")).to_have_attribute("aria-label", label)
+            await page.get_by_role("button", name="English", exact=True).click()
+            await expect(page.locator("html")).to_have_attribute("dir", "ltr")
+            print("BROWSER_BUDGET_LOCALIZATION_PASS ku=true ar=true", flush=True)
+
+            # S01: action eligibility from prior student search is removed.
+            await page.get_by_role("button", name="Student Finance", exact=True).click()
+            await expect(page.get_by_text("ST-base", exact=True)).to_be_visible()
+            await page.get_by_role("button", name="Edit student", exact=True).click()
+            search = page.get_by_label("Search student number or name")
+            await search.fill("fail")
+            await expect(page.get_by_role("button", name="Retry student register", exact=True)).to_be_visible()
+            await expect(page.get_by_text("ST-base", exact=True)).to_have_count(0)
+            await expect(page.get_by_role("button", name="Archive", exact=True)).to_have_count(0)
+            await expect(page.get_by_role("button", name="Update student", exact=True)).to_have_count(0)
+            await search.fill("slow")
+            await asyncio.wait_for(delayed["student"].wait(), 20)
+            await search.fill("fresh")
+            await expect(page.get_by_text("ST-fresh", exact=True)).to_be_visible()
+            await asyncio.sleep(1.1)
+            await expect(page.get_by_text("ST-slow", exact=True)).to_have_count(0)
+            print("BROWSER_STUDENT_PASS stale_actions_removed=true delayed_search=true", flush=True)
+
+            # F01: a failed and delayed exchange-rate query in the real shell.
+            summary = page.get_by_text("Exchange-rate administration", exact=True)
+            await summary.click()
+            await expect(page.get_by_text("FX-base", exact=True)).to_be_visible()
+            search = page.get_by_label("Search exchange-rate records", exact=True)
+            await search.fill("fail")
+            await expect(page.get_by_text("Unable to load exchange-rate records.", exact=True)).to_be_visible()
+            await expect(page.get_by_text("FX-base", exact=True)).to_have_count(0)
+            await search.fill("slow")
+            await asyncio.wait_for(delayed["rate"].wait(), 20)
+            await search.fill("fresh")
+            await expect(page.get_by_text("FX-fresh", exact=True)).to_be_visible()
+            await asyncio.sleep(1.1)
+            await expect(page.get_by_text("FX-slow", exact=True)).to_have_count(0)
+            assert not route_errors, "Unexpected browser fixture route errors."
+            print("BROWSER_EXCHANGE_PASS failed_search=true delayed_search=true", flush=True)
+        finally:
+            await context.close()
+            await browser.close()
+
+
+if __name__ == "__main__":
+    # Suppress credential-bearing debug request bodies and browser traces.
+    try:
+        asyncio.run(run())
+    except Exception as error:
+        print("ERROR: Browser acceptance failed:", type(error).__name__, re.sub(r"[a-f0-9]{56}", "[synthetic credential]", str(error)).replace("\n", " ")[:400], file=sys.stderr)
+        sys.exit(1)

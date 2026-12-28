@@ -29,3 +29,9 @@ Do not label the system bug-free or production-approved. Codex's exhaustive manu
 - Budget: 50 focused tests across nine UI/API suites, including 17 request-context/failure regressions. Student Finance: 14 focused tests including deterministic handler scenarios. Exchange Rates: 17 focused UI/API tests. Login: 31 focused tests including SDK synthetic HTTP response parsing.
 - Additional related UI-handler checks and Workforce regression suites passed as included in the full application run.
 - Local native database execution was unavailable (Docker and Supabase CLI absent); the unchanged 147 migrations, 71 SQL suites and authenticated application acceptance must run on the exact PR head in GitHub CI, with no operations on the hosted development database.
+
+## Repeatable browser verification
+
+The authenticated acceptance workflow now prepares a pinned Playwright Python runner on GitHub-hosted CI. It uses the runner's installed Chrome when available, otherwise installs the official Playwright Chromium. The existing uniquely isolated Supabase/Next.js acceptance stack starts before the browser, and the browser tests use only its generated synthetic test account. Browser verification is required (not skipped when a runtime is missing).
+
+The browser exercises the actual login and workspace: credential rejection, simulated Auth outage, real successful login, delayed Budget year selection, failed Budget searches, interrupted Budget updates, localized Sorani/Arabic accessibility labels, failed and delayed Student Finance and Exchange Rates searches. The deliberately broken/delayed responses are browser fixtures; ordinary authenticated API and native database checks remain independent. Browser infrastructure does not require a hosted preview, any live database, or a production deployment. This is targeted browser regression coverage rather than exhaustive manual acceptance.
