@@ -71,11 +71,11 @@ export default function FinancialRegisterPanel({language,permissions}:{language:
  if(settlementReport)param.set("date_basis",dateBasis);
  if(statement&&version)param.set("statement_version",version);
  const filterKey=param.toString();
- const visible=result?.query===filterKey?result:null;
+ const visible=!loading&&result?.query===filterKey?result:null;
 
  async function load(page:number) {
    const id=++generation.current;
-   setError("");setLoading(true);
+   setError("");setLoading(true);setResult(null);
    try {
     const query=new URLSearchParams(filterKey);query.set("page",String(page));
     const response=await fetch("/api/financial-reports/register?"+query,{cache:"no-store"});

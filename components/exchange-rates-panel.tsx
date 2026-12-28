@@ -14,6 +14,8 @@ type ExchangeRatesRegisterProps = {
   rates: ExchangeRate[];
   loading: boolean;
   error: string;
+  readError?: string;
+  onRetry?: () => void;
   canManage: boolean;
   onCreate: (event: FormEvent<HTMLFormElement>) => void;
   pagination?:RegistryMeta; onPage?:(page:number)=>void; onFilter?:(q:string,currency:string,from:string,to:string)=>void;
@@ -24,6 +26,8 @@ export function ExchangeRatesRegister({
   rates,
   loading,
   error,
+  readError = "",
+  onRetry,
   canManage,
   onCreate,pagination,onPage,onFilter,
 }: ExchangeRatesRegisterProps) {
@@ -34,10 +38,11 @@ export function ExchangeRatesRegister({
   const [effectiveTo, setEffectiveTo] = useState("");
   const [fromCurrency,setFromCurrency]=useState("");
   const [targetCurrency,setTargetCurrency]=useState("");
-  useEffect(()=>{if(onFilter){const timer=setTimeout(()=>onFilter(search,currencyFilter,effectiveFrom,effectiveTo),250);return()=>clearTimeout(timer)}},[search,currencyFilter,effectiveFrom,effectiveTo,onFilter]);
-  const visibleRates = onFilter?rates:filterExchangeRateRegisterRows(rates, {
+  // Invalidate the parent's read immediately, not after the search debounce.
+  const visibleRates = loading || readError ? [] : onFilter ? rates : filterExchangeRateRegisterRows(rates, {
     search, currency: currencyFilter, effectiveFrom, effectiveTo,
   });
+  const retryLabel = { EN: "Retry", KU: "هەوڵدانەوە", AR: "إعادة المحاولة" }[language];
 
   return (
     <section className="mt-4 space-y-4">
@@ -88,19 +93,24 @@ export function ExchangeRatesRegister({
       )}
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <label className="text-xs text-slate-600">{t("Search exchange-rate records")}
-          <input aria-label={t("Search exchange-rate records")} value={search} onChange={(event) => setSearch(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" />
+          <input aria-label={t("Search exchange-rate records")} value={search} onChange={(event) => { const value = event.target.value; setSearch(value); onFilter?.(value, currencyFilter, effectiveFrom, effectiveTo); }} className="mt-1 w-full rounded-md border p-2 text-sm" />
         </label>
         <label className="text-xs text-slate-600">{t("Currency")}
-          <select aria-label={t("Filter exchange-rate records by currency")} value={currencyFilter} onChange={(event) => setCurrencyFilter(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm">
+          <select aria-label={t("Filter exchange-rate records by currency")} value={currencyFilter} onChange={(event) => { const value = event.target.value; setCurrencyFilter(value); onFilter?.(search, value, effectiveFrom, effectiveTo); }} className="mt-1 w-full rounded-md border p-2 text-sm">
             <option value="all">{t("All recorded currencies")}</option>{currencies.map((currency) => <option key={currency.currency_code} value={currency.currency_code}>{currency.currency_code}</option>)}
           </select>
         </label>
-        <label className="text-xs text-slate-600">{t("Effective date from")}<input aria-label={t("Effective date from")} type="date" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
-        <label className="text-xs text-slate-600">{t("Effective date to")}<input aria-label={t("Effective date to")} type="date" value={effectiveTo} onChange={(event) => setEffectiveTo(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
+        <label className="text-xs text-slate-600">{t("Effective date from")}<input aria-label={t("Effective date from")} type="date" value={effectiveFrom} onChange={(event) => { const value = event.target.value; setEffectiveFrom(value); onFilter?.(search, currencyFilter, value, effectiveTo); }} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
+        <label className="text-xs text-slate-600">{t("Effective date to")}<input aria-label={t("Effective date to")} type="date" value={effectiveTo} onChange={(event) => { const value = event.target.value; setEffectiveTo(value); onFilter?.(search, currencyFilter, effectiveFrom, value); }} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
       </div>
-      <p className="text-xs text-slate-500">{t("Rows on this page:")} {visibleRates.length}{t(". Rates remain source records and are not automatically selected.")}</p>
+      {!loading && !readError && <p className="text-xs text-slate-500">{t("Rows on this page:")} {visibleRates.length}{t(". Rates remain source records and are not automatically selected.")}</p>}
       {loading ? (
         <p className="text-sm text-slate-500">{t("Loading exchange-rate records…")}</p>
+      ) : readError ? (
+        <div>
+          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{t(readError)}</p>
+          {onRetry && <button type="button" onClick={onRetry} className="mt-2 rounded border px-3 py-2 text-sm">{retryLabel}</button>}
+        </div>
       ) : rates.length === 0 ? (
         <p className="text-sm text-slate-500">{t("No exchange-rate records found.")}</p>
       ) : visibleRates.length === 0 ? (
@@ -139,7 +149,7 @@ export function ExchangeRatesRegister({
           </table>
         </div>
       )}
-      {onPage&&<OperationalRegistryPager meta={pagination} onPage={onPage} loading={loading} language={language}/>}
+      {onPage&&!loading&&!readError&&<OperationalRegistryPager meta={pagination} onPage={onPage} loading={loading} language={language}/>}
     </section>
   );
 }
@@ -149,37 +159,65 @@ export default function ExchangeRatesPanel({
 }: {
   canManage: boolean;
 }) {
-  const { t } = useAccountingUi();
+  type Query = { q: string; currency: string; from: string; to: string; page: string };
+  const initialQuery: Query = { q: "", currency: "all", from: "", to: "", page: "1" };
   const [currencies, setCurrencies] = useState<Currency[]>([]);
-  const [pagination,setPagination]=useState<RegistryMeta>();
-  const [query,setQuery]=useState({q:"",currency:"all",from:"",to:"",page:"1"});
-  const filter=useCallback((q:string,currency:string,from:string,to:string)=>setQuery(x=>x.q===q&&x.currency===currency&&x.from===from&&x.to===to?x:{q,currency,from,to,page:"1"}),[]);
+  const [pagination, setPagination] = useState<RegistryMeta>();
+  const [query, setQuery] = useState({ filters: initialQuery, revision: 0 });
+  const queryRef = useRef(query);
   const [rates, setRates] = useState<ExchangeRate[]>([]);
   const [loading, setLoading] = useState(true);
+  const [readError, setReadError] = useState("");
   const [error, setError] = useState("");
 
-  const requestId=useRef(0);
-  const loadRates=useCallback(async()=> {
-    const id=++requestId.current;
+  // Fence pending responses synchronously at the moment the user changes context.
+  const beginRead = useCallback((filters: Query) => {
+    const next = { filters, revision: queryRef.current.revision + 1 };
+    queryRef.current = next;
+    setRates([]);
+    setPagination(undefined);
+    setReadError("");
     setLoading(true);
-    setError("");
-    try {
-      const response = await fetch("/api/exchange-rates?"+new URLSearchParams(query), { cache: "no-store" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Unable to load exchange-rate records.");
-      if(id!==requestId.current)return;setCurrencies(data.currencies ?? []);
-      setRates(data.exchange_rates ?? []);setPagination(data.pagination);
-    } catch (loadError) {
-      if(id===requestId.current)setError(loadError instanceof Error ? loadError.message : "Unable to load exchange-rate records.");
-    } finally {
-      if(id===requestId.current)setLoading(false);
+    setQuery(next);
+  }, []);
+
+  const filter = useCallback((q: string, currency: string, from: string, to: string) => {
+    const current = queryRef.current.filters;
+    if (current.q !== q || current.currency !== currency || current.from !== from || current.to !== to) {
+      beginRead({ q, currency, from, to, page: "1" });
     }
-  },[query]);
+  }, [beginRead]);
 
   useEffect(() => {
-    const timeoutId = window.setTimeout(() => void loadRates(), 0);
-    return () => window.clearTimeout(timeoutId);
-  }, [loadRates]);
+    let cancelled = false;
+    const isCurrent = () => !cancelled && queryRef.current.revision === query.revision;
+    const timeoutId = window.setTimeout(async () => {
+      if (!isCurrent()) return;
+      try {
+        const response = await fetch("/api/exchange-rates?" + new URLSearchParams(query.filters), { cache: "no-store" });
+        const data = await response.json();
+        if (!isCurrent()) return;
+        if (!response.ok) {
+          // Do not display raw browser/network errors or untranslated server diagnostics.
+          setReadError(data.error === "Invalid registry filters." ? data.error : "Unable to load exchange-rate records.");
+          return;
+        }
+        if (!Array.isArray(data.currencies) || !Array.isArray(data.exchange_rates) ||
+            data.pagination?.page !== Number(query.filters.page)) {
+          setReadError("Unable to load exchange-rate records.");
+          return;
+        }
+        setCurrencies(data.currencies);
+        setRates(data.exchange_rates);
+        setPagination(data.pagination);
+      } catch {
+        if (isCurrent()) setReadError("Unable to load exchange-rate records.");
+      } finally {
+        if (isCurrent()) setLoading(false);
+      }
+    }, 250);
+    return () => { cancelled = true; window.clearTimeout(timeoutId); };
+  }, [query]);
 
   async function createRate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -195,7 +233,7 @@ export default function ExchangeRatesPanel({
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to record the exchange rate.");
       form.reset();
-      await loadRates();
+      beginRead(queryRef.current.filters);
     } catch (createError) {
       setError(createError instanceof Error ? createError.message : "Unable to record the exchange rate.");
     }
@@ -204,9 +242,19 @@ export default function ExchangeRatesPanel({
   return (
     <ExchangeRatesRegister
       currencies={currencies}
-      rates={rates} pagination={pagination} onFilter={filter} onPage={n=>setQuery(x=>({...x,page:String(n)}))}
+      rates={rates}
+      pagination={pagination}
+      onFilter={filter}
+      onPage={n => {
+        if (!loading && !readError && pagination && query.revision === queryRef.current.revision &&
+            (n === pagination.page - 1 && n >= 1 || n === pagination.page + 1 && pagination.has_more)) {
+          beginRead({ ...queryRef.current.filters, page: String(n) });
+        }
+      }}
       loading={loading}
-      error={t(error)}
+      error={error}
+      readError={readError}
+      onRetry={() => beginRead(queryRef.current.filters)}
       canManage={canManage}
       onCreate={(event) => void createRate(event)}
     />

@@ -85,6 +85,7 @@ export default function AssetLifecyclePanel({ assets, language, canRequest, canD
   const key=useRef<{fingerprint:string;id:string}|null>(null);
 
   async function read(id:string) {
+    setAsset(undefined);setAction("");
     const response=await fetch(`/api/assets/${id}/lifecycle`,{cache:"no-store"});
     const payload=await response.json();
     if(!response.ok)throw new Error(payload.error);
@@ -110,7 +111,7 @@ export default function AssetLifecyclePanel({ assets, language, canRequest, canD
 
   function request(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if(!asset||!action)return;
+    if(!asset||!action||busy||asset.id!==selected?.id)return;
     const form=event.currentTarget;
     const values=new FormData(form);
     const data:Record<string,unknown>={...Object.fromEntries(values),action};
@@ -130,7 +131,7 @@ export default function AssetLifecyclePanel({ assets, language, canRequest, canD
 
   function decide(event:FormEvent<HTMLFormElement>,id:string) {
     event.preventDefault();
-    if(!asset)return;
+    if(!asset||busy||asset.id!==selected?.id)return;
     const {submitter}=event.nativeEvent as SubmitEvent;
     if(!(submitter instanceof HTMLButtonElement))return;
     const reference=new FormData(event.currentTarget).get("reference");

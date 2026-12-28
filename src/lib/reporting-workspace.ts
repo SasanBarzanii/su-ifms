@@ -253,6 +253,7 @@ export function registerCell(row:Record<string,unknown>, column:string, language
   const selected = column === "account_name" ? row[language === "KU" ? "account_name_ku" : language === "AR" ? "account_name_ar" : "account_name"] : undefined;
   const value = (typeof selected === "string" && selected.trim()) ? selected : row[column];
   if ((column==="section"||column==="threshold_breached")&&typeof value==="string"&&Object.hasOwn(statementValues,value))return tReport(statementValues[value],language);
+  if(column==="closed"&&typeof value==="boolean")return tReport(registerStatuses[value?"closed":"open"],language);
   const displayValues = Object.hasOwn(registerDisplayValues,column) ? registerDisplayValues[column] : undefined;
   if ((language === "KU" || language === "AR" || column==="date_basis" || column==="event" || (column==="journal_status"&&value==="not_generated")) && displayValues && typeof value === "string" && Object.hasOwn(displayValues,value)) {
     return tReport(displayValues[value],language);

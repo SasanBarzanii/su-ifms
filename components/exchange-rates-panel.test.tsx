@@ -1,7 +1,14 @@
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ExchangeRatesRegister } from "./exchange-rates-panel";
+
+const { locale } = vi.hoisted(() => ({locale: {current: "EN" as "EN" | "KU" | "AR"}}));
+vi.mock("./brand-experience", async importOriginal => ({
+  ...await importOriginal<typeof import("./brand-experience")>(),
+  useBrandLanguage: () => locale.current,
+}));
+afterEach(() => { locale.current = "EN"; });
 
 type Props = ComponentProps<typeof ExchangeRatesRegister>;
 const currency = { currency_code: "USD", currency_name: "US Dollar" };
@@ -42,6 +49,31 @@ describe("Exchange-rate registry panel", () => {
     expect(markup).toContain('name="conversion_rate"');
     expect(markup).toContain('aria-label="Filter exchange-rate records by currency"');
     expect(render({ currencies: [currency] })).not.toContain("Record exchange-rate source");
+  });
+
+  it("never presents stale records, totals or pagination as current during a read failure or refresh", () => {
+    const previous = { rates: [rate], pagination: {page: 1, page_size: 50, total: 100, has_more: true}, onPage: vi.fn(), onFilter: vi.fn(), onRetry: vi.fn() };
+    const failure = render({ ...previous, readError: "Unable to load exchange-rate records." });
+    expect(failure).toContain('role="alert"');
+    expect(failure).toContain("Retry");
+    expect(failure).not.toContain("Synthetic source");
+    expect(failure).not.toContain("Matching records");
+    expect(failure).not.toContain("Rows on this page:");
+    expect(failure).not.toContain("No exchange-rate records found.");
+    const pending = render({ ...previous, loading: true });
+    expect(pending).not.toContain("Synthetic source");
+    expect(pending).not.toContain("Matching records");
+  });
+
+  it.each([
+    ["KU", "نەتوانرا تۆمارەکانی نرخی دراو بار بکرێن.", "هەوڵدانەوە"],
+    ["AR", "تعذّر تحميل سجلات أسعار الصرف.", "إعادة المحاولة"],
+  ] as const)("renders localized %s read failure and retry", (language, failure, retry) => {
+    locale.current = language;
+    const result = render({ readError: "Unable to load exchange-rate records.", onRetry: vi.fn() });
+    expect(result).toContain(failure);
+    expect(result).toContain(retry);
+    expect(result).not.toContain("Unable to load exchange-rate records.");
   });
 
   it("renders loading, empty, and error states", () => {

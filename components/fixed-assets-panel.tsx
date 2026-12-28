@@ -52,6 +52,7 @@ export default function FixedAssetsPanel({
   const [policyOptions,setPolicyOptions]=useState<AssetPolicy>({categories:[],currencies:[],useful_life_months:[]});
   const [policyLoadedFor,setPolicyLoadedFor]=useState("");
   const editPolicyRequest=useRef<AbortController | undefined>(undefined);
+  const editSelection=useRef<string|null>(null);
   const [editPolicyOptions,setEditPolicyOptions]=useState<AssetPolicy>({categories:[],currencies:[],useful_life_months:[]});
   const policyLoading=policyLoadedFor!==form.acquisition_date;
   const policyCopy=language==="KU"?{category:"هاوپۆل",selectCategory:"هاوپۆلی پەسەندکراو هەڵبژێرە",usefulLife:"ماوەی بەسوود (مانگ)",selectLife:"ماوەی بەسوودی پەسەندکراو هەڵبژێرە",currency:"دراو",selectCurrency:"دراوی پەسەندکراو هەڵبژێرە",document:"ژمارەی بەڵگەی پشتگیریکەر",loading:"بارکردنی سیاسەتی پەسەندکراوی موڵک…",missing:"سیاسەتی پەسەندکراوی موڵک بۆ ئەم بەرواری کڕینە ڕێکنەخراوە. پێش تۆمارکردنی موڵکی نوێ، هاوپۆل و دراو و ماوەی بەسوود لە ڕێکخستنی دامەزراوەیی دیاری و پەسەند بکە."}:language==="AR"?{category:"الفئة",selectCategory:"اختر فئة معتمدة",usefulLife:"العمر الإنتاجي (بالأشهر)",selectLife:"اختر عمراً إنتاجياً معتمداً",currency:"العملة",selectCurrency:"اختر عملة معتمدة",document:"مرجع المستند الداعم",loading:"جارٍ تحميل سياسة الأصول المعتمدة…",missing:"لا توجد سياسة أصول معتمدة لهذا التاريخ. اعتمد فئات الأصول والعملات ومدد العمر الإنتاجي في الإعدادات المؤسسية قبل تسجيل أصول جديدة."}:{category:"Category",selectCategory:"Select an approved category",usefulLife:"Useful life (months)",selectLife:"Select an approved useful life",currency:"Currency",selectCurrency:"Select an approved currency",document:"Supporting document reference",loading:"Loading approved asset policy…",missing:"An approved asset policy is not configured for this acquisition date. Configure and approve asset categories, currencies and useful-life options in Settings & Users → Institutional Configuration before registering new assets."};
@@ -60,7 +61,7 @@ export default function FixedAssetsPanel({
   const [editForm, setEditForm] = useState({ asset_name: "", category: "", description: "", serial_number: "", location: "", custodian_name: "" });
 
   const load = useCallback(async (next?: AssetRegisterQuery) => {
-    if (canView) await registerLoader.load(next);
+    if (canView) {editPolicyRequest.current?.abort();editSelection.current=null;setEditing(null);await registerLoader.load(next);}
   }, [registerLoader, canView]);
 
   useEffect(() => {
@@ -105,6 +106,8 @@ export default function FixedAssetsPanel({
   }
 
   async function beginEdit(asset:Asset) {
+    if(loading||registerError||saving||!assets.some(item=>item.id===asset.id))return;
+    editSelection.current=asset.id;
     editPolicyRequest.current?.abort();
     const controller=new AbortController();
     editPolicyRequest.current=controller;
@@ -121,7 +124,7 @@ export default function FixedAssetsPanel({
 
   async function saveEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!editing) return;
+    if (!editing || saving || loading || registerError || editSelection.current!==editing.id) return;
     setSaving(true); setError(""); setNotice("");
     try {
       const response = await fetch("/api/assets", {
@@ -203,7 +206,7 @@ export default function FixedAssetsPanel({
       <button type="submit" disabled={saving||policyLoading||policyOptions.categories.length===0||policyOptions.currencies.length===0||policyOptions.useful_life_months.length===0} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving?opsText(language, "Saving…"):opsText(language, "Register asset")}</button>
     </form>}
 
-    {editing && <form onSubmit={saveEdit} className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
+    {editing && !loading && !registerError && <form onSubmit={saveEdit} className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
       <h4 className="font-bold text-[#10294b]">{opsText(language, "Edit")} {editing.asset_tag}</h4>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm">{opsText(language, "Asset name")}<input required maxLength={200} value={editForm.asset_name} onChange={e=>setEditForm({...editForm,asset_name:e.target.value})} className="mt-1 w-full rounded border p-2"/></label>
@@ -213,7 +216,7 @@ export default function FixedAssetsPanel({
         <label className="text-sm">{opsText(language, "Custodian")}<input maxLength={200} value={editForm.custodian_name} onChange={e=>setEditForm({...editForm,custodian_name:e.target.value})} className="mt-1 w-full rounded border p-2"/></label>
         <label className="text-sm sm:col-span-2">{opsText(language, "Description")}<textarea maxLength={5000} rows={2} value={editForm.description} onChange={e=>setEditForm({...editForm,description:e.target.value})} className="mt-1 w-full rounded border p-2"/></label>
       </div>
-      <div className="flex gap-2"><button disabled={saving} className="rounded bg-[#10294b] px-4 py-2 text-sm text-white">{opsText(language, "Save details")}</button><button type="button" onClick={()=>{editPolicyRequest.current?.abort();setEditing(null);}} className="rounded border px-4 py-2 text-sm">{opsText(language, "Cancel")}</button></div>
+      <div className="flex gap-2"><button disabled={saving} className="rounded bg-[#10294b] px-4 py-2 text-sm text-white">{opsText(language, "Save details")}</button><button type="button" onClick={()=>{editPolicyRequest.current?.abort();editSelection.current=null;setEditing(null);}} className="rounded border px-4 py-2 text-sm">{opsText(language, "Cancel")}</button></div>
     </form>}
 
 
@@ -242,7 +245,7 @@ export default function FixedAssetsPanel({
       </table>}
     </div>
     <OperationalRegistryPager meta={pagination} language={language} loading={loading} onPage={page=>void load({...query,page})}/>
-    <AssetLifecyclePanel assets={assets} language={language} canRequest={canRequestLifecycle} canDispose={canDispose}
-      canApprove={canApproveLifecycle} onChange={load} />
+    {!registerError&&<AssetLifecyclePanel key={JSON.stringify(query)} assets={assets} language={language} canRequest={canRequestLifecycle} canDispose={canDispose}
+      canApprove={canApproveLifecycle} onChange={load} />}
   </section>;
 }

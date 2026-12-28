@@ -31,6 +31,7 @@ type ProcurementRegisterProps = {
   onOrderFilter?:(q:string,status:string,from:string,to:string,supplier:string)=>void;
   purchaseOrders: PurchaseOrder[];
   loading: boolean;
+  registerFailed?:boolean;
   error: string;
   canCreate: boolean;
   submitting: "supplier" | "purchase-order" | null;
@@ -48,6 +49,7 @@ export function ProcurementRegister({
   suppliers, supplierOptions=suppliers, optionRefresh=0, supplierPage,orderPage,onSupplierPage,onOrderPage,onSupplierFilter,onOrderFilter,
   purchaseOrders,
   loading,
+  registerFailed=false,
   error,
   canCreate,
   submitting,
@@ -67,8 +69,6 @@ export function ProcurementRegister({
   const [dateTo, setDateTo] = useState("");
   const [supplierFilter,setSupplierFilter]=useState("");
   const [chosenSupplier,setChosenSupplier]=useState("");
-  useEffect(()=>{if(onSupplierFilter){const timer=setTimeout(()=>onSupplierFilter(supplierSearch,supplierState),250);return()=>clearTimeout(timer)}},[supplierSearch,supplierState,onSupplierFilter]);
-  useEffect(()=>{if(onOrderFilter){const timer=setTimeout(()=>onOrderFilter(orderSearch,orderState,dateFrom,dateTo,supplierFilter),250);return()=>clearTimeout(timer)}},[orderSearch,orderState,dateFrom,dateTo,supplierFilter,onOrderFilter]);
   const supplierNames = new Map(supplierOptions.map((supplier) => [
     supplier.id,
     `${supplier.supplier_code} · ${supplier.supplier_name}`,
@@ -119,15 +119,15 @@ export function ProcurementRegister({
           <h3 className="mb-4 font-bold text-[#10294b]">{opsText(language, "Suppliers")}</h3>
           <div className="mb-3 grid gap-2 sm:grid-cols-2">
             <label className="text-xs text-slate-600">{opsText(language, "Search suppliers")}
-              <input aria-label={opsText(language, "Search suppliers")} value={supplierSearch} onChange={(event) => setSupplierSearch(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" />
+              <input aria-label={opsText(language, "Search suppliers")} value={supplierSearch} onChange={(event) => {setSupplierSearch(event.target.value);onSupplierFilter?.(event.target.value,supplierState);}} className="mt-1 w-full rounded-md border p-2 text-sm" />
             </label>
             <label className="text-xs text-slate-600">{opsText(language, "Stored supplier state")}
-              <select aria-label={opsText(language, "Filter suppliers by stored state")} value={supplierState} onChange={(event) => setSupplierState(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm">
+              <select aria-label={opsText(language, "Filter suppliers by stored state")} value={supplierState} onChange={(event) => {setSupplierState(event.target.value);onSupplierFilter?.(supplierSearch,event.target.value);}} className="mt-1 w-full rounded-md border p-2 text-sm">
                 <option value="all">{opsText(language, "All")}</option><option value="active">{opsText(language, "Active")}</option><option value="inactive">{opsText(language, "Inactive")}</option>
               </select>
             </label>
           </div>
-          {loading ? <p className="text-sm text-slate-500">{opsText(language, "Loading suppliers…")}</p> : suppliers.length === 0 ? <p className="text-sm text-slate-500">{opsText(language, "No suppliers found.")}</p> : visibleSuppliers.length === 0 ? <p className="text-sm text-slate-500">{opsText(language, "No suppliers match these filters.")}</p> : (
+          {loading ? <p className="text-sm text-slate-500">{opsText(language, "Loading suppliers…")}</p> : registerFailed ? null : suppliers.length === 0 ? <p className="text-sm text-slate-500">{opsText(language, "No suppliers found.")}</p> : visibleSuppliers.length === 0 ? <p className="text-sm text-slate-500">{opsText(language, "No suppliers match these filters.")}</p> : (
             <div className="overflow-x-auto"><table className="w-full text-start text-sm"><thead><tr className="border-b text-slate-500"><th className="p-2">{opsText(language, "Code")}</th><th className="p-2">{opsText(language, "Supplier")}</th><th className="p-2">{opsText(language, "Status")}</th></tr></thead><tbody>{visibleSuppliers.map((supplier) => <tr key={supplier.id} className="border-b last:border-0"><td className="p-2">{supplier.supplier_code}</td><td className="p-2">{supplier.supplier_name}</td><td className="p-2">{supplier.is_active ? opsText(language, "Active") : opsText(language, "Inactive")}</td></tr>)}</tbody></table></div>
           )}
           {onSupplierPage&&<OperationalRegistryPager meta={supplierPage} loading={loading} language={language} onPage={onSupplierPage}/>}
@@ -136,18 +136,18 @@ export function ProcurementRegister({
           <h3 className="mb-4 font-bold text-[#10294b]">{opsText(language, "Purchase orders")}</h3>
           <div className="mb-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
             <label className="text-xs text-slate-600">{opsText(language, "Search purchase orders")}
-              <input aria-label={opsText(language, "Search purchase orders")} value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" />
+              <input aria-label={opsText(language, "Search purchase orders")} value={orderSearch} onChange={(event) => {setOrderSearch(event.target.value);onOrderFilter?.(event.target.value,orderState,dateFrom,dateTo,supplierFilter);}} className="mt-1 w-full rounded-md border p-2 text-sm" />
             </label>
             <label className="text-xs text-slate-600">{opsText(language, "Stored status")}
-              <select aria-label={opsText(language, "Filter purchase orders by status")} value={orderState} onChange={(event) => setOrderState(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm">
+              <select aria-label={opsText(language, "Filter purchase orders by status")} value={orderState} onChange={(event) => {setOrderState(event.target.value);onOrderFilter?.(orderSearch,event.target.value,dateFrom,dateTo,supplierFilter);}} className="mt-1 w-full rounded-md border p-2 text-sm">
                 <option value="all">{opsText(language, "All")}</option><option value="draft">{opsText(language, "Draft")}</option><option value="submitted">{opsText(language, "Submitted")}</option><option value="approved">{opsText(language, "Approved")}</option><option value="completed">{opsText(language, "Completed")}</option><option value="cancelled">{opsText(language, "Cancelled")}</option>
               </select>
             </label>
-            {onOrderFilter?<OperationalRegistrySelect endpoint="/api/procurement/suppliers" field="suppliers" kind="supplier" label={opsText(language,"Supplier")} emptyLabel={opsText(language,"All")} value={supplierFilter} onChange={setSupplierFilter} language={language} refreshKey={optionRefresh}/>: <label className="text-xs text-slate-600">{opsText(language,"Supplier")}<select value={supplierFilter} onChange={e=>setSupplierFilter(e.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm"><option value="">{opsText(language,"All")}</option>{supplierOptions.map(x=><option key={x.id} value={x.id}>{x.supplier_code} · {x.supplier_name}</option>)}</select></label>}<label className="text-xs text-slate-600">{opsText(language, "Order date from")}<input aria-label={opsText(language, "Order date from")} type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
-            <label className="text-xs text-slate-600">{opsText(language, "Order date to")}<input aria-label={opsText(language, "Order date to")} type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
+            {onOrderFilter?<OperationalRegistrySelect endpoint="/api/procurement/suppliers" field="suppliers" kind="supplier" label={opsText(language,"Supplier")} emptyLabel={opsText(language,"All")} value={supplierFilter} onChange={value=>{setSupplierFilter(value);onOrderFilter?.(orderSearch,orderState,dateFrom,dateTo,value);}} language={language} refreshKey={optionRefresh}/>: <label className="text-xs text-slate-600">{opsText(language,"Supplier")}<select value={supplierFilter} onChange={e=>setSupplierFilter(e.target.value)} className="mt-1 w-full rounded-md border p-2 text-sm"><option value="">{opsText(language,"All")}</option>{supplierOptions.map(x=><option key={x.id} value={x.id}>{x.supplier_code} · {x.supplier_name}</option>)}</select></label>}<label className="text-xs text-slate-600">{opsText(language, "Order date from")}<input aria-label={opsText(language, "Order date from")} type="date" value={dateFrom} onChange={(event) => {setDateFrom(event.target.value);onOrderFilter?.(orderSearch,orderState,event.target.value,dateTo,supplierFilter);}} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
+            <label className="text-xs text-slate-600">{opsText(language, "Order date to")}<input aria-label={opsText(language, "Order date to")} type="date" value={dateTo} onChange={(event) => {setDateTo(event.target.value);onOrderFilter?.(orderSearch,orderState,dateFrom,event.target.value,supplierFilter);}} className="mt-1 w-full rounded-md border p-2 text-sm" /></label>
           </div>
-          <p className="mb-2 text-xs text-slate-500">{opsText(language, "Rows on this page:")} {visibleOrders.length}{opsText(language, ". Status counts in these rows:")} {Object.entries(visibleStatusCounts).map(([status, count]) => `${language === "EN" ? status : opsStatus(language, status)} ${count}`).join(" · ") || opsText(language, "none")}.</p>
-          {loading ? <p className="text-sm text-slate-500">{opsText(language, "Loading purchase orders…")}</p> : purchaseOrders.length === 0 ? <p className="text-sm text-slate-500">{opsText(language, "No purchase orders found.")}</p> : visibleOrders.length === 0 ? <p className="text-sm text-slate-500">{opsText(language, "No purchase orders match these filters.")}</p> : (
+          {!loading&&!registerFailed&&<p className="mb-2 text-xs text-slate-500">{opsText(language, "Rows on this page:")} {visibleOrders.length}{opsText(language, ". Status counts in these rows:")} {Object.entries(visibleStatusCounts).map(([status, count]) => `${language === "EN" ? status : opsStatus(language, status)} ${count}`).join(" · ") || opsText(language, "none")}.</p>}
+          {loading ? <p className="text-sm text-slate-500">{opsText(language, "Loading purchase orders…")}</p> : registerFailed ? null : purchaseOrders.length === 0 ? <p className="text-sm text-slate-500">{opsText(language, "No purchase orders found.")}</p> : visibleOrders.length === 0 ? <p className="text-sm text-slate-500">{opsText(language, "No purchase orders match these filters.")}</p> : (
             <div className="overflow-x-auto"><table className="w-full text-start text-sm"><thead><tr className="border-b text-slate-500"><th className="p-2">{opsText(language, "PO number")}</th><th className="p-2">{opsText(language, "Supplier")}</th><th className="p-2">{opsText(language, "Currency")}</th><th className="p-2">{opsText(language, "Method")}</th><th className="p-2">{opsText(language, "Category")}</th><th className="p-2">{opsText(language, "Date")}</th><th className="p-2">{opsText(language, "Stored status")}</th></tr></thead><tbody>{visibleOrders.map((order) => <tr key={order.id} className="border-b last:border-0"><td className="p-2">{order.po_number}</td><td className="p-2">{supplierNames.get(order.supplier_id) ?? (order.suppliers ? [Array.isArray(order.suppliers)?order.suppliers[0]?.supplier_code:order.suppliers.supplier_code,Array.isArray(order.suppliers)?order.suppliers[0]?.supplier_name:order.suppliers.supplier_name].filter(Boolean).join(" · ") : opsText(language, "Supplier unavailable"))}</td><td className="p-2">{order.currency_code}</td><td className="p-2"><bdi>{order.procurement_method ?? "—"}</bdi></td><td className="p-2"><bdi>{order.purchasing_category ?? "—"}</bdi></td><td className="p-2">{order.order_date}</td><td className="p-2">{order.status === "draft" ? opsText(language, "draft · not approved") : language === "EN" ? `stored value: ${order.status}` : opsStatus(language, order.status)}</td></tr>)}</tbody></table></div>
           )}
           {onOrderPage&&<OperationalRegistryPager meta={orderPage} loading={loading} language={language} onPage={onOrderPage}/>}
@@ -163,11 +163,10 @@ export default function ProcurementPanel({ canCreate, language = "EN", permissio
   const [orderPaging,setOrderPaging]=useState<RegistryMeta>();
   const [supplierQuery,setSupplierQuery]=useState({q:"",state:"all",page:"1"});
   const [orderQuery,setOrderQuery]=useState({q:"",status:"all",from:"",to:"",supplier_id:"",page:"1"});
-  const onSupplierFilter=useCallback((q:string,state:string)=>setSupplierQuery(x=>x.q===q&&x.state===state?x:{q,state,page:"1"}),[]);
-  const onOrderFilter=useCallback((q:string,status:string,from:string,to:string,supplier_id:string)=>setOrderQuery(x=>x.q===q&&x.status===status&&x.from===from&&x.to===to&&x.supplier_id===supplier_id?x:{q,status,from,to,supplier_id,page:"1"}),[]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [loading, setLoading] = useState(true);
+  const [registerFailed,setRegisterFailed]=useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [submitting, setSubmitting] = useState<"supplier" | "purchase-order" | null>(null);
@@ -176,12 +175,14 @@ export default function ProcurementPanel({ canCreate, language = "EN", permissio
   const [policyLoading, setPolicyLoading] = useState(true);
 
   const requestId=useRef(0);
+  const supplierQueryRef=useRef(supplierQuery), orderQueryRef=useRef(orderQuery);
   const loadRegister=useCallback(async()=> {
     const id=++requestId.current;
-    setLoading(true);
+    setLoading(true);setRegisterFailed(false);
+    setSuppliers([]);setPurchaseOrders([]);setSupplierPaging(undefined);setOrderPaging(undefined);
     setError("");
     try {
-      const supplierParams=new URLSearchParams(supplierQuery),orderParams=new URLSearchParams(orderQuery);
+      const supplierParams=new URLSearchParams(supplierQueryRef.current),orderParams=new URLSearchParams(orderQueryRef.current);
       const [supplierResponse,orderResponse] = await Promise.all([
         fetch("/api/procurement/suppliers?"+supplierParams, { cache: "no-store" }),
         fetch("/api/procurement/purchase-orders?"+orderParams, { cache: "no-store" }),
@@ -189,20 +190,27 @@ export default function ProcurementPanel({ canCreate, language = "EN", permissio
       const [supplierData, orderData] = await Promise.all([supplierResponse.json(), orderResponse.json()]);
       if (!supplierResponse.ok) throw new Error(supplierData.error || "Unable to load suppliers.");
       if (!orderResponse.ok) throw new Error(orderData.error || "Unable to load purchase orders.");
+      if(!Array.isArray(supplierData.suppliers)||!Array.isArray(orderData.purchase_orders))throw new Error("Unable to load procurement records.");
       if(id!==requestId.current)return;
       setSuppliers(supplierData.suppliers ?? []);setSupplierPaging(supplierData.pagination);setOrderPaging(orderData.pagination);
       setPurchaseOrders(orderData.purchase_orders ?? []);
     } catch (loadError) {
-      if(id===requestId.current)setError(loadError instanceof Error ? loadError.message : "Unable to load procurement records.");
+      if(id===requestId.current){setRegisterFailed(true);setSuppliers([]);setPurchaseOrders([]);setSupplierPaging(undefined);setOrderPaging(undefined);setError(loadError instanceof Error ? loadError.message : "Unable to load procurement records.");}
     } finally {
       if(id===requestId.current)setLoading(false);
     }
-  },[supplierQuery,orderQuery]);
+  },[]);
 
+  function updateSupplierQuery(next:typeof supplierQuery){supplierQueryRef.current=next;setSupplierQuery(next);void loadRegister();}
+  function updateOrderQuery(next:typeof orderQuery){orderQueryRef.current=next;setOrderQuery(next);void loadRegister();}
+  const onSupplierFilter=(q:string,state:string)=>updateSupplierQuery({q,state,page:"1"});
+  const onOrderFilter=(q:string,status:string,from:string,to:string,supplier_id:string)=>updateOrderQuery({q,status,from,to,supplier_id,page:"1"});
+
+  const invalidateRegister=useCallback(()=>{requestId.current++;},[]);
   useEffect(() => {
     const timeoutId = window.setTimeout(() => void loadRegister(), 0);
-    return () => window.clearTimeout(timeoutId);
-  }, [loadRegister]);
+    return () => {window.clearTimeout(timeoutId);invalidateRegister();};
+  }, [loadRegister,invalidateRegister]);
 
   useEffect(() => {
     let cancelled = false;
@@ -258,7 +266,7 @@ export default function ProcurementPanel({ canCreate, language = "EN", permissio
     if (!value) setPolicyLoading(false);
   }
 
-  return <div dir={opsDirection(language)} lang={opsLocale(language)} className="space-y-6"><ProcurementRegister language={language} suppliers={suppliers} optionRefresh={optionRefresh} supplierPage={supplierPaging} orderPage={orderPaging} onSupplierFilter={onSupplierFilter} onOrderFilter={onOrderFilter} onSupplierPage={n=>setSupplierQuery(x=>({...x,page:String(n)}))} onOrderPage={n=>setOrderQuery(x=>({...x,page:String(n)}))} purchaseOrders={purchaseOrders} loading={loading} error={error} success={success} submitting={submitting} canCreate={canCreate} policyOptions={policyOptions} policyLoading={policyLoading} policyDate={policyDate} onPolicyDateChange={changePolicyDate} onCreateSupplier={(event) => void submit(event, "/api/procurement/suppliers", "supplier")} onCreatePurchaseOrder={(event) => void submit(event, "/api/procurement/purchase-orders", "purchase-order")} />
-    <PurchaseOrderWorkflowPanel orders={purchaseOrders} language={language} permissions={permissions} onChange={loadRegister} />
+  return <div dir={opsDirection(language)} lang={opsLocale(language)} className="space-y-6"><ProcurementRegister language={language} suppliers={suppliers} optionRefresh={optionRefresh} supplierPage={supplierPaging} orderPage={orderPaging} onSupplierFilter={onSupplierFilter} onOrderFilter={onOrderFilter} onSupplierPage={n=>updateSupplierQuery({...supplierQueryRef.current,page:String(n)})} onOrderPage={n=>updateOrderQuery({...orderQueryRef.current,page:String(n)})} purchaseOrders={purchaseOrders} loading={loading} registerFailed={registerFailed} error={error} success={success} submitting={submitting} canCreate={canCreate} policyOptions={policyOptions} policyLoading={policyLoading} policyDate={policyDate} onPolicyDateChange={changePolicyDate} onCreateSupplier={(event) => void submit(event, "/api/procurement/suppliers", "supplier")} onCreatePurchaseOrder={(event) => void submit(event, "/api/procurement/purchase-orders", "purchase-order")} />
+    <PurchaseOrderWorkflowPanel key={new URLSearchParams(orderQuery).toString()} orders={purchaseOrders} language={language} permissions={permissions} onChange={loadRegister} />
   </div>;
 }

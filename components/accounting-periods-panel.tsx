@@ -680,7 +680,7 @@ export default function AccountingPeriodsPanel({
     INITIAL_PERIOD_LIST_STATE
   );
   const periodListRequestVersion = useRef(0);
-  const [query, setQuery] = useState<PeriodQuery>({page: 1, financial_year: "", status: "", q: ""});
+  const queryRef=useRef<PeriodQuery>({page: 1, financial_year: "", status: "", q: ""});
   const [creating, setCreating] = useState(false);
   const [closingPeriodId, setClosingPeriodId] = useState<string | null>(null);
   const [lockingPeriodId, setLockingPeriodId] = useState<string | null>(null);
@@ -702,7 +702,7 @@ export default function AccountingPeriodsPanel({
     dispatchPeriodList({ type: "request-started", requestVersion });
 
     try {
-      const result = await fetchAccountingPeriods(query);
+      const result = await fetchAccountingPeriods(queryRef.current);
       dispatchPeriodList({
         type: "request-succeeded",
         requestVersion,
@@ -720,15 +720,16 @@ export default function AccountingPeriodsPanel({
             : "Unable to load accounting periods.",
       });
     }
-  }, [query]);
+  }, []);
 
+  const invalidateRegister=useCallback(()=>{periodListRequestVersion.current++;},[]);
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
       void refreshPeriods();
     }, 0);
 
-    return () => window.clearTimeout(timeoutId);
-  }, [refreshPeriods]);
+    return () => { window.clearTimeout(timeoutId); invalidateRegister(); };
+  }, [refreshPeriods,invalidateRegister]);
 
   async function createPeriod(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -899,14 +900,8 @@ export default function AccountingPeriodsPanel({
       loading={periodList.loading}
       error={periodList.error}
       pagination={periodList.pagination}
-      onPage={page => {
-        dispatchPeriodList({type:"request-started",requestVersion:++periodListRequestVersion.current});
-        setQuery(current => ({...current, page}));
-      }}
-      onFilter={filter => {
-        dispatchPeriodList({type:"request-started",requestVersion:++periodListRequestVersion.current});
-        setQuery({page: 1, ...filter});
-      }}
+      onPage={page => {queryRef.current={...queryRef.current,page};void refreshPeriods();}}
+      onFilter={filter => {queryRef.current={page:1,...filter};void refreshPeriods();}}
       canCreate={canCreate}
       canClose={canClose}
       canReopen={canReopen}

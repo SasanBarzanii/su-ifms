@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { createClient } from "@/src/lib/supabase-client";
+import { classifyLoginFailure, loginFailureCopy, type LoginFailure } from "./login-feedback";
 import { BRAND, CREATOR_CONTACT, BRAND_WELCOME_STORAGE_KEY, brandCopy } from "@/src/lib/brand";
 import { BrandLanguagePicker, BrandMarks, KurdistanFlag, useBrandLanguage } from "@/components/brand-experience";
 
@@ -12,9 +13,9 @@ const campusCredit = {
 } as const;
 
 const copy = {
-  EN: { welcome: "Welcome back", email: "Email address", password: "Password", signIn: "Sign in securely", signing: "Signing in…", authorized: "For authorized university personnel only", invalid: "Invalid email or password. Please try again.", connection: "Unable to connect. Please try again.", show: "Show", hide: "Hide" },
-  KU: { welcome: "بەخێربێیتەوە", email: "ناونیشانی ئیمەیڵ", password: "وشەی نهێنی", signIn: "بە شێوەیەکی پارێزراو بچۆ ژوورەوە", signing: "دەچیتە ژوورەوە…", authorized: "تەنها بۆ کارمەندانی ڕێگەپێدراوی زانکۆ", invalid: "ئیمەیڵ یان وشەی نهێنی هەڵەیە. تکایە دووبارە هەوڵ بدەرەوە.", connection: "پەیوەندی سەرکەوتوو نەبوو. تکایە دووبارە هەوڵ بدەرەوە.", show: "پیشاندان", hide: "شاردنەوە" },
-  AR: { welcome: "أهلاً بعودتك", email: "البريد الإلكتروني", password: "كلمة المرور", signIn: "تسجيل الدخول بأمان", signing: "جارٍ تسجيل الدخول…", authorized: "لموظفي الجامعة المخوّلين فقط", invalid: "البريد الإلكتروني أو كلمة المرور غير صحيحة. حاول مرة أخرى.", connection: "تعذّر الاتصال. حاول مرة أخرى.", show: "إظهار", hide: "إخفاء" },
+  EN: { welcome: "Welcome back", email: "Email address", password: "Password", signIn: "Sign in securely", signing: "Signing in…", authorized: "For authorized university personnel only", show: "Show", hide: "Hide" },
+  KU: { welcome: "بەخێربێیتەوە", email: "ناونیشانی ئیمەیڵ", password: "وشەی نهێنی", signIn: "بە شێوەیەکی پارێزراو بچۆ ژوورەوە", signing: "دەچیتە ژوورەوە…", authorized: "تەنها بۆ کارمەندانی ڕێگەپێدراوی زانکۆ", show: "پیشاندان", hide: "شاردنەوە" },
+  AR: { welcome: "أهلاً بعودتك", email: "البريد الإلكتروني", password: "كلمة المرور", signIn: "تسجيل الدخول بأمان", signing: "جارٍ تسجيل الدخول…", authorized: "لموظفي الجامعة المخوّلين فقط", show: "إظهار", hide: "إخفاء" },
 } as const;
 
 export default function LoginPage() {
@@ -23,7 +24,7 @@ export default function LoginPage() {
   const identity = brandCopy(language);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<"" | "invalid" | "connection">("");
+  const [error, setError] = useState<"" | LoginFailure>("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
@@ -35,14 +36,14 @@ export default function LoginPage() {
     try {
       const { error: loginError } = await createClient().auth.signInWithPassword({ email, password });
       if (loginError) {
-        setError("invalid");
+        setError(classifyLoginFailure(loginError));
         setLoading(false);
         return;
       }
       try { window.sessionStorage.setItem(BRAND_WELCOME_STORAGE_KEY, "1"); } catch { /* Continue signing in if storage is unavailable. */ }
       window.location.replace("/");
-    } catch {
-      setError("connection");
+    } catch (loginError) {
+      setError(classifyLoginFailure(loginError));
       setLoading(false);
     }
   }
@@ -57,7 +58,7 @@ export default function LoginPage() {
               <BrandMarks light compact language={language} />
               <p className="text-xs font-bold text-[#e4c66e]"><bdi>{BRAND.shortName}</bdi></p>
             </div>
-            <BrandLanguagePicker language={language} onSelect={() => setError("")} />
+            <BrandLanguagePicker language={language} />
           </div>
           <p className="mt-4 text-sm font-semibold text-[#e4c66e] lg:mt-7">{identity.institution}</p>
           <h1 className="mt-1 text-xl font-semibold leading-tight sm:text-3xl">{identity.systemName}</h1>
@@ -80,14 +81,14 @@ export default function LoginPage() {
           <form onSubmit={handleLogin} className="mt-5 space-y-4 sm:mt-7" aria-busy={loading}>
             <div>
               <label htmlFor="email" className="mb-1.5 block text-sm font-semibold">{t.email}</label>
-              <input id="email" name="email" type="email" required autoComplete="username" autoCapitalize="none" dir="ltr" value={email} onChange={(event) => setEmail(event.target.value)}
+              <input id="email" name="email" type="email" required disabled={loading} autoComplete="username" autoCapitalize="none" dir="ltr" value={email} onChange={(event) => setEmail(event.target.value)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-left text-base text-slate-900 outline-none focus:border-[#8a6b24] focus:ring-2 focus:ring-[#d6b45a]/40" />
             </div>
 
             <div>
               <label htmlFor="password" className="mb-1.5 block text-sm font-semibold">{t.password}</label>
               <div className="flex gap-2">
-                <input id="password" name="password" type={showPassword ? "text" : "password"} required autoComplete="current-password" dir="ltr" value={password} onChange={(event) => setPassword(event.target.value)}
+                <input id="password" name="password" type={showPassword ? "text" : "password"} required disabled={loading} autoComplete="current-password" dir="ltr" value={password} onChange={(event) => setPassword(event.target.value)}
                   className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-left text-base text-slate-900 outline-none focus:border-[#8a6b24] focus:ring-2 focus:ring-[#d6b45a]/40" />
                 <button type="button" onClick={() => setShowPassword((value) => !value)} aria-controls="password"
                   className="rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-[#67501b] hover:bg-amber-50 focus-visible:outline-[#8a6b24]">
@@ -96,7 +97,7 @@ export default function LoginPage() {
               </div>
             </div>
 
-            {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{t[error]}</div>}
+            {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{loginFailureCopy[language][error]}</div>}
             <button type="submit" disabled={loading} className="w-full rounded-xl bg-[#10294b] px-4 py-3 text-sm font-semibold text-white shadow-md hover:bg-[#183b67] disabled:cursor-wait disabled:opacity-60">{loading ? t.signing : t.signIn}</button>
           </form>
 

@@ -1,11 +1,12 @@
 "use client";
+import { currentRegisterSnapshot } from "@/src/lib/workforce-register-freshness";
 import { localCalendarDate, utcCalendarDate } from "@/src/lib/calendar-date";
 
 import {grantPaymentPayload} from "@/src/lib/student-grant-payment";
 import { createDatedOptionRequests } from "@/src/lib/dated-option-requests";
 import StudentRegisterPager from "@/components/student-register-pager";
 import StudentGrantRecoveriesPanel from "@/components/student-grant-recoveries-panel";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { studentFinanceDirection, studentFinanceError, studentFinanceName, studentFinanceText, studentFinanceWorkflowLabel } from "@/src/lib/student-finance-ui";
 
 type Program = {
@@ -66,49 +67,60 @@ export default function StudentGrantsPanel(p:Props){
  },[p.language,t.error,review,paymentEvidence]);
  const dir=studentFinanceDirection(p.language);
  const noEnrollmentLink=studentFinanceText(["No linked enrollment","هیچ ناونوسینێک بەستراو نییە","لا يوجد تسجيل مرتبط"],p.language);
- const [programs,setPrograms]=useState<Program[]>([]),[awards,setAwards]=useState<Award[]>([]),[payments,setPayments]=useState<Disbursement[]>([]),[students,setStudents]=useState<Student[]>([]);
- const [registerPolicyOptions,setRegisterPolicyOptions]=useState<PolicyOptions>({});
+ const [refreshVersion,refresh]=useState(0),[studentRevision,refreshStudents]=useState(0);
+ const [loaded,setLoaded]=useState<{context:object;programs:Program[];awards:Award[];payments:Disbursement[];counts:Record<Register,number>;policyOptions:PolicyOptions;failed?:boolean}>();
+ const [loadedStudents,setLoadedStudents]=useState<{context:object;students:Student[];count:number}>();
  const [programPolicy,setProgramPolicy]=useState<DatedOptions>(emptyDatedOptions),[awardPolicy,setAwardPolicy]=useState<DatedOptions>(emptyDatedOptions),[paymentPolicy,setPaymentPolicy]=useState<DatedOptions>(emptyDatedOptions);
  const policyRequests=useRef(createDatedOptionRequests<Register>());
  const [registers,setRegisters]=useState<RegisterState>(initialRegisters);
- const [counts,setCounts]=useState<Record<Register,number>>({program:0,award:0,payment:0});
+
  const [searchInput,setSearchInput]=useState<Record<Register,string>>({program:"",award:"",payment:""});
  const [awardStatus,setAwardStatus]=useState("");
  const [decision,setDecision]=useState<{id:string;evidence:string}|null>(null);
  const [evidenceReview,setEvidenceReview]=useState<{id:string;evidence:string}|null>(null);
  const [studentQuery,setStudentQuery]=useState(""),[studentTerm,setStudentTerm]=useState("");
- const [studentPage,setStudentPage]=useState(1),[studentCount,setStudentCount]=useState(0);
- const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
+ const [studentPage,setStudentPage]=useState(1);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [showProgram,setShowProgram]=useState(false),[showAward,setShowAward]=useState(false),[paymentAward,setPaymentAward]=useState("");
  const [programForm,setProgramForm]=useState({program_code:"",name:"",name_ku:"",name_ar:"",grant_type:"",funding_source:"",funding_organization:"",administration_mode:"",academic_year:"",payment_frequency:"",default_amount:"",currency:"",effective_from:localCalendarDate(),effective_to:"",source_reference:""});
  const [awardForm,setAwardForm]=useState({program_id:"",student_id:"",enrollment_id:"",award_amount:"",currency:"",start_date:localCalendarDate(),end_date:"",eligibility_category:"",eligibility_reference:"",approval_reference:""});
  const [paymentForm,setPaymentForm]=useState({period_start:"",period_end:"",amount:"",currency:"",payment_date:today(),payer_type:"",payment_channel:"",payment_reference:"",source_reference:""});
- const load=useCallback(async(signal?:AbortSignal)=>{
-  try{
-   const query=new URLSearchParams();
-   for(const key of ["program","award","payment"] as const){query.set(key+"Page",String(registers[key].page));query.set(key+"Q",registers[key].query);}
-   if(awardStatus)query.set("awardStatus",awardStatus);
-   const r=await fetch("/api/student-grants?"+query,{cache:"no-store",signal}),d=await r.json();
-   if(!r.ok)throw new Error(d.error||t.error);
-   if(signal?.aborted)return;
-   setPrograms(d.programs??[]);setAwards(d.awards??[]);setPayments(d.disbursements??[]);
-   setCounts(d.counts??{program:0,award:0,payment:0});
-   setRegisterPolicyOptions(d.policyOptions??{});
-  }catch(e){if(!signal?.aborted)setError(errorByCode(e));}finally{if(!signal?.aborted)setLoading(false);}
- },[awardStatus,errorByCode,registers,t.error]);
- useEffect(()=>{const ctrl=new AbortController();void Promise.resolve().then(()=>load(ctrl.signal));return ()=>ctrl.abort();},[load]);
+ const context=useMemo(()=>({registers,awardStatus,refreshVersion,language:p.language,canView:p.canView}),[registers,awardStatus,refreshVersion,p.language,p.canView]);
+ const studentContext=useMemo(()=>({studentTerm,studentPage,studentRevision,showAward,language:p.language,canAward:p.canAward}),[studentTerm,studentPage,studentRevision,showAward,p.language,p.canAward]);
+ const current=currentRegisterSnapshot(loaded,context,snapshot=>snapshot.context);
+ const registerReady=!!current&&!current.failed;
+ const {programs=[],awards=[],payments=[],counts={program:0,award:0,payment:0},policyOptions:registerPolicyOptions={}}=current??{};
+ const studentData=currentRegisterSnapshot(loadedStudents,studentContext,snapshot=>snapshot.context);
+ const students=studentData?.students??[],studentCount=studentData?.count??0;
+ const loading=!current;
+ useEffect(()=>{
+  if(!p.canView)return;
+  const ctrl=new AbortController();
+  async function load(){
+   try{
+    const query=new URLSearchParams();
+    for(const key of ["program","award","payment"] as const){query.set(key+"Page",String(context.registers[key].page));query.set(key+"Q",context.registers[key].query);}
+    if(context.awardStatus)query.set("awardStatus",context.awardStatus);
+    const r=await fetch("/api/student-grants?"+query,{cache:"no-store",signal:ctrl.signal}),d=await r.json();
+    if(!r.ok)throw new Error(d.error||t.error);
+    if(ctrl.signal.aborted)return;
+    setLoaded({context,programs:d.programs??[],awards:d.awards??[],payments:d.disbursements??[],counts:d.counts??{program:0,award:0,payment:0},policyOptions:d.policyOptions??{}});
+   }catch(e){if(!ctrl.signal.aborted){setLoaded({context,programs:[],awards:[],payments:[],counts:{program:0,award:0,payment:0},policyOptions:{},failed:true});setError(errorByCode(e));}}
+  }
+  void load();return()=>ctrl.abort();
+ },[context,p.canView,errorByCode,t.error]);
  useEffect(()=>{
   if(!p.canAward||!showAward)return;
   const ctrl=new AbortController();
   async function loadStudents(){
    try{
-    const sr=await fetch("/api/student-finance/students?"+new URLSearchParams({q:studentTerm,page:String(studentPage)}),{cache:"no-store",signal:ctrl.signal});
+    const sr=await fetch("/api/student-finance/students?"+new URLSearchParams({q:studentContext.studentTerm,page:String(studentContext.studentPage)}),{cache:"no-store",signal:ctrl.signal});
     const sd=await sr.json();if(!sr.ok)throw new Error(sd.error||t.error);if(ctrl.signal.aborted)return;
-    setStudents(sd.students??[]);setStudentCount(sd.count??0);
-   }catch(e){if(!ctrl.signal.aborted)setError(errorByCode(e));}
+    setLoadedStudents({context:studentContext,students:sd.students??[],count:sd.count??0});
+   }catch(e){if(!ctrl.signal.aborted){setLoadedStudents({context:studentContext,students:[],count:0});setError(errorByCode(e));}}
   }
-  void Promise.resolve().then(loadStudents);return ()=>ctrl.abort();
- },[errorByCode,p.canAward,showAward,studentPage,studentTerm,t.error]);
+  void loadStudents();return ()=>ctrl.abort();
+ },[errorByCode,p.canAward,showAward,studentContext,t.error]);
  async function loadPolicyOptionsForDate(policyDate:string,target:Register):Promise<boolean>{
   const isCurrent=policyRequests.current.begin(target);
   const setPolicy=target==="program"?setProgramPolicy:target==="award"?setAwardPolicy:setPaymentPolicy;
@@ -129,19 +141,20 @@ export default function StudentGrantsPanel(p:Props){
   void loadPolicyOptionsForDate(paymentForm.payment_date,"payment");
  }
  async function send(url:string,method:string,body:unknown){
+  if(busy||!registerReady)return;
   setBusy(true);setError("");setNotice("");
-  try{const r=await fetch(url,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw new Error(d.error||t.error);setNotice(t.success);setShowProgram(false);setShowAward(false);setPaymentAward("");setDecision(null);setEvidenceReview(null);await load();}
+  try{const r=await fetch(url,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw new Error(d.error||t.error);setNotice(t.success);setShowProgram(false);setShowAward(false);setPaymentAward("");setDecision(null);setEvidenceReview(null);refresh(version=>version+1);}
   catch(e){setError(errorByCode(e));}finally{setBusy(false);}
  }
  function createProgram(e:FormEvent){e.preventDefault();if(busy||!programFormPolicyReady)return;void send("/api/student-grants","POST",{...programForm,default_amount:programForm.default_amount||null,academic_year:programForm.academic_year||null,effective_to:programForm.effective_to||null});}
- function createAward(e:FormEvent){e.preventDefault();if(busy||!awardPolicyReady||!programs.some(x=>x.id===awardForm.program_id&&x.status==="active"))return;void send("/api/student-grants/awards","POST",{...awardForm,award_amount:awardForm.award_amount,end_date:awardForm.end_date||null});}
+ function createAward(e:FormEvent){e.preventDefault();if(busy||!registerReady||!studentData||!students.some(x=>x.id===awardForm.student_id)||!awardPolicyReady||!programs.some(x=>x.id===awardForm.program_id&&x.status==="active"))return;void send("/api/student-grants/awards","POST",{...awardForm,award_amount:awardForm.award_amount,end_date:awardForm.end_date||null});}
  function recordPayment(e:FormEvent){e.preventDefault();if(busy||!paymentFormPolicyReady||!paymentAward||paymentForm.payment_date>today())return;void send("/api/student-grants/disbursements","POST",grantPaymentPayload(paymentAward,paymentForm));}
  function confirmPaymentEvidence(e:FormEvent){e.preventDefault();if(evidenceReview?.evidence.trim())void send("/api/student-grants/disbursements/"+evidenceReview.id+"/evidence-review","PATCH",{evidence:evidenceReview.evidence});}
  function decide(status:"approved"|"rejected"){
   if(decision?.evidence.trim())void send("/api/student-grants/awards/"+decision.id,"PATCH",{decision:status,evidence:decision.evidence});
  }
- function moveRegister(key:Register,page:number){setPaymentAward("");setDecision(null);setEvidenceReview(null);setRegisters(current=>({...current,[key]:{...current[key],page}}));}
- function filterRegister(key:Register){setPaymentAward("");setDecision(null);setEvidenceReview(null);setRegisters(current=>({...current,[key]:{query:searchInput[key],page:1}}));}
+ function moveRegister(key:Register,page:number){if(busy)return;setError("");setPaymentAward("");setDecision(null);setEvidenceReview(null);setRegisters(current=>({...current,[key]:{...current[key],page}}));}
+ function filterRegister(key:Register){if(busy)return;setError("");setPaymentAward("");setDecision(null);setEvidenceReview(null);setRegisters(current=>({...current,[key]:{query:searchInput[key],page:1}}));}
  const registerSearch=(key:Register,label:string)=><form role="search" className="flex flex-wrap gap-2 border-b p-3" onSubmit={event=>{event.preventDefault();filterRegister(key);}}>
   <input type="search" aria-label={label} placeholder={label} className="min-w-[13rem] flex-1 rounded border px-2 py-1 text-sm" value={searchInput[key]} onChange={event=>setSearchInput({...searchInput,[key]:event.target.value})}/>
   {key==="award"&&<select aria-label={review.status} className="rounded border px-2 py-1 text-sm" value={awardStatus} onChange={event=>{setAwardStatus(event.target.value);moveRegister("award",1);}}>
@@ -149,7 +162,7 @@ export default function StudentGrantsPanel(p:Props){
   </select>}
   <button className="rounded border px-3 py-1 text-sm" type="submit">{review.search}</button>
  </form>;
- const pager=(key:Register)=><StudentRegisterPager page={registers[key].page} count={counts[key]} language={p.language} onPage={page=>moveRegister(key,page)} busy={busy}/>;
+ const pager=(key:Register)=><StudentRegisterPager page={registers[key].page} count={counts[key]} language={p.language} onPage={page=>moveRegister(key,page)} busy={busy||loading}/>;
  // Date/source identity is checked at render and submission independently of request order.
  const programPolicyOptions=programPolicy.ready&&programPolicy.date===programForm.effective_from?programPolicy.options:{};
  const awardPolicyOptions=awardPolicy.ready&&awardPolicy.date===awardForm.start_date?awardPolicy.options:{};
@@ -178,10 +191,12 @@ export default function StudentGrantsPanel(p:Props){
  const field=(label:string,value:string,onChange:(v:string)=>void,type="text",required=true,max?:string)=><label className="block text-xs font-medium text-slate-600">{label}<input required={required} type={type} max={max} step={type==="number"?"0.01":undefined} value={value} onChange={e=>onChange(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"/></label>;
  const select=(label:string,value:string,onChange:(v:string)=>void,options:[string,string][],required=true) => <label className="block text-xs font-medium text-slate-600">{label}<select required={required} value={value} onChange={e=>onChange(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900">{required&&<option value="">{options.length?t.chooseOption:t.policyRequired}</option>}{options.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>;
  if(!p.canView)return <div dir={dir} className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">{t.noPermission}</div>;
- if(loading)return <div dir={dir} className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">{t.loading}</div>;
+ if(loading&&!loaded)return <div dir={dir} className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">{t.loading}</div>;
  return <div dir={dir} className="space-y-5">
   <div className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="font-bold text-[#10294b]">{t.title}</h3><p className="mt-2 text-sm text-slate-500">{t.subtitle}</p><p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">{t.noAuto}</p></div>
   {error&&<div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+  {loading&&<p role="status">{t.loading}</p>}
+  {current?.failed&&<button type="button" onClick={()=>{setError("");refresh(version=>version+1);}}>{studentFinanceText(["Retry register","هەوڵدانەوە بۆ تۆمار","إعادة محاولة تحميل السجل"],p.language)}</button>}
   {notice&&<div role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{notice}</div>}
   {((showProgram&&!programPolicyReady)||(showAward&&awardForm.program_id&&!awardPolicyReady)||(paymentAward&&!paymentPolicyReady))&&<div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t.policyRequired}</div>}
   <div className="grid gap-3 sm:grid-cols-3">
@@ -206,7 +221,7 @@ export default function StudentGrantsPanel(p:Props){
     {field(t.from,programForm.effective_from,v=>{setProgramForm({...programForm,effective_from:v,grant_type:"",funding_source:"",administration_mode:"",payment_frequency:"",currency:""});void loadPolicyOptionsForDate(v,"program");},"date")}
     {field(t.to,programForm.effective_to,v=>setProgramForm({...programForm,effective_to:v}),"date",false)}
     <div className="sm:col-span-2 lg:col-span-3">{field(t.source,programForm.source_reference,v=>setProgramForm({...programForm,source_reference:v}))}</div>
-    <div className="sm:col-span-2 lg:col-span-3"><button disabled={busy||!programFormPolicyReady} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.create}</button></div>
+    <div className="sm:col-span-2 lg:col-span-3"><button disabled={busy||!registerReady||!programFormPolicyReady} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.create}</button></div>
    </form>}
    {programs.length===0?<p className="p-5 text-sm text-slate-500">{t.emptyPrograms}</p>:<div className="divide-y">{programs.map(x=><div key={x.id} className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="font-semibold text-[#10294b]">{studentFinanceName(x.name,x.name_ku,x.name_ar,p.language)} <span className="text-xs text-slate-400">({x.program_code})</span></p><p className="mt-1 text-xs text-slate-500">{x.funding_organization} · {policyDisplay("funding_sources",x.funding_source)} · {policyDisplay("payment_frequencies",x.payment_frequency)} · {x.default_amount??"—"} {x.currency}</p><p className="mt-1 text-xs text-slate-500">{x.source_reference}</p></div><div className="flex items-center gap-2"><span className="rounded-full bg-slate-100 px-2 py-1 text-xs">{studentFinanceWorkflowLabel(x.status,p.language)}</span>{p.canManagePrograms&&x.status!=="closed"&&<button disabled={busy} onClick={()=>void send("/api/student-grants/programs/"+x.id,"PATCH",{status:x.status==="draft"?"active":"closed"})} className="rounded-lg border px-3 py-1.5 text-xs">{x.status==="draft"?t.activate:t.close}</button>}</div></div>)}</div>}
    {pager("program")}
@@ -215,11 +230,11 @@ export default function StudentGrantsPanel(p:Props){
    <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4"><h4 className="font-bold text-[#10294b]">{t.awards}</h4>{p.canAward&&<button onClick={()=>{if(!showAward&&awardForm.program_id)void loadPolicyOptionsForDate(awardForm.start_date,"award");setShowAward(!showAward);}} className="rounded-lg bg-[#10294b] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{review.submit}</button>}</div>
    {registerSearch("award",review.awardSearch)}
    {showAward&&<div className="border-b p-3">
-    <form role="search" className="flex gap-2" onSubmit={event=>{event.preventDefault();setStudentTerm(studentQuery);setStudentPage(1);setAwardForm({...awardForm,student_id:"",enrollment_id:""});}}>
+    <form role="search" className="flex gap-2" onSubmit={event=>{event.preventDefault();setError("");refreshStudents(version=>version+1);setStudentTerm(studentQuery);setStudentPage(1);setAwardForm({...awardForm,student_id:"",enrollment_id:""});}}>
      <input aria-label={review.studentSearch} placeholder={review.studentSearch} type="search" className="flex-1 self-start rounded border px-2 py-1 text-sm" value={studentQuery} onChange={event=>setStudentQuery(event.target.value)}/>
      <button className="rounded border px-3 py-1 text-sm">{review.search}</button>
     </form>
-    <StudentRegisterPager page={studentPage} count={studentCount} language={p.language} onPage={page=>{setStudentPage(page);setAwardForm({...awardForm,student_id:"",enrollment_id:""});}} busy={busy}/>
+    <StudentRegisterPager page={studentPage} count={studentCount} language={p.language} onPage={page=>{setError("");refreshStudents(version=>version+1);setStudentPage(page);setAwardForm({...awardForm,student_id:"",enrollment_id:""});}} busy={busy}/>
    </div>}
    {showAward&&<form onSubmit={createAward} className="grid gap-3 border-b bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-3">
     {select(t.program,awardForm.program_id,v=>{const x=programs.find(a=>a.id===v);const student=students.find(a=>a.id===awardForm.student_id);const match=student?.student_enrollments.find(e=>x?.academic_year?e.academic_year===x.academic_year:e.is_current);setAwardForm({...awardForm,program_id:v,currency:x?.currency??"",start_date:x?.effective_from??today(),end_date:x?.effective_to??"",enrollment_id:match?.id??""});void loadPolicyOptionsForDate(x?.effective_from??today(),"award");},programs.filter(x=>x.status==="active").map(x=>[x.id,studentFinanceName(x.name,x.name_ku,x.name_ar,p.language)] as [string,string]))}
@@ -232,7 +247,7 @@ export default function StudentGrantsPanel(p:Props){
     {field(t.eligibilityCategory,awardForm.eligibility_category,v=>setAwardForm({...awardForm,eligibility_category:v}),"text",false)}
     {field(t.eligibility,awardForm.eligibility_reference,v=>setAwardForm({...awardForm,eligibility_reference:v}))}
     {field(review.external,awardForm.approval_reference,v=>setAwardForm({...awardForm,approval_reference:v}))}
-    <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2"><button disabled={busy||!awardPolicyReady||!students.length||!programs.some(x=>x.id===awardForm.program_id&&x.status==="active")||!!programs.find(x=>x.id===awardForm.program_id)?.academic_year&&!awardForm.enrollment_id} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{review.submit}</button>{students.length===0&&<p className="text-xs text-amber-700">{t.noStudents}</p>}</div>
+    <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2"><button disabled={busy||!registerReady||!studentData||!students.some(x=>x.id===awardForm.student_id)||!awardPolicyReady||!programs.some(x=>x.id===awardForm.program_id&&x.status==="active")||!!programs.find(x=>x.id===awardForm.program_id)?.academic_year&&!awardForm.enrollment_id} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{review.submit}</button>{students.length===0&&<p className="text-xs text-amber-700">{t.noStudents}</p>}</div>
    </form>}
    {awards.length===0?<p className="p-5 text-sm text-slate-500">{t.emptyAwards}</p>:<div className="overflow-x-auto"><table className="w-full min-w-[700px] text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3 text-start">{t.student}</th><th className="p-3 text-start">{t.program}</th><th className="p-3 text-end">{t.amount}</th><th className="p-3 text-start">{t.start}</th><th className="p-3 text-start">{t.eligibilityCategory}</th><th className="p-3 text-start">{review.external}</th><th className="p-3 text-start">{review.status}</th><th className="p-3 text-start">{t.recordPayment}</th></tr></thead><tbody className="divide-y">{awards.map(a=><tr key={a.id}><td className="p-3">{(p.language==="KU"?a.students?.full_name_ku:p.language==="AR"?a.students?.full_name_ar:a.students?.full_name)||a.students?.full_name||a.student_id}<p className="text-xs text-slate-400">{a.students?.student_number}</p></td><td className="p-3">{(p.language==="KU"?a.student_grant_programs?.name_ku:p.language==="AR"?a.student_grant_programs?.name_ar:a.student_grant_programs?.name)||a.student_grant_programs?.name||"—"}</td><td className="p-3 text-end tabular-nums"><bdi>{a.award_amount} {a.currency}</bdi></td><td className="p-3">{a.start_date} – {a.end_date??"—"}</td><td className="p-3">{a.eligibility_category??"—"}</td><td className="p-3">{a.approval_reference}</td><td className="p-3">{a.status==="pending"?review.pending:a.status==="rejected"?review.rejected:studentFinanceWorkflowLabel(a.status,p.language)}{a.decision_reference&&<p className="text-xs break-words">{a.decision_reference}</p>}</td><td className="p-3">{p.canApproveAwards&&a.status==="pending"&&<button type="button" disabled={busy} onClick={()=>setDecision({id:a.id,evidence:""})} className="rounded border px-2 py-1 text-xs">{review.review}</button>}{p.canRecordDisbursements&&a.status==="approved"&&<button disabled={busy} onClick={()=>openPayment(a)} className="rounded border px-2 py-1 text-xs disabled:opacity-50">{t.recordPayment}</button>}</td></tr>)}</tbody></table></div>}
    {pager("award")}

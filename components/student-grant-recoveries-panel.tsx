@@ -1,6 +1,7 @@
 "use client";
+import {currentRegisterSnapshot} from "@/src/lib/workforce-register-freshness";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 type Payment = { id: string; payment_reference: string; currency: string; amount: string };
 type Recovery = {
@@ -61,38 +62,46 @@ const blank = { id: "", amount: "", reason: "", reference: "", date: "", mode: "
 
 export default function StudentGrantRecoveriesPanel({language,payments,access,allowRecordVoid}:Props) {
  const t = copy[language as keyof typeof copy] ?? copy.EN;
- const [records,setRecords] = useState<Recovery[]>([]);
- const [page,setPage] = useState(0),[more,setMore] = useState(false);
+ const [loaded,setLoaded] = useState<{context:object;records:Recovery[];more:boolean}>();
+ const [failed,setFailed]=useState<object>();
+ const [page,setPage] = useState(0),[version,refresh]=useState(0);
  const [action,setAction] = useState<Action|null>(null),[values,setValues] = useState(blank);
  const [busy,setBusy] = useState(false),[error,setError] = useState("");
- const load = useCallback(async (signal?: AbortSignal) => {
-  try {
-   const response = await fetch("/api/student-grants/recoveries?page="+ page, {signal});
-   if (!response.ok) throw new Error();
-   const body = await response.json();
-   if (!signal?.aborted) {setRecords(body.records);setMore(body.more);}
-  } catch { if (!signal?.aborted) setError("issue"); }
- }, [page]);
- useEffect(() => {const ctrl=new AbortController();void Promise.resolve().then(()=>load(ctrl.signal));return ()=>ctrl.abort();}, [load]);
+ const context=useMemo(()=>({page,version}),[page,version]);
+ const current=currentRegisterSnapshot(loaded,context,snapshot=>snapshot.context,failed);
+ const {records=[],more=false}=current??{};
+ useEffect(()=>{
+  const ctrl=new AbortController();
+  async function load(){
+   try {
+    const response=await fetch("/api/student-grants/recoveries?page="+context.page,{cache:"no-store",signal:ctrl.signal});
+    if(!response.ok)throw new Error();
+    const body=await response.json();
+    if(!ctrl.signal.aborted)setLoaded({context,records:body.records??[],more:body.more===true});
+   }catch{if(!ctrl.signal.aborted){setFailed(context);setError("issue");}}
+  }
+  void load();return()=>ctrl.abort();
+ },[context]);
+ const actionReady=!!current&&!!action&&(action==="request"?payments.some(payment=>payment.id===values.id):records.some(record=>record.id===values.id));
  function start(type: Action,id="") {
   setError("");setAction(type);setValues({...blank,id});
  }
  async function save(event: FormEvent) {
-  event.preventDefault();setBusy(true);setError("");
+  event.preventDefault();if(busy||!actionReady)return;setBusy(true);setError("");
   try {
    const response=await fetch("/api/student-grants/recoveries",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,...values})});
    if (!response.ok) {
     const detail=await response.json();
     throw new Error(detail.error==="funding_unresolved"?"fundingUnresolved":detail.error==="void_not_authorized"?"voidNotAuthorized":detail.error==="payment_evidence_review_required"?"paymentEvidenceReviewRequired":"issue");
    }
-   setAction(null); await load();
+   setAction(null); refresh(value=>value+1);
   } catch (e) {setError(e instanceof Error && (e.message==="fundingUnresolved"||e.message==="voidNotAuthorized"||e.message==="paymentEvidenceReviewRequired")?e.message:"issue");} finally {setBusy(false);}
  }
  return <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
   <h4 className="font-bold text-[#10294b]">{t.title}</h4>
   <p className="text-sm text-slate-600">{t.description}</p>
   {error&&<p role="alert" className="text-sm text-red-700">{error==="fundingUnresolved"?t.fundingUnresolved:error==="voidNotAuthorized"?t.voidNotAuthorized:error==="paymentEvidenceReviewRequired"?t.paymentEvidenceReviewRequired:t.issue}</p>}
-  {access.request&&<button type="button" className={button} disabled={busy||payments.length===0} onClick={()=>start("request")}>{t.request}</button>}
+  {access.request&&<button type="button" className={button} disabled={busy||!current||payments.length===0} onClick={()=>start("request")}>{t.request}</button>}
   {action&&<form className="grid gap-3 rounded-lg border bg-slate-50 p-3 sm:grid-cols-2" onSubmit={save}>
    <strong className="sm:col-span-2">{t[action]}</strong>
    {action==="request"&&<>
@@ -108,11 +117,12 @@ export default function StudentGrantRecoveriesPanel({language,payments,access,al
    {action!=="journal"&&<label className="text-sm">{t.reference}<input className={field} required maxLength={120} value={values.reference} onChange={e=>setValues({...values,reference:e.target.value})}/></label>}
    {(action==="journal"||action==="confirm")&&<label className="text-sm">{t.date}<input className={field} required type="date" value={values.date} onChange={e=>setValues({...values,date:e.target.value})}/></label>}
    <div className="flex flex-wrap gap-2 sm:col-span-2">
-    <button className={button} disabled={busy}>{t.submit}</button>
+    <button className={button} disabled={busy||!actionReady}>{t.submit}</button>
     <button className={button} type="button" disabled={busy} onClick={()=>setAction(null)}>{t.cancel}</button>
    </div>
   </form>}
-  {!records.length&&<p className="text-sm text-slate-500">{t.empty}</p>}
+  {failed===context&&<button type="button" disabled={busy} className={button} onClick={()=>{setError("");refresh(value=>value+1);}}>{language==="KU"?"هەوڵدانەوە":language==="AR"?"إعادة المحاولة":"Retry"}</button>}
+  {!!current&&!records.length&&<p className="text-sm text-slate-500">{t.empty}</p>}
   {records.map(r=><article key={r.id} className="space-y-2 border-t pt-3">
     <div className="flex flex-wrap justify-between gap-2 text-sm">
      <strong>{r.payment_reference} · <bdi>{r.amount} {r.currency}</bdi></strong><span>{r.mode==="record_void"&&r.status==="confirmed"?t.voidConfirmed:t[r.status]}</span>
@@ -130,8 +140,8 @@ export default function StudentGrantRecoveriesPanel({language,payments,access,al
     </div>
   </article>)}
   {(page>0||more)&&<div className="flex gap-2">
-   <button type="button" className={button} disabled={page===0} onClick={()=>setPage(page-1)}>{t.previous}</button>
-   <button type="button" className={button} disabled={!more} onClick={()=>setPage(page+1)}>{t.next}</button>
+   <button type="button" className={button} disabled={busy||page===0} onClick={()=>{setAction(null);setError("");setPage(page-1);refresh(value=>value+1);}}>{t.previous}</button>
+   <button type="button" className={button} disabled={busy||!more} onClick={()=>{setAction(null);setError("");setPage(page+1);refresh(value=>value+1);}}>{t.next}</button>
   </div>}
  </section>;
 }
