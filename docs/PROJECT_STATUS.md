@@ -5,9 +5,9 @@
 **Snapshot:** 22 December 2026. Source baseline: [main e8d95e8](https://github.com/SasanBarzanii/su-ifms/commit/e8d95e8dc8c5880e15fef644fe3079a00af64f47). This is a dated reconciliation of the owner-supplied progress, current repository inventory and earlier read-only development database inspection in the same session. It is not a complete independent workflow audit.
 
 
-## AI-S.I.B development pilot candidate
+## AI-S.I.B live institution-compatible candidate
 
-See [AI-S.I.B synthetic pilot](operations/ai-sib-pilot.md) for the disabled-by-default free-model integration, scope, per-user and shared quotas, policy-aware context and review-only journal drafting. Live inference and development deployment require separate verification. The verified board preview remains unchanged.
+See [AI-S.I.B operating guide](operations/ai-sib-pilot.md) for free-model integration, live effective policy and authorized record retrieval, per-user/shared quotas, deployment modes and review-only journal drafting. Production configuration is explicit, with no demo-only requirement in live mode. The designated development database remains synthetic; real production deployment and inference require separate operational verification. The verified board preview remains unchanged.
 
 ## December 29 review remediation candidate
 

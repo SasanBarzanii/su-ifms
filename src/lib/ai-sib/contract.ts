@@ -5,17 +5,17 @@ export const MAX_AI_REQUEST_BYTES=16_000;
 export const MAX_QUESTION_CHARS=2500;
 export const MAX_ANSWER_CHARS=6000;
 export type AiTurn={role:"user"|"assistant";text:string};
-export type AiQuestion={question:string;modules:AiModuleId[];effectiveDate:string;language:AiLanguage;history:AiTurn[];allowJournalProposal:boolean;syntheticAcknowledgement:true};
+export type AiQuestion={question:string;modules:AiModuleId[];effectiveDate:string;language:AiLanguage;history:AiTurn[];allowJournalProposal:boolean;syntheticAcknowledgement?:true;dataAcknowledgement?:true};
 export type AiAutoQuestion=Omit<AiQuestion,"modules"|"allowJournalProposal">;
 /** The UI never chooses modules or a model. The server resolves the permitted
  * context after reserving a question; caller-supplied module scope is ignored. */
-export function parseAutoQuestion(raw:unknown):AiAutoQuestion|null{
+export function parseAutoQuestion(raw:unknown,mode:"synthetic"|"live"="synthetic"):AiAutoQuestion|null{
   const body=object(raw);if(!body||body.autoRoute!==true)return null;
-  const parsed=parseQuestion({...body,modules:["dashboard"],allowJournalProposal:false});
+  const parsed=parseQuestion({...body,modules:["dashboard"],allowJournalProposal:false},mode);
   if(!parsed)return null;
   const {modules:_,allowJournalProposal:__,...question}=parsed;void _;void __;return question;
 }
-export type PolicySource={key:string;state:"approved_effective"|"not_configured"|"too_large"|"authoritative_ledger"|"withheld";version?:number;effective_from?:string;effective_to?:string|null;value_type?:string;value?:string|null};
+export type PolicySource={key:string;scope?:string;state:"approved_effective"|"not_configured"|"too_large"|"authoritative_ledger"|"withheld";version?:number;effective_from?:string;effective_to?:string|null;value_type?:string;value?:string|null};
 export type AiCapacity={profile:"free-cloud"|"university-hosted";user_requests_hour:number;shared_requests_day:number;user_spacing_seconds:number;shared_requests_minute:number};
 export function readCapacity(raw:unknown):AiCapacity|null {
   const item=object(raw);if(!item||(item.profile!=="free-cloud"&&item.profile!=="university-hosted"))return null;
@@ -40,10 +40,10 @@ export function containsObviousSensitiveText(value:string):boolean {
     || /(?:\d[ -]?){13,19}/.test(value);
 }
 
-export function parseQuestion(raw:unknown):AiQuestion|null {
+export function parseQuestion(raw:unknown,mode:"synthetic"|"live"="synthetic"):AiQuestion|null {
   const body=object(raw);if(!body)return null;
   const question=boundedText(body.question,MAX_QUESTION_CHARS);
-  if(!question||body.syntheticAcknowledgement!==true||containsObviousSensitiveText(question))return null;
+  if(!question||(mode==="live"?body.dataAcknowledgement!==true:body.syntheticAcknowledgement!==true)||containsObviousSensitiveText(question))return null;
   if(!Array.isArray(body.modules)||body.modules.length<1||body.modules.length>3||
     new Set(body.modules).size!==body.modules.length||!body.modules.every(m=>aiModuleById(m)))return null;
   if(typeof body.effectiveDate!=="string"||!isIsoDate(body.effectiveDate))return null;
@@ -62,7 +62,7 @@ export function parseQuestion(raw:unknown):AiQuestion|null {
     if(!text||containsObviousSensitiveText(text))return null;
     history.push({role:turn.role,text});
   }
-  return {question,modules:body.modules as AiModuleId[],effectiveDate:body.effectiveDate,language:body.language,history,allowJournalProposal:manualJournal,syntheticAcknowledgement:true};
+  return {question,modules:body.modules as AiModuleId[],effectiveDate:body.effectiveDate,language:body.language,history,allowJournalProposal:manualJournal,...(mode==="live"?{dataAcknowledgement:true as const}:{syntheticAcknowledgement:true as const})};
 }
 
 export async function readBoundedJson(request:Request):Promise<unknown> {
@@ -75,18 +75,19 @@ export async function readBoundedJson(request:Request):Promise<unknown> {
 }
 
 export function readPolicies(raw:unknown):PolicySource[]|null {
-  if(!Array.isArray(raw)||raw.length>20)return null;
+  if(!Array.isArray(raw)||raw.length>50)return null;
   const result:PolicySource[]=[];
   for(const item of raw){
     const row=object(item);if(!row||typeof row.key!=="string"||!/^\w+(?:\.[\w-]+)+$/.test(row.key))return null;
-    if(!["approved_effective","not_configured","too_large","authoritative_ledger"].includes(String(row.state)))return null;
+    if(!["approved_effective","not_configured","too_large","authoritative_ledger","withheld"].includes(String(row.state)))return null;
     const source:PolicySource={key:row.key,state:row.state as PolicySource["state"]};
+    if(typeof row.scope==="string"&&row.scope.length<=160&&!containsObviousSensitiveText(row.scope))source.scope=row.scope;
     if(typeof row.version==="number"&&Number.isSafeInteger(row.version)&&row.version>0)source.version=row.version;
     if(typeof row.effective_from==="string"&&isIsoDate(row.effective_from))source.effective_from=row.effective_from;
     if(row.effective_to===null||typeof row.effective_to==="string"&&isIsoDate(row.effective_to))source.effective_to=row.effective_to;
     if(typeof row.value_type==="string")source.value_type=row.value_type.slice(0,30);
     if(typeof row.value==="string"){
-      if(row.value.length>5000||containsObviousSensitiveText(row.value)||/"(?:password|secret|api.?key|access.?token|device.?credential)"\s*:/i.test(row.value)){
+      if(/(?:^|[._-])(?:password|secret|token|credential|api[_-]?key|private[_-]?key|device[_-]?key|biometric[_-]?template)(?:$|[._-])/i.test(row.key)||row.value.length>5000||containsObviousSensitiveText(row.value)||/"(?:password|secret|api.?key|access.?token|device.?credential)"\s*:/i.test(row.value)){
         source.state="withheld";
       }else{source.value=row.value;}
     }else if(row.value===null)source.value=null;

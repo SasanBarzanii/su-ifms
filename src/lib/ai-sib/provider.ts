@@ -1,22 +1,35 @@
 import { UUID_REGEX } from "@/src/lib/journal-entry-validation";
 
-export type AiProvider = { model:string;apiKey:string;endpoint:string;kind:"groq"|"self-hosted";profile:"free-cloud"|"university-hosted" };
+export type AiProvider = { model:string;apiKey:string;endpoint:string;kind:"groq"|"self-hosted";profile:"free-cloud"|"university-hosted";dataMode?:"synthetic"|"live" };
 export class AiProviderError extends Error {
   constructor(public code:"rate_limit"|"unavailable"|"invalid_response"){super(code);}
 }
 
-/** Never enable an inference backend by default. Exact database and owner allowlist
- * keep the experimental, externally processed feature away from production. */
-export function pilotProvider(env:Readonly<Record<string,string|undefined>>=process.env):AiProvider|null {
-  if(env.AI_SIB_ENABLED!=="true"||env.AI_SIB_SYNTHETIC_ONLY!=="true"||env.AI_SIB_DEPLOYMENT_CLASS!=="synthetic-development"||
-     env.VERCEL_ENV==="production"||
-     !env.AI_SIB_ALLOWED_SUPABASE_URL||env.AI_SIB_ALLOWED_SUPABASE_URL!==env.NEXT_PUBLIC_SUPABASE_URL||
-     !env.AI_SIB_ALLOWED_USER_IDS?.split(",").every(id=>UUID_REGEX.test(id.trim())))return null;
+type RuntimeEnv=Readonly<Record<string,string|undefined>>;
+export type AiDataMode="synthetic"|"live";
+const validAllowlist=(env:RuntimeEnv)=>!!env.AI_SIB_ALLOWED_USER_IDS?.split(",").every(id=>UUID_REGEX.test(id.trim()));
+/** A real installation is explicitly configured, not inferred from its host.
+ * Development uses a bounded account allowlist; production uses RBAC. The
+ * operator must affirm the configured model's authorized data processing
+ * before confidential operational context may leave the application. */
+export function aiRuntimeMode(env:RuntimeEnv=process.env):AiDataMode|null{
+  if(env.AI_SIB_ENABLED!=="true"||!env.AI_SIB_ALLOWED_SUPABASE_URL||env.AI_SIB_ALLOWED_SUPABASE_URL!==env.NEXT_PUBLIC_SUPABASE_URL)return null;
+  const deployment=env.AI_SIB_DEPLOYMENT_CLASS;
+  if(deployment==="synthetic-development")
+    return env.AI_SIB_SYNTHETIC_ONLY==="true"&&env.VERCEL_ENV!=="production"&&validAllowlist(env)?"synthetic":null;
+  if(deployment==="live-development")
+    return env.AI_SIB_SYNTHETIC_ONLY==="false"&&env.AI_SIB_LIVE_PROCESSING_AUTHORIZED==="true"&&env.VERCEL_ENV!=="production"&&validAllowlist(env)?"live":null;
+  if(deployment==="production")
+    return env.AI_SIB_SYNTHETIC_ONLY==="false"&&env.AI_SIB_LIVE_PROCESSING_AUTHORIZED==="true"&&(!env.VERCEL_ENV||env.VERCEL_ENV==="production")?"live":null;
+  return null;
+}
+export function pilotProvider(env:RuntimeEnv=process.env):AiProvider|null {
+  const dataMode=aiRuntimeMode(env);if(!dataMode)return null;
   const model=env.AI_SIB_MODEL;
   if(!model||!/^[-a-zA-Z0-9._/]{2,100}$/.test(model))return null;
   // Both hosting modes are explicitly configured, with no automatic paid fallback.
   if(env.AI_SIB_PROVIDER==="groq-free"&&env.AI_SIB_FREE_PLAN_CONFIRMED==="true"&&env.GROQ_API_KEY)
-    return {model,apiKey:env.GROQ_API_KEY,endpoint:"https://api.groq.com/openai/v1/chat/completions",kind:"groq",profile:"free-cloud"};
+    return {model,apiKey:env.GROQ_API_KEY,endpoint:"https://api.groq.com/openai/v1/chat/completions",kind:"groq",profile:"free-cloud",dataMode};
   if(env.AI_SIB_PROVIDER==="self-hosted"&&env.AI_SIB_SELF_HOSTED_CONFIRMED==="true"&&env.AI_SIB_SELF_HOSTED_API_KEY&&env.AI_SIB_SELF_HOSTED_ENDPOINT){
     // Operator-provisioned OpenAI-compatible university gateway only.
     // Never accept a URL from a question, policy or browser request.
@@ -24,12 +37,14 @@ export function pilotProvider(env:Readonly<Record<string,string|undefined>>=proc
       const endpoint=new URL(env.AI_SIB_SELF_HOSTED_ENDPOINT);
       const local=endpoint.protocol==="http:"&&["127.0.0.1","localhost","[::1]"].includes(endpoint.hostname)&&!env.VERCEL_ENV;
       if((endpoint.protocol!=="https:"&&!local)||endpoint.username||endpoint.password||endpoint.search||endpoint.hash||endpoint.pathname!=="/v1/chat/completions")return null;
-      return {model,apiKey:env.AI_SIB_SELF_HOSTED_API_KEY,endpoint:endpoint.href,kind:"self-hosted",profile:"university-hosted"};
+      return {model,apiKey:env.AI_SIB_SELF_HOSTED_API_KEY,endpoint:endpoint.href,kind:"self-hosted",profile:"university-hosted",dataMode};
     }catch{return null;}
   }
   return null;
 }
 export function pilotAllowsUser(userId:string,env:Readonly<Record<string,string|undefined>>=process.env){
+  if(!UUID_REGEX.test(userId)||!aiRuntimeMode(env))return false;
+  if(env.AI_SIB_DEPLOYMENT_CLASS==="production")return true; // caller must also enforce ai_sib.use and module permissions
   return (env.AI_SIB_ALLOWED_USER_IDS??"").split(",").some(id=>id.trim().toLowerCase()===userId.toLowerCase()&&UUID_REGEX.test(id.trim()));
 }
 

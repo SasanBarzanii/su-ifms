@@ -12,6 +12,9 @@ INSERT INTO public.role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
 WHERE (r.name='ai-sib-test-hr' AND ((p.module='ai_sib' AND p.action='use') OR (p.module='hr' AND p.action='view')))
 OR (r.name='ai-sib-test-limited' AND p.module='ai_sib' AND p.action='use');
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE r.name='ai-sib-test-hr' AND p.module='policy_settings' AND p.action='view';
 INSERT INTO public.user_roles(user_id,role_id)
 SELECT actor,id FROM public.roles CROSS JOIN (VALUES ('abcdefab-3000-4000-8000-000000000001'::uuid),('abcdefab-3000-4000-8000-000000000004'::uuid),('abcdefab-3000-4000-8000-000000000005'::uuid),('abcdefab-3000-4000-8000-000000000006'::uuid)) AS actors(actor) WHERE name='ai-sib-test-hr';
 INSERT INTO public.user_roles(user_id,role_id)
@@ -23,11 +26,22 @@ VALUES
 ('hr.options','HR','Synthetic new options','{"employment_types":[{"value":"synthetic-employment"}],"employment_statuses":[{"value":"synthetic-status"}],"job_titles":[{"value":"synthetic-title"}],"contract_types":[{"value":"synthetic-contract"}],"contract_statuses":[{"value":"synthetic-status"}],"organisational_unit_types":[{"value":"synthetic-unit"}],"assignment_types":[{"value":"synthetic-assignment"}],"leave_types":[{"value":"New"}]}','json','2026-02-01','2026-02-28',2,'active','abcdefab-3000-4000-8000-000000000001','abcdefab-3000-4000-8000-000000000002','2026-01-31','TEST-new'),
 ('hr.options','HR','Unapproved options','{"employment_types":[{"value":"synthetic-employment"}],"employment_statuses":[{"value":"synthetic-status"}],"job_titles":[{"value":"synthetic-title"}],"contract_types":[{"value":"synthetic-contract"}],"contract_statuses":[{"value":"synthetic-status"}],"organisational_unit_types":[{"value":"synthetic-unit"}],"assignment_types":[{"value":"synthetic-assignment"}],"leave_types":[{"value":"Draft"}]}','json','2026-03-01',NULL,3,'draft','abcdefab-3000-4000-8000-000000000001',NULL,NULL,NULL);
 
+INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,effective_to,version,status,created_by,approved_by,approved_at,approval_reference)
+VALUES
+('hr.ai_live_fixture','HR','Synthetic configurable value','1','number','2026-01-01','2026-01-31',1,'superseded','abcdefab-3000-4000-8000-000000000001','abcdefab-3000-4000-8000-000000000002','2026-01-01','TEST-live-old'),
+('hr.ai_live_fixture','HR','Synthetic configurable value','2','number','2026-02-01','2026-02-28',2,'active','abcdefab-3000-4000-8000-000000000001','abcdefab-3000-4000-8000-000000000002','2026-01-31','TEST-live-new');
+
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','abcdefab-3000-4000-8000-000000000001',true);
 DO $test$
 DECLARE old_context jsonb; new_context jsonb; expired jsonb; request_id uuid; denied boolean:=false;
 BEGIN
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.ai_sib_live_policy_context('hr','2026-01-10')) x WHERE x->>'key'='hr.ai_live_fixture' AND x->>'value'='1' AND x->>'version'='1') THEN RAISE EXCEPTION 'Live policy discovery missed prior effective policy'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.ai_sib_live_policy_context('hr','2026-02-10')) x WHERE x->>'key'='hr.ai_live_fixture' AND x->>'value'='2' AND x->>'version'='2') THEN RAISE EXCEPTION 'Live policy discovery missed replacement policy'; END IF;
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(public.ai_sib_live_policy_context('hr','2026-03-10')) x WHERE x->>'key'='hr.ai_live_fixture') THEN RAISE EXCEPTION 'Live policy discovery exposed expired policy'; END IF;
+ BEGIN PERFORM public.ai_sib_live_tuition_totals('nonexistent'); EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+ IF NOT denied THEN RAISE EXCEPTION 'Cross-module tuition reading allowed'; END IF;
+ denied:=false;
  old_context:=public.ai_sib_policy_context('hr','2026-01-10');
  new_context:=public.ai_sib_policy_context('hr','2026-02-10');
  expired:=public.ai_sib_policy_context('hr','2026-03-10');
@@ -59,7 +73,7 @@ SELECT set_config('request.jwt.claim.sub','abcdefab-3000-4000-8000-000000000003'
 DO $limited$
 DECLARE denied boolean:=false;
 BEGIN
- BEGIN PERFORM public.ai_sib_policy_context('hr','2026-02-10'); EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+ BEGIN PERFORM public.ai_sib_live_policy_context('hr','2026-02-10'); EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
  IF NOT denied THEN RAISE EXCEPTION 'AI use permission alone exposed HR policy'; END IF;
 END $limited$;
 SELECT set_config('request.jwt.claim.sub','abcdefab-3000-4000-8000-000000000002',true);
