@@ -80,3 +80,10 @@ describe("Cookie-backed sign-in confirmation", () => {
     finally {vi.unstubAllGlobals();}
   });
 });
+
+it("rechecks a changing cookie without ever accepting the wrong account",async()=>{
+ const fetcher=vi.fn().mockResolvedValueOnce(Response.json({userId:"old-account",permissions:[]})).mockResolvedValueOnce(Response.json({userId:"new-account",permissions:[]}));
+ vi.stubGlobal("fetch",fetcher);
+ try{expect(await verifyLoginSession("new-account")).toBeNull();expect(fetcher).toHaveBeenCalledTimes(2);}
+ finally{vi.unstubAllGlobals();}
+});

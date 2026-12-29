@@ -295,8 +295,16 @@ async def run():
             await expect(page.locator("#email")).to_be_visible(timeout=30_000)
             await page.locator("#email").fill(config["limitedEmail"])
             await page.locator("#password").fill(config["password"])
-            await page.get_by_role("button", name="Sign in securely").click()
-            await expect(page.get_by_role("button", name="AI-S.I.B", exact=True)).to_be_visible(timeout=90_000)
+            async with page.expect_response(lambda response: auth_pattern.match(response.url) is not None and response.request.method == "POST") as sign_in:
+                await page.get_by_role("button", name="Sign in securely").click()
+            assert (await sign_in.value).ok, "Limited fixture password authentication did not succeed."
+            try:
+                await expect(page).to_have_url(app + "/", timeout=45_000)
+                await expect(page.get_by_role("button", name="Human Resources", exact=True)).to_be_visible(timeout=90_000)
+                await expect(page.get_by_role("button", name="AI-S.I.B", exact=True)).to_be_visible(timeout=90_000)
+            except AssertionError:
+                messages=await page.locator("form").get_by_role("alert").all_text_contents()
+                raise AssertionError("Limited fixture account switch did not establish authorized workspace; "+("login feedback: "+messages[0] if messages else "no visible login feedback"))
             await page.get_by_role("button", name="AI-S.I.B", exact=True).click()
             await expect(chat.get_by_text("How can I help?", exact=True)).to_be_visible()
             await expect(chat.get_by_text("Which policy is required for this fictional employee?", exact=True)).to_have_count(0)

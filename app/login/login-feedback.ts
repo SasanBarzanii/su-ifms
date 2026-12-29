@@ -43,14 +43,23 @@ export const loginFailureCopy = {
 // The password endpoint returning success is not sufficient: the browser's
 // cookie-backed server request must verify the same account before navigation.
 export async function verifyLoginSession(userId: string): Promise<LoginFailure | null> {
-  try {
-    const response = await fetch("/api/me", { cache: "no-store" });
-    if (response.status === 401 || response.status === 403) return "rejected";
-    if (!response.ok) return "connection";
-    const payload: unknown = await response.json();
-    if (!payload || typeof payload !== "object" || !("userId" in payload) || payload.userId !== userId ||
-        !("permissions" in payload) || !Array.isArray(payload.permissions) ||
-        !payload.permissions.every(permission => typeof permission === "string")) return "rejected";
-    return null;
-  } catch { return "connection"; }
+  // A recently changed browser account can take a short interval to deliver
+  // the matching cookie to the server. Retry only this read, never the sign-in
+  // submission, and never accept an identity other than the requested user.
+  let last:LoginFailure="rejected";
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      const response=await fetch("/api/me",{cache:"no-store"});
+      if(response.status===401||response.status===403)last="rejected";
+      else if(!response.ok)last="connection";
+      else{
+        const payload:unknown=await response.json();
+        if(payload&&typeof payload==="object"&&"userId" in payload&&payload.userId===userId&&
+          "permissions" in payload&&Array.isArray(payload.permissions)&&payload.permissions.every(permission=>typeof permission==="string"))return null;
+        last="rejected";
+      }
+    }catch{last="connection";}
+    if(attempt<2)await new Promise(resolve=>setTimeout(resolve,200*(attempt+1)));
+  }
+  return last;
 }
