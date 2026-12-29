@@ -13,6 +13,7 @@ import sys
 from urllib.parse import parse_qs, urlparse
 
 from playwright.async_api import Error as BrowserError, async_playwright, expect
+from hr_context_browser_check import verify_hr_and_requisitions
 
 expect.set_options(timeout=45_000)
 
@@ -233,6 +234,8 @@ async def run():
             await expect(page.get_by_text("FX-slow", exact=True)).to_have_count(0)
             assert not route_errors, "Unexpected browser fixture route errors."
             print("BROWSER_EXCHANGE_PASS failed_search=true delayed_search=true", flush=True)
+
+            await verify_hr_and_requisitions(page, app)
 
             # UAT-01: repeat a real password sign-in after normal sign-out.
             # The second tab shares the isolated test session; no real user or

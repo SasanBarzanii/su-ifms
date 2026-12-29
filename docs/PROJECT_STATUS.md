@@ -5,6 +5,10 @@
 **Snapshot:** 22 December 2026. Source baseline: [main e8d95e8](https://github.com/SasanBarzanii/su-ifms/commit/e8d95e8dc8c5880e15fef644fe3079a00af64f47). This is a dated reconciliation of the owner-supplied progress, current repository inventory and earlier read-only development database inspection in the same session. It is not a complete independent workflow audit.
 
 
+## December 29 review remediation candidate
+
+See [HR context and requisition remediation](operations/december-29-review-remediation.md) for the 11 independent findings, safeguards and required browser regression evidence. No schema, institutional policy or production changes are included. Verify the exact candidate and protected preview before using it for the board.
+
 ## December 28 review remediation
 
 See [December 28 review remediation](operations/december-28-review-remediation.md) for the seven confirmed findings and additional register-context safeguards. Verify the exact candidate and native checks before integration; no database or production changes are authorized. The board preview remains separate from the source release.

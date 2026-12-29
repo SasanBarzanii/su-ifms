@@ -77,8 +77,7 @@ For the separate original operating Codespace, see the [Phase 6 handoff](docs/ag
 
 The connected Soran University Supabase project is designated development/testing only.
 Verify its identity and reconcile ledger/schema before development writes. Keep the
-original operating Codespace untouched. Budget Management active development is paused
-until the owner authorizes it. Production deployment, migrations and data changes require
+original operating Codespace untouched. Budget Management development and integration are authorized. Production deployment, migrations and data changes require
 separate explicit authorization after whole-system readiness checks.
 
 The current module scope, evidence and next task are recorded in the
