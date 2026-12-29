@@ -2,14 +2,14 @@ import { getUserAuthorization } from "@/src/lib/authorization";
 import { createClient } from "@/src/lib/supabase-server";
 import { authorizedAiModules, canPrepareJournalProposal } from "@/src/lib/ai-sib/catalog";
 import { parseQuestion, readBoundedJson } from "@/src/lib/ai-sib/contract";
-import { pilotAllowsUser,pilotProvider } from "@/src/lib/ai-sib/provider";
+import { aiOriginAllowed,pilotAllowsUser,pilotProvider } from "@/src/lib/ai-sib/provider";
 import { getContext,getJournalOptions,proposalFingerprint } from "@/src/lib/ai-sib/context";
 
 const headers={"Cache-Control":"private, no-store"};
 const deny=(status:number)=>Response.json({current:false},{status,headers});
 export async function POST(request:Request){
   try{
-    const provider=pilotProvider();if(!provider||request.headers.get("origin")!==new URL(request.url).origin)return deny(403);
+    const provider=pilotProvider();if(!provider||!aiOriginAllowed(request))return deny(403);
     const actor=await getUserAuthorization();
     if(!actor||!pilotAllowsUser(actor.userId)||!canPrepareJournalProposal(actor.permissions))return deny(403);
     const raw=await readBoundedJson(request);

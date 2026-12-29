@@ -1,9 +1,9 @@
 import { BRAND,brandCopy,CREATOR_CONTACT } from "@/src/lib/brand";
-import { getUserAuthorization } from "@/src/lib/authorization";
+import { getUserAuthorization, type UserAuthorization } from "@/src/lib/authorization";
 import { createClient } from "@/src/lib/supabase-server";
 import { authorizedAiModules, canPrepareJournalProposal } from "@/src/lib/ai-sib/catalog";
 import { boundedText, containsObviousSensitiveText, MAX_ANSWER_CHARS, parseQuestion, parseAutoQuestion, readBoundedJson, readCapacity } from "@/src/lib/ai-sib/contract";
-import { AiProviderError, generateAiResponse, pilotAllowsUser, pilotProvider } from "@/src/lib/ai-sib/provider";
+import { AiProviderError, aiOriginAllowed, generateAiResponse, pilotAllowsUser, pilotProvider } from "@/src/lib/ai-sib/provider";
 import { contradictsWorkflow,workflowControls } from "@/src/lib/ai-sib/workflow-guardrails";
 import { aiCopy } from "@/src/lib/ai-sib/copy";
 import { resolveAutoQuestion } from "@/src/lib/ai-sib/router";
@@ -13,14 +13,10 @@ export const maxDuration=75;
 const headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"};
 const fail=(code:string,status:number)=>Response.json({error:code},{status,headers});
 
-function originAllowed(request:Request){
-  // For browser sessions reject cross-origin writes. Non-browser callers still
-  // require the authenticated user's authorization and allowed pilot identity.
-  const origin=request.headers.get("origin");
-  if(!origin)return false;
-  try{return new URL(origin).origin===new URL(request.url).origin;}catch{return false;}
+function sameAuthorization(actor:UserAuthorization,current:UserAuthorization|null):current is UserAuthorization{
+  return !!current&&current.userId===actor.userId&&current.permissions.includes("ai_sib.use")&&
+    current.permissions.length===actor.permissions.length&&actor.permissions.every(p=>current.permissions.includes(p));
 }
-
 export async function GET(){
   try{
     const provider=pilotProvider();
@@ -39,7 +35,7 @@ export async function GET(){
 export async function POST(request:Request){
   const provider=pilotProvider();
   if(!provider)return fail("not_enabled",503);
-  if(!originAllowed(request))return fail("forbidden",403);
+  if(!aiOriginAllowed(request))return fail("forbidden",403);
   try{
     const actor=await getUserAuthorization();
     if(!actor)return fail("session_required",401);
@@ -62,6 +58,7 @@ export async function POST(request:Request){
       if(routed.error||routed.data!==true)return fail(routed.error?.code==="42501"?"forbidden":"unavailable",routed.error?.code==="42501"?403:503);
     }
     if(question.modules.some(id=>!modules.some(m=>m.id===id))||(question.allowJournalProposal&&!canPrepareJournalProposal(actor.permissions)))return fail("forbidden",403);
+    if(auto&&!sameAuthorization(actor,await getUserAuthorization()))return fail("forbidden",403);
     const context=await getContext(db,question,actor.permissions,mode);
     const options=await getJournalOptions(db,question,context,actor.permissions);
     const selected=modelContext(question,context,options);
@@ -89,6 +86,11 @@ export async function POST(request:Request){
       contextJson=JSON.stringify({question:question.question,priorConversation:[],selectedContext:selected.data});
       if(system.length+contextJson.length>16000)return fail("context_too_large",400);
     }
+    // Check the current role before sending scoped evidence to an external
+    // model, as well as again before releasing its answer to the client.
+    if(!sameAuthorization(actor,await getUserAuthorization()))return fail("forbidden",403);
+    const beforeSend=question.modules.length?await getContext(db,question,actor.permissions,mode):context;
+    if(JSON.stringify(beforeSend)!==JSON.stringify(context))return fail("unavailable",409);
     const raw=await generateAiResponse(provider,system,contextJson);
     if(!raw||typeof raw!=="object"||Array.isArray(raw))return fail("invalid_response",502);
     const result=raw as Record<string,unknown>;
@@ -104,9 +106,7 @@ export async function POST(request:Request){
     // Re-check role and authenticated identity after inference before returning
     // potentially sensitive results. No client or model permissions are trusted.
     const refreshed=await getUserAuthorization();
-    if(!refreshed||refreshed.userId!==actor.userId||!refreshed.permissions.includes("ai_sib.use")||question.modules.some(id=>!authorizedAiModules(refreshed.permissions).some(m=>m.id===id)))return fail("forbidden",403);
-    const originalPermissions=new Set(actor.permissions);
-    if(refreshed.permissions.some(p=>!originalPermissions.has(p))||actor.permissions.some(p=>!refreshed.permissions.includes(p)))return fail("forbidden",403);
+    if(!sameAuthorization(actor,refreshed)||question.modules.some(id=>!authorizedAiModules(refreshed.permissions).some(m=>m.id===id)))return fail("forbidden",403);
     // Organizational and record scope can change without the flat role list
     // changing. Recheck the exact scoped evidence before releasing the answer.
     const fresh=question.modules.length?await getContext(db,question,refreshed.permissions,mode):context;

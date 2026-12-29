@@ -183,10 +183,10 @@ async def run():
             await chat.get_by_label("Your question", exact=True).fill("Which policy is required for this fictional employee?")
             send = chat.get_by_role("button", name="Ask AI-S.I.B", exact=True)
             await expect(send).to_be_disabled()
-            await chat.get_by_label(re.compile("I am using fictional examples")).check()
+            await chat.get_by_label(re.compile("I understand that authorized context")).check()
             await send.click()
             await expect(chat.get_by_text("Synthetic fixture: review the effective HR policy before proceeding.", exact=True)).to_be_visible()
-            assert ai_requests[0]["autoRoute"] is True and "modules" not in ai_requests[0] and ai_requests[0]["syntheticAcknowledgement"] is True
+            assert ai_requests[0]["autoRoute"] is True and "modules" not in ai_requests[0] and ai_requests[0]["dataAcknowledgement"] is True
             await chat.get_by_label("Your question", exact=True).fill("Another fictional question")
             await send.click()
             await expect(chat.get_by_role("alert")).to_be_visible()
@@ -284,11 +284,31 @@ async def run():
             await second.reload()
             await expect(second.locator("#email")).to_be_visible(timeout=30_000)
             await second.close()
-            await page.locator("#email").fill(config["email"])
+            # Switch directly from the signed-out administrator to a fresh
+            # restricted fixture account, without a redundant password sign-in.
+            await expect(page.locator("#email")).to_be_visible(timeout=30_000)
+            await page.locator("#email").fill(config["limitedEmail"])
             await page.locator("#password").fill(config["password"])
-            await page.get_by_role("button", name="Sign in securely").click()
-            await expect(page.get_by_role("button", name="Budgets & Assets", exact=True)).to_be_visible(timeout=90_000)
+            async with page.expect_response(lambda response: auth_pattern.match(response.url) is not None and response.request.method == "POST") as sign_in:
+                await page.get_by_role("button", name="Sign in securely").click()
+            auth_result=await sign_in.value
+            if not auth_result.ok:
+                body=await auth_result.json()
+                code=body.get("code","unknown")
+                raise AssertionError("Limited fixture password authentication returned "+str(auth_result.status)+" ("+str(code)[:60]+")")
+            try:
+                await expect(page).to_have_url(app + "/", timeout=45_000)
+                await expect(page.get_by_role("button", name="Human Resources", exact=True)).to_be_visible(timeout=90_000)
+                await expect(page.get_by_role("button", name="AI-S.I.B", exact=True)).to_be_visible(timeout=90_000)
+            except AssertionError:
+                messages=await page.locator("form").get_by_role("alert").all_text_contents()
+                raise AssertionError("Limited fixture account switch did not establish authorized workspace; "+("login feedback: "+messages[0] if messages else "no visible login feedback"))
+            await page.get_by_role("button", name="AI-S.I.B", exact=True).click()
+            await expect(chat.get_by_text("How can I help?", exact=True)).to_be_visible()
+            await expect(chat.get_by_text("Which policy is required for this fictional employee?", exact=True)).to_have_count(0)
+            await expect(page.get_by_role("button", name="Payroll", exact=True)).to_have_count(0)
             print("BROWSER_SESSION_RECOVERY_PASS signed_out=true old_tab_redirected=true real_relogin=true", flush=True)
+            print("BROWSER_AI_ACCOUNT_SWITCH_PASS separate_accounts=true no_previous_chat=true restricted_navigation=true", flush=True)
         finally:
             await context.close()
             await browser.close()

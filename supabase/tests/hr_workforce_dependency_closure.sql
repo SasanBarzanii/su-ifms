@@ -357,4 +357,33 @@ BEGIN
   IF SQLERRM NOT LIKE 'A calculation requiring configuration or review%' THEN RAISE; END IF;
  END;
 END $no_payroll_from_incomplete$;
+
+-- Independent AI projection must match the existing Attendance/HR permission
+-- boundary. These are synthetic classifications approved above.
+RESET ROLE;
+INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
+VALUES('eeeeeeee-7300-4000-8000-000000000003','authenticated','authenticated','attendance-only-ai@example.invalid','','{}','{}',now(),now());
+INSERT INTO public.roles(name,description,is_system_role) VALUES('workforce-ai-attendance-only','Synthetic limited AI reader',false);
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE (r.name='workforce-ai-attendance-only' AND ((p.module='attendance' AND p.action='view') OR (p.module='ai_sib' AND p.action='use')))
+OR (r.name='workforce-regression-maker' AND p.module='ai_sib' AND p.action='use');
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT 'eeeeeeee-7300-4000-8000-000000000003',id FROM public.roles WHERE name='workforce-ai-attendance-only';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000003',true);
+DO $limited_ai$
+BEGIN
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(public.ai_sib_live_policy_context('attendance','2026-09-01')) x WHERE x->>'key'='attendance.scoped_financial_rules') THEN
+  RAISE EXCEPTION 'Attendance-only AI reader must not receive restricted HR classification evidence';
+ END IF;
+END $limited_ai$;
+SELECT set_config('request.jwt.claim.sub','eeeeeeee-7300-4000-8000-000000000001',true);
+DO $combined_ai$
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.ai_sib_live_policy_context('attendance','2026-09-01')) x WHERE x->>'key'='attendance.scoped_financial_rules' AND x->>'scope' LIKE '%SYN-FIN-POLICY') THEN
+  RAISE EXCEPTION 'Joint role must retain the approved classification context';
+ END IF;
+END $combined_ai$;
+RESET ROLE;
 ROLLBACK;

@@ -37,7 +37,7 @@ export default function AiSibPanel({status,active}:{status:AiSibStatus;active:bo
   const written=question.trim();
   if(busy||!ack||!written)return;
   if(containsObviousSensitiveText(written)){setError(t.errors.invalid_request);return;}
-  const history:AiTurn[]=items.filter(x=>x.result).flatMap(x=>[{role:"user" as const,text:x.question},{role:"assistant" as const,text:x.result!.answer}]).slice(-4).map(x=>({...x,text:x.text.slice(0,1200)})).filter(x=>!containsObviousSensitiveText(x.text));
+  const history:AiTurn[]=items.filter(x=>x.result).map(x=>({role:"user" as const,text:x.question})).slice(-2).map(x=>({...x,text:x.text.slice(0,1200)})).filter(x=>!containsObviousSensitiveText(x.text));
   const id=++sequence.current,current=++generation.current,controller=new AbortController();
   request.current?.abort();request.current=controller;
   setBusy(true);setError("");setItems(prev=>[...prev.slice(-11),{id,question:written}]);setQuestion("");

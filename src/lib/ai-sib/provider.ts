@@ -28,7 +28,7 @@ export function pilotProvider(env:RuntimeEnv=process.env):AiProvider|null {
   const model=env.AI_SIB_MODEL;
   if(!model||!/^[-a-zA-Z0-9._/]{2,100}$/.test(model))return null;
   // Both hosting modes are explicitly configured, with no automatic paid fallback.
-  if(env.AI_SIB_PROVIDER==="groq-free"&&env.AI_SIB_FREE_PLAN_CONFIRMED==="true"&&env.GROQ_API_KEY)
+  if(env.AI_SIB_PROVIDER==="groq-free"&&env.AI_SIB_FREE_PLAN_CONFIRMED==="true"&&env.GROQ_API_KEY&&(env.AI_SIB_DEPLOYMENT_CLASS!=="production"||env.AI_SIB_CLOUD_DATA_CONTROLS_CONFIRMED==="true"))
     return {model,apiKey:env.GROQ_API_KEY,endpoint:"https://api.groq.com/openai/v1/chat/completions",kind:"groq",profile:"free-cloud",dataMode};
   if(env.AI_SIB_PROVIDER==="self-hosted"&&env.AI_SIB_SELF_HOSTED_CONFIRMED==="true"&&env.AI_SIB_SELF_HOSTED_API_KEY&&env.AI_SIB_SELF_HOSTED_ENDPOINT){
     // Operator-provisioned OpenAI-compatible university gateway only.
@@ -48,6 +48,18 @@ export function pilotAllowsUser(userId:string,env:Readonly<Record<string,string|
   return (env.AI_SIB_ALLOWED_USER_IDS??"").split(",").some(id=>id.trim().toLowerCase()===userId.toLowerCase()&&UUID_REGEX.test(id.trim()));
 }
 
+/** The ingress may rewrite a request's internal URL. An explicitly bound
+ * installation origin is authoritative when configured; never trust an
+ * arbitrary forwarded-host header or wildcard. */
+export function aiOriginAllowed(request:Request,env:RuntimeEnv=process.env):boolean{
+  try{
+    const configured=env.AI_SIB_ALLOWED_APP_ORIGIN;
+    const expected=new URL(configured||request.url);
+    if(configured&&(configured!==expected.origin||(expected.protocol!=="https:"&&!(expected.protocol==="http:"&&["127.0.0.1","localhost","[::1]"].includes(expected.hostname)))))return false;
+    return request.headers.get("origin")===expected.origin;
+  }catch{return false;}
+}
+
 /** One bounded genuine model call; no paid reroute, no automatic retries,
  * no external tools and no raw error details returned to clients. */
 export async function generateAiResponse(provider:AiProvider,system:string,user:string,fetcher:typeof fetch=fetch,options:{maxTokens?:number;reasoning?:"low"|"medium";timeoutMs?:number}={}):Promise<unknown>{
@@ -62,11 +74,23 @@ export async function generateAiResponse(provider:AiProvider,system:string,user:
         max_completion_tokens:options.maxTokens??2500,stream:false,response_format:{type:"json_object"},...(provider.kind==="groq"?{reasoning_effort:options.reasoning??"medium"}:{})})
     });
   }catch{throw new AiProviderError("unavailable");}
-  if(response.status===429||response.status===402)throw new AiProviderError("rate_limit");
-  if(!response.ok)throw new AiProviderError("unavailable");
+  if(!response.ok){
+    void response.body?.cancel().catch(()=>undefined);
+    throw new AiProviderError(response.status===429||response.status===402?"rate_limit":"unavailable");
+  }
   try{
-    if(Number(response.headers.get("content-length"))>100000)throw Error();
-    const text=await response.text();if(text.length>100000)throw Error();
+    if(Number(response.headers.get("content-length"))>100000||!response.body){void response.body?.cancel().catch(()=>undefined);throw Error();}
+    const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});let bytes=0,text="";
+    try{
+      for(;;){
+        const chunk=await reader.read();
+        if(chunk.done)break;
+        bytes+=chunk.value.byteLength;
+        if(bytes>100000){void reader.cancel().catch(()=>undefined);throw Error();}
+        text+=decoder.decode(chunk.value,{stream:true});
+      }
+      text+=decoder.decode();
+    }finally{reader.releaseLock();}
     const result=JSON.parse(text), message=result?.choices?.[0]?.message;
     if(result?.choices?.[0]?.finish_reason!=="stop"||typeof message?.content!=="string"||message.content.length>18000)throw Error();
     return JSON.parse(message.content) as unknown;
