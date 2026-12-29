@@ -10,39 +10,75 @@ export type Context={module:AiModuleId;policies:PolicySource[];policyAvailabilit
 type Account={id:string;account_code:string;account_name:string};
 export type JournalOptions={currency:string;period:{id:string;start_date:string;end_date:string};accounts:Account[]};
 
-const factsByModule:Partial<Record<AiModuleId,readonly {table:string;label:string;permission:string}[]>>={
-  ledger:[{table:"journal_entries",label:"Journal register records (all statuses; not a ledger total)",permission:"accounting.view"}],
-  journals:[{table:"journal_entries",label:"Journal register records",permission:"accounting.view"}],
-  periods:[{table:"accounting_periods",label:"Accounting period records",permission:"accounting.view"}],
-  accounts:[{table:"chart_of_accounts",label:"Chart of accounts records",permission:"accounting.view"}],
-  currencies:[{table:"exchange_rates",label:"Exchange rate records",permission:"accounting.view"}],
-  students:[{table:"students",label:"Accessible student register records",permission:"student_finance.view"},{table:"student_enrollments",label:"Accessible enrollment records",permission:"student_finance.view"}],
-  tuition:[{table:"student_tuition_accounts",label:"Accessible tuition accounts",permission:"tuition.view"},{table:"tuition_payments",label:"Recorded receipt records (not net collections)",permission:"tuition.view"}],
-  grants:[{table:"student_grant_awards",label:"Accessible grant award records",permission:"student_grants.view"},{table:"student_grant_disbursements",label:"Disbursement records",permission:"student_grants.view"}],
-  hr:[{table:"hr_employees",label:"Accessible employee register records",permission:"hr.view"},{table:"hr_employment_contracts",label:"Employment contract records",permission:"hr.view"}],
-  attendance:[{table:"attendance_daily_records",label:"Accessible daily attendance records (all statuses)",permission:"attendance.view"}],
-  payroll:[{table:"payroll_runs",label:"Payroll run records visible within current authorization",permission:"payroll.view"}],
-  procurement:[{table:"purchase_orders",label:"Accessible purchase order records",permission:"procurement.view"},{table:"suppliers",label:"Accessible supplier records",permission:"procurement.view"}],
-  expenses:[{table:"expense_records",label:"Accessible expense records",permission:"expenses.view"}],
-  assets:[{table:"fixed_assets",label:"Accessible fixed asset records",permission:"assets.view"}],
+type CountDefinition={table:string;label:string;permission:string;filter?:{column:string;value:string|boolean|null|"selected-date"}};
+const countFact=(table:string,label:string,permission:string,filter?:CountDefinition["filter"]):CountDefinition=>({table,label,permission,filter});
+const factsByModule:Partial<Record<AiModuleId,readonly CountDefinition[]>>={
+  dashboard:[countFact("journal_entries","Posted journal records (not a monetary total)","accounting.view",{column:"status",value:"posted"}),countFact("expense_records","Submitted expense records","expenses.view",{column:"status",value:"submitted"}),countFact("payroll_runs","Reconciled payroll runs","payroll.view",{column:"status",value:"reconciled"})],
+  ledger:[countFact("journal_entries","Journal records on the selected date (all statuses)","accounting.view",{column:"entry_date",value:"selected-date"}),countFact("journal_entries","All posted journal records (not a monetary total)","accounting.view",{column:"status",value:"posted"})],
+  journals:[countFact("journal_entries","Journal register records","accounting.view"),countFact("journal_entries","Submitted journals awaiting review","accounting.view",{column:"status",value:"submitted"}),countFact("journal_entries","Journal drafts","accounting.view",{column:"status",value:"draft"})],
+  periods:[countFact("accounting_periods","Accounting period records","accounting.view"),countFact("accounting_periods","Open accounting periods","accounting.view",{column:"status",value:"open"})],
+  accounts:[countFact("chart_of_accounts","Chart of accounts records","accounting.view"),countFact("chart_of_accounts","Active chart of accounts records","accounting.view",{column:"is_active",value:true})],
+  currencies:[countFact("exchange_rates","Exchange rate records","accounting.view")],
+  students:[countFact("students","Accessible student register records","student_finance.view"),countFact("students","Non-archived student records","student_finance.view",{column:"archived_at",value:null}),countFact("student_enrollments","Accessible enrollment records","student_finance.view")],
+  tuition:[countFact("student_tuition_accounts","Accessible tuition accounts","tuition.view"),countFact("student_tuition_accounts","Active tuition accounts","tuition.view",{column:"status",value:"active"}),countFact("tuition_payments","Recorded receipt records (not net collections)","tuition.view")],
+  grants:[countFact("student_grant_awards","Accessible grant award records","student_grants.view"),countFact("student_grant_awards","Approved award records","student_grants.view",{column:"status",value:"approved"}),countFact("student_grant_disbursements","Disbursement records","student_grants.view")],
+  hr:[countFact("hr_employees","Accessible employee register records","hr.view"),countFact("hr_employees","Non-archived employee records","hr.view",{column:"archived_at",value:null}),countFact("hr_employment_contracts","Employment contract records","hr.view"),countFact("hr_leave_requests","Accessible leave request records","hr.view_leave_requests")],
+  attendance:[countFact("attendance_daily_records","Accessible daily attendance records including versions","attendance.view"),countFact("attendance_daily_records","Attendance records on the selected date including versions","attendance.view",{column:"attendance_date",value:"selected-date"}),countFact("attendance_financial_impact_periods","Attendance financial-impact period records","attendance.view")],
+  payroll:[countFact("payroll_runs","Payroll run records visible within current authorization","payroll.view"),countFact("payroll_runs","Submitted Payroll runs awaiting review","payroll.view",{column:"status",value:"submitted"}),countFact("payroll_runs","Reconciled Payroll runs","payroll.view",{column:"status",value:"reconciled"})],
+  procurement:[countFact("purchase_orders","Accessible purchase order records","procurement.view"),countFact("purchase_orders","Submitted purchase orders","procurement.view",{column:"status",value:"submitted"}),countFact("purchase_orders","Completed purchase orders","procurement.view",{column:"status",value:"completed"}),countFact("suppliers","Accessible supplier records","procurement.view")],
+  expenses:[countFact("expense_records","Accessible expense records","expenses.view"),countFact("expense_records","Submitted expense records","expenses.view",{column:"status",value:"submitted"}),countFact("expense_records","Approved expense records (not necessarily settled)","expenses.view",{column:"status",value:"approved"})],
+  assets:[countFact("fixed_assets","Accessible fixed asset records","assets.view"),countFact("fixed_assets","Active fixed assets","assets.view",{column:"status",value:"active"}),countFact("fixed_assets","Disposed fixed assets","assets.view",{column:"status",value:"disposed"})],
+  reports:[countFact("journal_entries","Posted journal source records (not a report total)","accounting.view",{column:"status",value:"posted"})],
+  audit:[countFact("audit_logs","Audit events visible within current authorization","audit.view")],
+  settings:[countFact("roles","Role records visible within current authorization","roles.view")],
 };
+
+/** Bounded projections of existing, already-authorized private-register RPCs.
+ * Do not send raw rows, actors, line items, reasons, references, or IDs. A
+ * truncated page is not a complete population or financial total. */
+async function privateRegisterFacts(db:Database,module:AiModuleId,question:AiQuestion,permissions:readonly string[]):Promise<Fact[]>{
+  const unavailable=(label:string):Fact=>({label,state:"unavailable"});
+  const available=(label:string,count:number):Fact=>({label,state:"available",count});
+  try{
+    if(module==="budget"&&permissions.includes("budget.view")){
+      const year=Number(question.effectiveDate.slice(0,4));
+      const response=await db.rpc("read_budget_workflow",{p_year:year,p_offset:0});
+      const allocations=response.data?.allocations;
+      if(response.error||!Array.isArray(allocations))return [unavailable("Authorized budget allocation page")];
+      if(allocations.length>50)return [available("First-page budget allocations (at least; use full register)",50)];
+      if(!allocations.every(a=>a&&typeof a.closed==="boolean"))return [unavailable("Authorized budget allocation classifications")];
+      return [available("Budget allocations in selected calendar-number fiscal year",allocations.length),
+        available("Open budget allocations in selected calendar-number fiscal year",allocations.filter(a=>!a.closed).length)];
+    }
+    if(module==="procurement"&&permissions.some(p=>["purchase_requisitions.view_own","purchase_requisitions.review"].includes(p))){
+      const response=await db.rpc("read_purchase_requisitions",{p_offset:0});const rows=response.data;
+      if(response.error||!Array.isArray(rows))return [unavailable("Authorized requisition register")];
+      if(rows.length>50)return [available("First-page authorized requisitions (at least; use full register)",50)];
+      return [available("Authorized requisition records",rows.length),available("Authorized requisitions with no recorded decision",rows.filter(r=>r&&r.decision===null).length)];
+    }
+  }catch{return [unavailable("Authorized register summary")];}
+  return [];
+}
 
 /** The authenticated user's own client applies all existing RLS. No names, IDs,
  * salaries, student balances or unrestricted table rows are returned to the model. */
 export async function getContext(db:Database,question:AiQuestion,permissions:readonly string[]):Promise<Context[]> {
   return Promise.all(question.modules.map(async module=>{
-    const [policies,facts]=await Promise.all([
+    const [policies,facts,privateFacts]=await Promise.all([
       db.rpc("ai_sib_policy_context",{p_module:module,p_on_date:question.effectiveDate}),
       Promise.all((factsByModule[module]??[]).filter(f=>permissions.includes(f.permission)).map(async f=>{
         try{
-          const {count,error}=await db.from(f.table).select("id",{head:true,count:"exact"});
+          let query=db.from(f.table).select("id",{head:true,count:"exact"});
+          if(f.filter)query=f.filter.value===null?query.is(f.filter.column,null):query.eq(f.filter.column,f.filter.value==="selected-date"?question.effectiveDate:f.filter.value);
+          const {count,error}=await query;
           return !error&&typeof count==="number"&&Number.isSafeInteger(count)&&count>=0
             ?{label:f.label,count,state:"available" as const}:{label:f.label,state:"unavailable" as const};
         }catch{return {label:f.label,state:"unavailable" as const};}
-      }))
+      })),
+      privateRegisterFacts(db,module,question,permissions)
     ]);
     const rows=policies.error?null:readPolicies(policies.data);
-    return {module,policies:rows??[],policyAvailability:rows?"available":"unavailable",facts};
+    return {module,policies:rows??[],policyAvailability:rows?"available":"unavailable",facts:[...facts,...privateFacts]};
   }));
 }
 
