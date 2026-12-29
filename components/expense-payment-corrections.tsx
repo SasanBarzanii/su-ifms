@@ -40,6 +40,8 @@ export function ExpensePaymentCorrections({
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<Form | null>(null);
   const [error, setError] = useState("");
+  const [notice,setNotice]=useState("");
+  const savedNotice=language==="KU"?"کردارەکە پاشەکەوت کرا. ئامادەبوونی تۆمارەکە بپشکنە.":language==="AR"?"تم حفظ الإجراء. تحقق من توفر السجل.":"Action saved. Check the refreshed register.";
   const [effectiveOn, setEffectiveOn] = useState("");
   const [method, setMethod] = useState("");
   const policy = useDatedPolicyOptions("/api/expenses/policy-options", effectiveOn, form?.action === "replace", normalizeExpensePolicyOptions);
@@ -52,6 +54,7 @@ export function ExpensePaymentCorrections({
     ? t.errors[code as keyof typeof t.errors] : t.errors.expense_correction_failure, [t]);
   const load = useCallback(async (start: number) => {
     setBusy(true);
+    setPage(undefined);setOffset(start);
     setError("");
     try {
       const response = await fetch(endpoint + "?offset=" + start, { cache: "no-store" });
@@ -66,17 +69,17 @@ export function ExpensePaymentCorrections({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!form || busy || (form.action === "replace" && !replacementReady)) return;
+    if (!page || !form || busy || (form.action === "replace" && !replacementReady)) return;
     const fields = Object.fromEntries(new FormData(event.currentTarget));
     if (form.action === "replace" && (fields.effective_on !== effectiveOn || fields.method !== method)) return;
     setBusy(true);
-    setError("");
+    setError("");setNotice("");
     try {
       const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...fields, ...form, currency }) });
       const data = await response.json();
       if (!response.ok) { setError(message(data.error)); return; }
-      setForm(null); clearPaymentPolicy();
+      setForm(null); clearPaymentPolicy();setNotice(savedNotice);
       await load(form.action === "request" ? 0 : offset);
       if (form.action === "replace") await onPaymentChanged();
     } catch {
@@ -91,11 +94,12 @@ export function ExpensePaymentCorrections({
     onToggle={event => { if (event.target === event.currentTarget && event.currentTarget.open && !page && !busy) void load(0); }}>
     <summary className="cursor-pointer font-semibold text-[#10294b]">{t.title}</summary>
     <div className="mt-2 space-y-2">
+      {notice && <p role="status" className="rounded bg-emerald-50 p-2 text-emerald-800">{notice}</p>}
       {error && <p role="alert" className="rounded bg-red-50 p-2 text-red-800">{error}</p>}
       {!page && busy && <p role="status">{t.loading}</p>}
       {page?.can_request && !form && <button type="button" className={button} disabled={busy}
         onClick={() => { clearPaymentPolicy(); setForm({ action: "request", request_key: crypto.randomUUID() }); }}>{t.request}</button>}
-      {form && <form onSubmit={submit} className="space-y-2 rounded border border-slate-300 bg-white p-3">
+      {form && page && <form onSubmit={submit} className="space-y-2 rounded border border-slate-300 bg-white p-3">
         <p className="font-semibold">{t[form.action]}</p>
         {form.action === "request" && <>
           <label className="block">{t.mode}<select className={input} name="mode" required>
@@ -123,7 +127,7 @@ export function ExpensePaymentCorrections({
         </label>}
         {["record", "confirm", "replace"].includes(form.action) && <p className="text-slate-600">{t.boundary}</p>}
         <div className="flex flex-wrap gap-2">
-          <button className={button} disabled={busy || (form.action === "replace" && !replacementReady)}>{t.save}</button>
+          <button className={button} disabled={!page || busy || (form.action === "replace" && !replacementReady)}>{t.save}</button>
           <button type="button" className={button} disabled={busy} onClick={() => {setForm(null); clearPaymentPolicy(); setError("");}}>{t.cancel}</button>
         </div>
       </form>}

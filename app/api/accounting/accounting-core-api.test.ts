@@ -49,21 +49,6 @@ describe("Chart of Accounts parent lifecycle API", () => {
       error: null,
     });
 
-    const accountsQuery = {
-      select: vi.fn().mockResolvedValue({
-        data: [
-          {
-            id: ACCOUNT_A,
-            account_type: "asset",
-            normal_balance: "debit",
-            parent_id: null,
-            is_postable: false,
-            is_active: true,
-          },
-        ],
-        error: null,
-      }),
-    };
     const childrenQuery = {
       select: vi.fn(),
       eq: vi.fn(),
@@ -76,7 +61,6 @@ describe("Chart of Accounts parent lifecycle API", () => {
       from: vi
         .fn()
         .mockReturnValueOnce(existingQuery)
-        .mockReturnValueOnce(accountsQuery)
         .mockReturnValueOnce(childrenQuery),
       update,
     };

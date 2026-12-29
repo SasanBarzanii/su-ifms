@@ -27,7 +27,7 @@ export async function GET(request?:Request){
 export async function POST(request:Request){
  try{
   if(!(await requirePermission("attendance","manage_modes"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Operating mode management and HR access are required."},{status:403});
-  let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
+  let b:Record<string,unknown>;try{b=await request.json();if(!b||typeof b!=="object"||Array.isArray(b))throw new Error("Invalid request body.");}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   const scope=b.assignment_scope;
   const targetValid=scope==="university"?!b.organisational_unit_id&&!b.group_id&&!b.employee_id:
    scope==="department"?uuid(b.organisational_unit_id)&&!b.group_id&&!b.employee_id:

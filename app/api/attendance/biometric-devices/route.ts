@@ -29,7 +29,7 @@ export async function GET(request?:Request){
 export async function POST(request:Request){
  try{
   if(!(await requirePermission("attendance","manage_devices")))return NextResponse.json({error:"Device management permission is required."},{status:403});
-  let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
+  let b:Record<string,unknown>;try{b=await request.json();if(!b||typeof b!=="object"||Array.isArray(b))throw new Error("Invalid request body.");}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   if(typeof b.device_code!=="string"||!/^[-A-Za-z0-9_.]{1,80}$/.test(b.device_code)||typeof b.display_name!=="string"||!b.display_name.trim()||b.display_name.length>160||
    (b.vendor_name!==undefined&&b.vendor_name!==null&&(typeof b.vendor_name!=="string"||b.vendor_name.length>120))||
    !adapters.includes(String(b.adapter_key))||!["network","file","manual_gateway"].includes(String(b.connection_type))||

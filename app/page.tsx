@@ -8,9 +8,9 @@ import PayrollPanel from "@/components/payroll-panel";
 
 import SourceJournalsPanel from "@/components/source-journals-panel";
 import { useEffect,useState } from "react";
-import AiSibPanel,{type AiSibStatus} from "@/components/ai-sib-panel";
-import { readCapacity } from "@/src/lib/ai-sib/contract";
-import { AI_MODULES } from "@/src/lib/ai-sib/catalog";
+import AiSibPanel from "@/components/ai-sib-panel";
+import { fetchAiAvailability,type AiAvailability } from "@/src/lib/ai-sib/client";
+import { aiCopy } from "@/src/lib/ai-sib/copy";
 import { AuthorizationStatus, useWorkspaceAuthorization } from "@/components/workspace-authorization";
 import Link from "next/link";
 import LogoutButton from "@/components/logout-button";
@@ -82,24 +82,22 @@ export default function Home() {
   const { authorization, retry } = useWorkspaceAuthorization();
   const permissions = authorization.status === "ready" ? authorization.identity.permissions : null;
 
-  const [aiStatus,setAiStatus]=useState<(AiSibStatus&{authorizationKey:string})|null>(null);
+  const [aiLoad,setAiLoad]=useState<{availability:AiAvailability;authorizationKey:string}|null>(null);
+  const [aiAttempt,setAiAttempt]=useState(0);
   const aiActor=authorization.status==="ready"?authorization.identity.userId:null;
   const aiPermitted=permissions?.includes("ai_sib.use")??false;
   const aiAuthorizationKey=aiActor&&permissions?JSON.stringify([aiActor,[...permissions].sort()]):"";
   useEffect(()=>{
     if(!aiActor||!aiPermitted)return;
     const controller=new AbortController();
-    void fetch("/api/ai-sib",{cache:"no-store",signal:controller.signal}).then(async response=>{
-      const data=await response.json();
-      if(controller.signal.aborted)return;
-      const capacity=readCapacity(data.capacity);
-      const allowed=Array.isArray(data.modules)?AI_MODULES.filter(m=>data.modules.includes(m.id)).map(m=>m.id):[];
-      if(response.ok&&data.enabled===true&&data.actorId===aiActor&&capacity&&allowed.length)setAiStatus({...data,capacity,modules:allowed,authorizationKey:aiAuthorizationKey});
-      else setAiStatus(null);
-    }).catch(()=>{if(!controller.signal.aborted)setAiStatus(null);});
+    void fetchAiAvailability(aiActor,controller.signal).then(availability=>{
+      if(!controller.signal.aborted)setAiLoad({availability,authorizationKey:aiAuthorizationKey});
+    });
     return ()=>controller.abort();
-  },[aiActor,aiPermitted,aiAuthorizationKey]);
-  const visibleAi=aiPermitted&&aiActor&&aiStatus?.actorId===aiActor&&aiStatus.authorizationKey===aiAuthorizationKey?aiStatus:null;
+  },[aiActor,aiPermitted,aiAuthorizationKey,aiAttempt]);
+  const currentAi=aiPermitted&&aiActor&&aiLoad?.authorizationKey===aiAuthorizationKey?aiLoad.availability:null;
+  const visibleAi=currentAi?.status==="ready"?currentAi.data:null;
+  function retryAi(){setAiLoad(null);setAiAttempt(n=>n+1);}
   const current = translations[language];
   const moduleName = (name: string) => moduleLabel(name,language);
   const shell=(label:keyof typeof shellLabels)=>tReport(shellLabels[label],language);
@@ -272,6 +270,10 @@ export default function Home() {
               </span>
             </div>
 
+            {currentAi?.status==="unavailable"&&<section aria-label="AI-S.I.B" className="mb-5 rounded-xl border border-amber-300 bg-white p-4">
+              <p role="alert" className="text-sm text-slate-700">{aiCopy[language].errors.unavailable}</p>
+              <button type="button" onClick={retryAi} className="mt-3 min-h-11 rounded-lg bg-[#10294b] px-4 text-sm font-semibold text-white">{aiCopy[language].retry}</button>
+            </section>}
             {displayedActive!=="AI-S.I.B"&&(permissions?.includes("exchange_rates.view") ||
               permissions?.includes("exchange_rates.manage")) && (
               <details className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -405,7 +407,7 @@ export default function Home() {
               <ExecutiveDashboardPanel language={language} permissions={permissions} onNavigate={(target) => { if (canAccessModule(target, permissions)) { setActive(target); setMenuOpen(false); window.scrollTo(0, 0); } }} />
             ) : null}
 
-            {visibleAi&&<div hidden={displayedActive!=="AI-S.I.B"}><AiSibPanel key={visibleAi.authorizationKey} status={visibleAi} active={displayedActive==="AI-S.I.B"}/></div>}
+            {visibleAi&&<div hidden={displayedActive!=="AI-S.I.B"}><AiSibPanel key={aiAuthorizationKey} status={visibleAi} active={displayedActive==="AI-S.I.B"}/></div>}
             <footer className="mt-8 border-t border-slate-200 pt-5 text-center text-xs text-slate-400">
               {shell("university")} · SU-IFMS · {shell("development")}
               <br />

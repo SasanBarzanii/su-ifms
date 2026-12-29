@@ -50,7 +50,7 @@ export async function GET(request?:Request){
 }
 export async function POST(request:Request){
  try{
-  let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
+  let b:Record<string,unknown>;try{b=await request.json();if(!b||typeof b!=="object"||Array.isArray(b))throw new Error("Invalid request body.");}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   const s=await createClient();let result:unknown=null,error:unknown=null;
   if(b.action==="create_value"){
    if(!(await requirePermission("attendance","view"))||!(await requirePermission("attendance","manage_financial_classifications"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance, HR and financial classification management permissions are required."},{status:403});

@@ -134,6 +134,7 @@ describe("AI-S.I.B authenticated HTTP boundaries",()=>{
   const res=await POST(request({autoRoute:true,question:"Who created SU-IFMS, and what is the approved attendance policy for December 23, 2026?",effectiveDate:"2026-12-29",language:"EN",syntheticAcknowledgement:true}));
   expect(res.status).toBe(200);
   expect(await res.json()).toMatchObject({effectiveDate:"2026-12-23",modules:["attendance"],officialIdentity:{name:"Sasan Ismat Barzani"},sources:[{module:"attendance",policies:[{key:"attendance.options",version:2}]}]});
+  expect(rpc.mock.calls[0][1].p_on_date).toBe("2026-12-23");
   expect(rpc.mock.calls[1][1].p_on_date).toBe("2026-12-23");
   expect(context.mock.calls[0][1].effectiveDate).toBe("2026-12-23");
  });
@@ -141,6 +142,47 @@ describe("AI-S.I.B authenticated HTTP boundaries",()=>{
   const result=await POST(request({autoRoute:true,question:"Which policy applied on 12/11/2026?",effectiveDate:"2026-12-29",language:"EN",syntheticAcknowledgement:true}));
   expect(result.status).toBe(400);expect(await result.json()).toEqual({error:"ambiguous_date"});
   expect(rpc).not.toHaveBeenCalled();expect(generate).not.toHaveBeenCalled();
+ });
+ it.each(["12-11-2026","12.11.2026","December 2026","yesterday","2026/12-23"])("rejects unresolved policy date %s before reservation",async(date)=>{
+  const res=await POST(request({...valid,autoRoute:true,question:"Which HR policy applied on "+date+"?"}));
+  expect(res.status).toBe(400);expect(await res.json()).toEqual({error:"ambiguous_date"});
+  expect(rpc).not.toHaveBeenCalled();expect(generate).not.toHaveBeenCalled();expect(context).not.toHaveBeenCalled();
+ });
+ it.each(["23-12-2026","23.12.2026","23rd of December, 2026","٢٣ من ديسمبر، ٢٠٢٦"])("uses explicit %s consistently in reservation, context, and response",async(date)=>{
+  rpc.mockResolvedValueOnce({data:"request-id",error:null}).mockResolvedValueOnce({data:true,error:null});
+  generate.mockResolvedValueOnce({modules:["hr"],intent:"guidance"}).mockResolvedValueOnce({answer:"Use the approved HR policy.",journal_proposal:null});
+  const res=await POST(request({...valid,autoRoute:true,question:"Which HR policy applied on "+date+"?"}));
+  expect(res.status).toBe(200);expect(await res.json()).toMatchObject({effectiveDate:"2026-12-23",modules:["hr"]});
+  expect(rpc.mock.calls.every(call=>call[1].p_on_date==="2026-12-23")).toBe(true);
+  expect(context.mock.calls.every(call=>call[1].effectiveDate==="2026-12-23")).toBe(true);
+ });
+ it("uses the immediately previous explicit date for a same-date follow-up",async()=>{
+  rpc.mockResolvedValueOnce({data:"request-id",error:null}).mockResolvedValueOnce({data:true,error:null});
+  generate.mockResolvedValueOnce({modules:["hr"],intent:"guidance"}).mockResolvedValueOnce({answer:"Use the approved HR policy.",journal_proposal:null});
+  const res=await POST(request({...valid,autoRoute:true,question:"What about leave rules on that same date?",history:[{role:"user",text:"Which HR policy applied on 23.12.2026?"}]}));
+  expect(res.status).toBe(200);expect(await res.json()).toMatchObject({effectiveDate:"2026-12-23",modules:["hr"]});
+  expect(rpc.mock.calls.every(call=>call[1].p_on_date==="2026-12-23")).toBe(true);
+ });
+ it("asks for a specific date when a same-date reference cannot be resolved",async()=>{
+  const res=await POST(request({...valid,autoRoute:true,question:"What about leave rules on that same date?",history:[{role:"user",text:"Explain leave rules."}]}));
+  expect(res.status).toBe(400);expect(await res.json()).toEqual({error:"ambiguous_date"});
+  expect(rpc).not.toHaveBeenCalled();expect(generate).not.toHaveBeenCalled();
+ });
+ it("uses the explicit date consistently on the legacy manual-scope route",async()=>{
+  const res=await POST(request({...valid,question:"Which HR policy applied on 23.12.2026?"}));
+  expect(res.status).toBe(200);expect(await res.json()).toMatchObject({effectiveDate:"2026-12-23"});
+  expect(rpc.mock.calls[0][1].p_on_date).toBe("2026-12-23");
+  expect(context.mock.calls.every(call=>call[1].effectiveDate==="2026-12-23")).toBe(true);
+ });
+ it("does not read or send Tuition context for an explicit purchase-order receipt even if the router model chooses Tuition",async()=>{
+  auth.mockResolvedValue({...actor,permissions:["ai_sib.use","procurement.view","student_finance.view","tuition.view"]});
+  rpc.mockResolvedValueOnce({data:"request-id",error:null}).mockResolvedValueOnce({data:true,error:null});
+  generate.mockResolvedValueOnce({modules:["tuition"],intent:"guidance"}).mockResolvedValueOnce({answer:"Match accepted receipt quantities to purchase order lines.",journal_proposal:null});
+  context.mockResolvedValue([{module:"procurement",policyAvailability:"available",policies:[],facts:[]}]);
+  const res=await POST(request({...valid,autoRoute:true,question:"How do I match a purchase order receipt?"}));
+  expect(res.status).toBe(200);expect(await res.json()).toMatchObject({modules:["procurement"],sources:[{module:"procurement"}]});
+  expect(context.mock.calls.every(call=>call[1].modules.join(",")==="procurement")).toBe(true);
+  expect(rpc.mock.calls[1][1].p_modules).toEqual(["procurement"]);
  });
  it("anchors multilingual creator identity and motto to official brand values",async()=>{
   rpc.mockResolvedValueOnce({data:"request-id",error:null}).mockResolvedValueOnce({data:true,error:null});

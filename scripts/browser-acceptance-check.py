@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 from playwright.async_api import Error as BrowserError, async_playwright, expect
 from hr_context_browser_check import verify_hr_and_requisitions
+from accounting_precision_parent_browser_check import verify_accounting_precision_and_parent_search, verify_payroll_run_context
 
 expect.set_options(timeout=45_000)
 
@@ -71,6 +72,7 @@ async def run():
         page.set_default_timeout(45_000)
         writes = []
         ai_requests = []
+        ai_status_requests = []
         delayed = {key: asyncio.Event() for key in ("budget", "student", "rate")}
         route_errors = []
 
@@ -80,11 +82,19 @@ async def run():
             query = {key: values[0] for key, values in parse_qs(parsed.query).items()}
             is_delayed = False
             try:
-                if parsed.path == "/api/ai-sib" and req.method == "POST":
+                if parsed.path == "/api/ai-sib" and req.method == "GET":
+                    ai_status_requests.append(True)
+                    if len(ai_status_requests) == 1:
+                        await route.fulfill(status=503, json={"error": "unavailable"})
+                    else:
+                        await route.continue_()
+                elif parsed.path == "/api/ai-sib" and req.method == "POST":
                     # Never send the synthetic model question outside the test.
                     body = req.post_data_json
                     ai_requests.append(body)
-                    if len(ai_requests) > 1:
+                    if len(ai_requests) == 3:
+                        await route.abort("failed")
+                    elif len(ai_requests) > 1:
                         await route.fulfill(status=429, json={"error": "quota"})
                     else:
                         status = await page.request.get(app + "/api/ai-sib")
@@ -174,6 +184,14 @@ async def run():
             await expect(page.get_by_role("button", name="Budgets & Assets", exact=True)).to_be_visible(timeout=90_000)
             print("BROWSER_LOGIN_PASS credential_denial=true outage_feedback=true real_login=true", flush=True)
 
+            # A transient capability failure is not the same as explicit disablement.
+            retry_ai = page.get_by_role("button", name="Retry AI-S.I.B", exact=True)
+            await expect(retry_ai).to_be_visible()
+            await expect(page.get_by_role("button", name="AI-S.I.B", exact=True)).to_have_count(0)
+            await retry_ai.click()
+            await expect(page.get_by_role("button", name="AI-S.I.B", exact=True)).to_be_visible()
+            assert len(ai_status_requests) >= 2
+
             # AI-S.I.B is an ordinary authenticated module, with automatic context.
             await page.get_by_role("button", name="AI-S.I.B", exact=True).click()
             chat = page.locator('section[aria-label="AI-S.I.B"]')
@@ -191,6 +209,20 @@ async def run():
             await send.click()
             await expect(chat.get_by_role("alert")).to_be_visible()
             await expect(chat.get_by_text("Which policy is required for this fictional employee?", exact=True)).to_be_visible()
+            # A genuine intercepted browser transport failure must be rendered as
+            # the selected language, including after an existing alert changes language.
+            await chat.get_by_label("Your question", exact=True).fill("Fictional network failure")
+            await send.click()
+            await expect(chat.get_by_text("The AI service or authorized context is temporarily unavailable. No transaction was changed.", exact=True)).to_be_visible()
+            for language, unavailable in (
+                ("کوردی", "خزمەتگوزاری یان زانیاریی مۆڵەتپێدراو کاتییانە بەردەست نییە."),
+                ("العربية", "خدمة الذكاء الاصطناعي أو السياق المصرح به غير متاح مؤقتاً."),
+            ):
+                await page.get_by_role("button", name=language, exact=True).click()
+                await expect(chat.get_by_text(unavailable, exact=True)).to_be_visible()
+                await expect(chat.get_by_text("Failed to fetch", exact=True)).to_have_count(0)
+            await page.get_by_role("button", name="English", exact=True).click()
+            print("BROWSER_AI_RECOVERY_PASS capability_retry=true localized_network_failure=true", flush=True)
             await page.get_by_role("button", name="Human Resources", exact=True).click()
             await expect(chat).to_be_hidden()
             await page.get_by_role("button", name="AI-S.I.B", exact=True).click()
@@ -272,6 +304,8 @@ async def run():
             print("BROWSER_EXCHANGE_PASS failed_search=true delayed_search=true", flush=True)
 
             await verify_hr_and_requisitions(page, app)
+            await verify_accounting_precision_and_parent_search(page, app)
+            await verify_payroll_run_context(page, app)
 
             # UAT-01: repeat a real password sign-in after normal sign-out.
             # The second tab shares the isolated test session; no real user or

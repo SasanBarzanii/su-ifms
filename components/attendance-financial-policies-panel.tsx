@@ -1,4 +1,5 @@
 "use client";
+import { attendanceTimestamp } from "@/src/lib/attendance-display";
 import AttendanceRegisterNav from "./attendance-register-nav";
 import AttendanceApprovedPicker from "./attendance-approved-picker";
 import WorkforceEmployeePicker from "@/components/workforce-employee-picker";
@@ -108,7 +109,7 @@ export default function AttendanceFinancialPoliciesPanel({permissions,language}:
     <p>{w.periodAmount}: {p.total_amount===null?"—":String(p.total_amount)+" "+(p.currency_code??"")}</p>
     {p.reason?<p className="text-slate-600">{w.periodReason}: {p.reason}</p>:null}
     {p.breakdown?<details className="rounded bg-slate-50 p-2"><summary className="cursor-pointer">{w.breakdown}</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-[10px]">{JSON.stringify(p.breakdown,null,2)}</pre></details>:null}
-    <p>{w.decision}: {p.decision?(p.decision.decision==="approved"?w.approved:w.rejected):w.pending}{p.decision?.decided_at?" · "+new Date(p.decision.decided_at).toLocaleString(opsLocale(language)):""}</p>
+    <p>{w.decision}: {p.decision?(p.decision.decision==="approved"?w.approved:w.rejected):w.pending}{p.decision?.decided_at?" · "+attendanceTimestamp(p.decision.decided_at,language):""}</p>
     {!p.decision&&["calculated","no_impact"].includes(p.period_status)&&canApprovePeriod?<div className="flex gap-2 pt-1"><button disabled={busy} onClick={()=>decidePeriod(p.id,"approved")} className="rounded bg-emerald-700 px-3 py-1 text-white">{w.approve}</button><button disabled={busy} onClick={()=>decidePeriod(p.id,"rejected")} className="rounded bg-red-700 px-3 py-1 text-white">{w.reject}</button></div>:null}
    </article>):<p className="text-xs text-slate-500">{w.periodEmpty}</p>}</div>
    <AttendanceRegisterNav page={periodPage} more={periodMore} onPage={setPeriodPage} language={language} busy={busy}/>

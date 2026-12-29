@@ -47,6 +47,7 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
  const [correctionPolicy,setCorrectionPolicy]=useState<{date:string;options:Policy}>({date:"",options:{}});
  const [readKey,setReadKey]=useState("");
  const readGeneration=useRef(0);
+ const invalidateRead=useCallback(()=>{readGeneration.current++;},[]);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [recordSchedule,setRecordSchedule]=useState<{key:string;resolution:RecordScheduleResolution;schedule:ResolvedScheduleLabel|null}|null>(null);
  const resolutionCopy={
@@ -94,7 +95,7 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
   }catch(e){if(generation===readGeneration.current)setError(e instanceof Error?e.message:t.error);}
   finally{if(generation===readGeneration.current)setLoading(false);}
  },[canAssignWithEmployeeAccess,canViewEmployees,t.error,t.employeeAccess,t.recordEmployeeAccess,from,recordPage,historyDate,schedulePage,assignmentPage,readContext]);
- useEffect(()=>{const id=window.setTimeout(()=>void load(),0);return()=>{window.clearTimeout(id);readGeneration.current++;};},[load]);
+ useEffect(()=>{const id=window.setTimeout(()=>void load(),0);return()=>{window.clearTimeout(id);invalidateRead();};},[load,invalidateRead]);
  useEffect(()=>{
   if(!recordDate)return;
   let cancelled=false;

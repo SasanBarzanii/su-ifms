@@ -1,6 +1,7 @@
 "use client";
 
 import { fetchRegistryOptions } from "@/src/lib/operational-registry";
+import { accountingUiCopy } from "@/src/lib/accounting-ui-copy";
 
 import { accountingAccountName, accountingStatus, useAccountingUi } from "@/components/accounting-ui-language";
 import { Suspense, useEffect, useState } from "react";
@@ -167,7 +168,7 @@ function JournalEntryDetailsContent() {
               {t("Unable to display journal entry")}
             </p>
             <p className="mt-2 text-sm text-red-700">
-              {error || "Journal entry information was not found."}
+              {t(error ? (Object.hasOwn(accountingUiCopy, error) ? error : "Unable to load journal entry details.") : "Journal entry information was not found.")}
             </p>
           </div>
         </div>
@@ -318,7 +319,7 @@ function JournalEntryDetailsContent() {
                   <label className="text-sm">{t("Reason")}<textarea value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} maxLength={2000} className="mt-1 w-full rounded border p-2" /></label>
                 </div>
                 <button type="button" disabled={correcting || !correctionDate || !correctionPeriod || !correctionReason.trim()} onClick={() => void createFullReversal()} className="rounded bg-amber-900 px-4 py-2 font-semibold text-white disabled:opacity-50">{correcting ? t("Creating…") : t("Create full corrective draft")}</button>
-                {correctionError && <p role="alert" className="text-sm text-red-700">{correctionError}</p>}
+                {correctionError && <p role="alert" className="text-sm text-red-700">{t(Object.hasOwn(accountingUiCopy, correctionError) ? correctionError : "Unable to create corrective journal.")}</p>}
               </>
             )}
           </section>

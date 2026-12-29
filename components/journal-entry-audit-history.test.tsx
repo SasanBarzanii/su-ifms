@@ -2,6 +2,8 @@ import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { JournalAuditHistoryPanel } from "./journal-entry-audit-history";
+import { BrandLanguageDocument } from "./brand-experience";
+import { accountingText } from "./accounting-ui-language";
 
 type PanelProps = ComponentProps<typeof JournalAuditHistoryPanel>;
 
@@ -45,6 +47,19 @@ describe("Journal audit history presentation", () => {
   });
 
   it("clearly offers more history only when another page is available",()=>{expect(renderPanel({hasMore:true})).toContain("Load more history");expect(renderPanel()).not.toContain("Load more history");});
+  it.each(["KU", "AR"] as const)("localizes absent journal audit descriptions in %s", (language) => {
+    const markup = renderToStaticMarkup(
+      <BrandLanguageDocument initialLanguage={language}>
+        <JournalAuditHistoryPanel {...defaultProps} records={[{
+          action: "UPDATE", table_name: "journal_entry_lines", record_id: "line-1",
+          description: null, created_at: "2026-12-05T13:00:00Z",
+        }]} />
+      </BrandLanguageDocument>
+    );
+    expect(markup).toContain(accountingText("No description available.", language));
+    expect(markup).not.toContain("No description available.");
+  });
+
   it("renders an empty-history state", () => {
     expect(renderPanel()).toContain(
       "No audit history is available for this journal."

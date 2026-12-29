@@ -26,7 +26,7 @@ export async function GET(request?:Request){
 export async function POST(request:Request){
  try{
   if(!(await requirePermission("attendance","manage_assignments"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Shared schedule assignment requires Attendance management and HR access."},{status:403});
-  let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
+  let b:Record<string,unknown>;try{b=await request.json();if(!b||typeof b!=="object"||Array.isArray(b))throw new Error("Invalid request body.");}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   const scope=b.assignment_scope;
   const targetValid=scope==="department"?uuid(b.organisational_unit_id)&&!b.group_id:scope==="group"?uuid(b.group_id)&&!b.organisational_unit_id:false;
   if(!targetValid||!uuid(b.schedule_id)||!dateOk(b.effective_from)||(b.effective_to!==null&&b.effective_to!==undefined&&b.effective_to!==""&&!dateOk(b.effective_to))||

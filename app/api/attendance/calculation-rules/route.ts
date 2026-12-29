@@ -19,7 +19,7 @@ export async function GET(request:Request){
 }
 export async function POST(request:Request){
  try{
-  let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
+  let b:Record<string,unknown>;try{b=await request.json();if(!b||typeof b!=="object"||Array.isArray(b))throw new Error("Invalid request body.");}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   const s=await createClient();
   if(b.action==="create_draft"){
    if(!(await requirePermission("policy_settings","manage")))return NextResponse.json({error:"Institutional policy management permission is required."},{status:403});

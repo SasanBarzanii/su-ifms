@@ -24,7 +24,7 @@ export async function GET(request?:Request){
 export async function POST(request:Request){
  try{
   if(!(await requirePermission("attendance","manage_assignments"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance group management and HR access are required."},{status:403});
-  let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
+  let b:Record<string,unknown>;try{b=await request.json();if(!b||typeof b!=="object"||Array.isArray(b))throw new Error("Invalid request body.");}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   if(typeof b.group_code!=="string"||!b.group_code.trim()||b.group_code.length>80||typeof b.name!=="string"||!b.name.trim()||b.name.length>200||
    (b.name_ku!==undefined&&b.name_ku!==null&&(typeof b.name_ku!=="string"||b.name_ku.length>200))||
    (b.name_ar!==undefined&&b.name_ar!==null&&(typeof b.name_ar!=="string"||b.name_ar.length>200)))

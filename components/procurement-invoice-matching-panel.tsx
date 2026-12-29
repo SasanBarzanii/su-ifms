@@ -81,6 +81,7 @@ export default function ProcurementInvoiceMatchingPanel({ expenseId, language }:
  const endpoint = "/api/expenses/" + expenseId + "/invoice-matching";
 
  async function fetchModel() {
+   setModel(undefined);setEditing([]);
    const response = await fetch(endpoint, { cache: "no-store" });
    const result: Match & { error?: string } = await response.json();
    if (!response.ok) throw new Error(result.error);
@@ -89,6 +90,7 @@ export default function ProcurementInvoiceMatchingPanel({ expenseId, language }:
      ? result.allocations.map((item) => ({ ...item, key: crypto.randomUUID() })) : [blank()]);
  }
  async function perform(operation: () => Promise<void>) {
+   if(busy)return;
    setBusy(true);
    setError("");
    setNotice("");
@@ -101,6 +103,7 @@ export default function ProcurementInvoiceMatchingPanel({ expenseId, language }:
  }
  function submit(event: FormEvent<HTMLFormElement>, action: "save_lines" | "authorize_variance" | "submit_legacy" | "approve_legacy" | "reject_legacy") {
    event.preventDefault();
+   if(!model||busy)return;
    const form=Object.fromEntries(new FormData(event.currentTarget));
    const lines=editing.map(({ supplier_line,receipt_id,order_line_id,quantity,gross_amount })=>({
      supplier_line,receipt_id,order_line_id,quantity,gross_amount,
@@ -112,8 +115,8 @@ export default function ProcurementInvoiceMatchingPanel({ expenseId, language }:
      });
      const result = await response.json();
      if (!response.ok) throw new Error(result.error);
-     await fetchModel();
      setNotice(action === "save_lines" ? t.saved : t.recorded);
+     try{await fetchModel();}catch{setError("matching_refresh_failed");}
    });
  }
 
@@ -125,12 +128,12 @@ export default function ProcurementInvoiceMatchingPanel({ expenseId, language }:
          setOpen(!open);
          if (!open) void perform(fetchModel);
        }}>{open ? t.close : t.open}</button>
-       {open && model && <button type="button" className={button} disabled={busy} onClick={() => void perform(fetchModel)}>{t.refresh}</button>}
+       {open && <button type="button" className={button} disabled={busy} onClick={() => void perform(fetchModel)}>{t.refresh}</button>}
      </div>
    </div>
    {open && <div className="mt-3 space-y-3">
      {busy && <p role="status">{t.loading}</p>}
-     {error && <p role="alert" className="text-red-700">{error==="expense_invoice_historical_total"?h("total"):error.startsWith("expense_invoice_historical_already")?h("conflict"):invoiceMatchError(error, language) ?? invoiceMatchError("expense_invoice_failure", language)}</p>}
+     {error && <p role="alert" className="text-red-700">{error==="matching_refresh_failed"?tReport(["The action was saved, but the matching register could not be refreshed. Refresh before continuing.","کردارەکە پاشەکەوت کرا، بەڵام تۆماری هاوتاکردن تازە نەکرایەوە. پێش بەردەوامبوون تازەی بکەرەوە.","تم حفظ الإجراء، لكن تعذر تحديث سجل المطابقة. حدّث السجل قبل المتابعة."],language??"EN"):error==="expense_invoice_historical_total"?h("total"):error.startsWith("expense_invoice_historical_already")?h("conflict"):invoiceMatchError(error, language) ?? invoiceMatchError("expense_invoice_failure", language)}</p>}
      {notice && <p role="status" className="text-emerald-700">{notice}</p>}
      {model && <>
        <p className="text-slate-600"><bdi>{model.order}</bdi>{model.gross && <> · {t.gross}: <bdi>{model.gross} {model.currency}</bdi></>}</p>

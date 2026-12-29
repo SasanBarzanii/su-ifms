@@ -148,6 +148,41 @@ function centsToNumber(cents: string): number | null {
   return parseAmount(serializedAmount) === cents ? amount : null;
 }
 
+// A blank draft field means zero. Keep the input in decimal text until
+// the server validates and converts it; summing IEEE-754 amounts here
+// would disagree with the server on large, otherwise valid journals.
+export function parseJournalDraftAmount(input: string): { cents: string; decimal: string } | null {
+  const text = input.trim() || "0";
+  if (!/^\d+(?:\.\d{1,2})?$/.test(text)) return null;
+
+  const cents = parseAmount(text.replace(/^0+(?=\d)/, ""));
+  if (cents === null || centsToNumber(cents) === null) return null;
+  const padded = cents.padStart(3, "0");
+  return { cents, decimal: `${padded.slice(0, -2)}.${padded.slice(-2)}` };
+}
+
+export function getJournalDraftTotals(lines: Array<{ debit: string; credit: string }>) {
+  let debitCents = "0";
+  let creditCents = "0";
+  let validDebit = true;
+  let validCredit = true;
+
+  for (const line of lines) {
+    const debit = parseJournalDraftAmount(line.debit);
+    const credit = parseJournalDraftAmount(line.credit);
+    if (debit === null) validDebit = false;
+    else debitCents = addCents(debitCents, debit.cents);
+    if (credit === null) validCredit = false;
+    else creditCents = addCents(creditCents, credit.cents);
+  }
+
+  return {
+    totalDebit: validDebit ? formatCents(debitCents) : null,
+    totalCredit: validCredit ? formatCents(creditCents) : null,
+    balanced: validDebit && validCredit && debitCents !== "0" && debitCents === creditCents,
+  };
+}
+
 export function validateJournalEntryBody(body: unknown): ValidationResult {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return { error: "Invalid journal entry request body." };

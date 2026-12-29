@@ -14,6 +14,12 @@ describe("accounting language", () => {
     }
   });
 
+  it.each(["KU", "AR"] as const)("localizes the journal balance and searchable parent selection in %s", (language) => {
+    for (const phrase of ["✓ Journal entry is balanced.", "Search eligible parent accounts", "Loading parent accounts...", "Current parent (outside these results)", "Amounts must be valid, exactly representable numbers with no more than two decimal places."]) {
+      expect(accountingText(phrase, language)).not.toBe(phrase);
+    }
+  });
+
   it("uses stored account translations without inventing missing names", () => {
     const account = { account_name: "Petty Cash", account_name_ku: "کاشی بچووک", account_name_ar: null };
     expect(accountingAccountName(account, "KU")).toBe("کاشی بچووک");

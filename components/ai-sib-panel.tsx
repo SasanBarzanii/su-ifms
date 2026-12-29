@@ -7,13 +7,13 @@ import { moduleLabel } from "@/src/lib/workspace-navigation";
 import { AI_MODULES,type AiModuleId,type AiLanguage } from "@/src/lib/ai-sib/catalog";
 import { aiCopy } from "@/src/lib/ai-sib/copy";
 import { localizedFactLabel } from "@/src/lib/ai-sib/fact-copy";
-import { containsObviousSensitiveText,parseJournalProposal,MAX_QUESTION_CHARS,type AiCapacity,type AiTurn,type JournalProposal } from "@/src/lib/ai-sib/contract";
+import { containsObviousSensitiveText,parseJournalProposal,MAX_QUESTION_CHARS,type AiTurn,type JournalProposal } from "@/src/lib/ai-sib/contract";
 import { checkPendingAiProposal,setPendingAiProposal,type PendingAiProposal } from "@/src/lib/ai-sib/pending-proposal";
+import { AiClientError,aiClientErrorCode,requestAiAnswer,type AiErrorCode,type AiSibStatus } from "@/src/lib/ai-sib/client";
 
-export type AiSibStatus={enabled:true;actorId:string;model:string;capacity:AiCapacity;modules:AiModuleId[];dataMode?:"synthetic"|"live"};
 type Source={module:AiModuleId;policyAvailability:string;policies:{key:string;scope?:string;state:string;version?:number;effective_from?:string;effective_to?:string|null}[];facts:{label:string;state:string;count?:number}[];records?:{reference:string;kind:string;state:string}[]};
 type Result={answer:string;requestId:string;effectiveDate:string;actorId:string;routingMethod?:string;officialIdentity?:{name:string;role:string;institution:string;system:string;motto:string}|null;workflowControls?:string[];workflowConflict?:boolean;proposal:JournalProposal|null;fingerprint:string|null;proposalUnavailable:boolean;sources:Source[];modules:AiModuleId[]};
-type ChatItem={id:number;question:string;result?:Result;error?:string};
+type ChatItem={id:number;question:string;result?:Result;error?:AiErrorCode};
 const today=()=>{const x=new Date();return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0");};
 function label(id:AiModuleId,language:AiLanguage){
   const extra={budget:{EN:"Budget Management",KU:"بەڕێوەبردنی بودجە",AR:"إدارة الموازنة"},assets:{EN:"Fixed Assets",KU:"سامانە جێگیرەکان",AR:"الأصول الثابتة"},currencies:{EN:"Currencies & Exchange Rates",KU:"دراو و نرخی ئاڵوگۆڕ",AR:"العملات وأسعار الصرف"}} as const;
@@ -24,45 +24,43 @@ function label(id:AiModuleId,language:AiLanguage){
 
 export default function AiSibPanel({status,active}:{status:AiSibStatus;active:boolean}){
  const language=useBrandLanguage(),t=aiCopy[language],router=useRouter();
- const [question,setQuestion]=useState(""),[ack,setAck]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ const [question,setQuestion]=useState(""),[ack,setAck]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState<AiErrorCode|"policyChanged"|null>(null);
  const [items,setItems]=useState<ChatItem[]>([]);
  const request=useRef<AbortController|null>(null),generation=useRef(0),sequence=useRef(0),last=useRef<HTMLDivElement|null>(null);
  useEffect(()=>()=>request.current?.abort(),[]);
  useEffect(()=>{if(active&&items.length)last.current?.scrollIntoView({block:"nearest",behavior:"smooth"});},[active,items.length,busy]);
  function clear(){
-   generation.current++;request.current?.abort();request.current=null;setBusy(false);setItems([]);setQuestion("");setError("");
+   generation.current++;request.current?.abort();request.current=null;setBusy(false);setItems([]);setQuestion("");setError(null);
  }
  async function ask(e:FormEvent){
   e.preventDefault();
   const written=question.trim();
   if(busy||!ack||!written)return;
-  if(containsObviousSensitiveText(written)){setError(t.errors.invalid_request);return;}
+  if(containsObviousSensitiveText(written)){setError("invalid_request");return;}
   const history:AiTurn[]=items.filter(x=>x.result).map(x=>({role:"user" as const,text:x.question})).slice(-2).map(x=>({...x,text:x.text.slice(0,1200)})).filter(x=>!containsObviousSensitiveText(x.text));
   const id=++sequence.current,current=++generation.current,controller=new AbortController();
   request.current?.abort();request.current=controller;
-  setBusy(true);setError("");setItems(prev=>[...prev.slice(-11),{id,question:written}]);setQuestion("");
+  setBusy(true);setError(null);setItems(prev=>[...prev.slice(-11),{id,question:written}]);setQuestion("");
   try{
-   const response=await fetch("/api/ai-sib",{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",signal:controller.signal,
-    body:JSON.stringify({autoRoute:true,question:written,effectiveDate:today(),language,...(status.dataMode==="live"?{dataAcknowledgement:true}:{syntheticAcknowledgement:true}),history})});
-   const data=await response.json();
+   const data=await requestAiAnswer({autoRoute:true,question:written,effectiveDate:today(),language,...(status.dataMode==="live"?{dataAcknowledgement:true}:{syntheticAcknowledgement:true}),history},controller.signal);
    if(generation.current!==current||controller.signal.aborted)return;
-   if(!response.ok)throw Error(t.errors[data.error as keyof typeof t.errors]??t.errors.unavailable);
-   if(typeof data.answer!=="string"||data.actorId!==status.actorId||!Array.isArray(data.modules)||data.modules.some((m:unknown)=>!status.modules.includes(m as AiModuleId)))throw Error(t.errors.invalid_response);
+   if(typeof data.answer!=="string"||typeof data.requestId!=="string"||typeof data.effectiveDate!=="string"||data.actorId!==status.actorId||!Array.isArray(data.modules)||data.modules.some((m:unknown)=>!status.modules.includes(m as AiModuleId)))throw new AiClientError("invalid_response");
    const proposal=parseJournalProposal(data.journalProposal),fingerprint=typeof data.proposalFingerprint==="string"&&/^[a-f0-9]{64}$/.test(data.proposalFingerprint)?data.proposalFingerprint:null;
-   const result:Result={answer:data.answer,requestId:data.requestId,effectiveDate:data.effectiveDate,actorId:data.actorId,modules:data.modules,routingMethod:typeof data.routingMethod==="string"?data.routingMethod:undefined,officialIdentity:data.officialIdentity&&typeof data.officialIdentity.name==="string"&&typeof data.officialIdentity.role==="string"&&typeof data.officialIdentity.institution==="string"&&typeof data.officialIdentity.system==="string"&&typeof data.officialIdentity.motto==="string"?data.officialIdentity:null,workflowControls:Array.isArray(data.workflowControls)?data.workflowControls.filter((x:unknown)=>typeof x==="string"):[],workflowConflict:data.workflowConflict===true,
+   const identity=data.officialIdentity&&typeof data.officialIdentity==="object"&&!Array.isArray(data.officialIdentity)?data.officialIdentity as Record<string,unknown>:null;
+   const result:Result={answer:data.answer,requestId:data.requestId,effectiveDate:data.effectiveDate,actorId:data.actorId,modules:data.modules as AiModuleId[],routingMethod:typeof data.routingMethod==="string"?data.routingMethod:undefined,officialIdentity:identity&&typeof identity.name==="string"&&typeof identity.role==="string"&&typeof identity.institution==="string"&&typeof identity.system==="string"&&typeof identity.motto==="string"?{name:identity.name,role:identity.role,institution:identity.institution,system:identity.system,motto:identity.motto}:null,workflowControls:Array.isArray(data.workflowControls)?data.workflowControls.filter((x:unknown)=>typeof x==="string"):[],workflowConflict:data.workflowConflict===true,
       proposal:proposal&&fingerprint?proposal:null,fingerprint,proposalUnavailable:data.proposalUnavailable===true,sources:Array.isArray(data.sources)?data.sources:[]};
    setItems(prev=>prev.map(item=>item.id===id?{...item,result}:item));
-  }catch(err){if(!controller.signal.aborted&&generation.current===current)setItems(prev=>prev.map(item=>item.id===id?{...item,error:err instanceof Error?err.message:t.errors.unavailable}:item));}
+  }catch(err){if(!controller.signal.aborted&&generation.current===current)setItems(prev=>prev.map(item=>item.id===id?{...item,error:aiClientErrorCode(err)}:item));}
   finally{if(generation.current===current){setBusy(false);request.current=null;}}
  }
  async function review(result:Result){
   if(!result.proposal||!result.fingerprint||busy)return;
   const pending:PendingAiProposal={proposal:result.proposal,actorId:result.actorId,modules:result.modules,fingerprint:result.fingerprint,effectiveDate:result.effectiveDate};
-  const current=++generation.current;setBusy(true);setError("");
+  const current=++generation.current;setBusy(true);setError(null);
   const valid=await checkPendingAiProposal(pending);
   if(generation.current!==current)return;
   setBusy(false);
-  if(!valid){setError(t.policyChanged);return;}
+  if(!valid){setError("policyChanged");return;}
   setPendingAiProposal(pending);router.push("/journal-entries/new");
  }
  const stateLabel=(s:string)=>s==="approved_effective"?t.configured:s==="not_configured"?t.missing:s==="too_large"?t.large:s==="authoritative_ledger"?t.ledger:t.withheld;
@@ -78,7 +76,7 @@ export default function AiSibPanel({status,active}:{status:AiSibStatus;active:bo
      {!items.length&&<div className="py-7 text-center sm:py-12"><h3 className="text-xl font-semibold text-[#10294b]">{t.welcome}</h3><p className="mx-auto mt-3 max-w-lg text-sm text-slate-600">{t.chatIntro}</p></div>}
      {items.map(item=><div key={item.id} className="space-y-3">
        <div className="ms-auto max-w-[88%] whitespace-pre-wrap break-words rounded-2xl bg-[#10294b] px-4 py-3 text-sm leading-6 text-white">{item.question}</div>
-       {item.error?<p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">{item.error}</p>:item.result?<article className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
+       {item.error?<p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">{t.errors[item.error]}</p>:item.result?<article className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
          <div className="flex items-center gap-2 text-xs font-semibold text-[#10294b]"><span aria-hidden="true" className="rounded bg-[#e4c66e] px-2 py-1">AI</span>{t.title}</div>
          <p className="whitespace-pre-wrap break-words text-sm leading-7">{item.result.answer.split(/(\*\*[^*\n]+\*\*)/g).map((part,index)=>part.startsWith("**")&&part.endsWith("**")?<strong key={index}>{part.slice(2,-2)}</strong>:part)}</p>
          {item.result.officialIdentity&&<div className="rounded-xl border border-[#d7c285] bg-white p-4"><h4 className="font-semibold text-[#10294b]">{t.identityTitle}</h4><p className="mt-2 font-semibold"><bdi>{item.result.officialIdentity.name}</bdi></p><p className="text-sm text-slate-600">{item.result.officialIdentity.role}</p><p className="mt-2 text-sm">{item.result.officialIdentity.institution} · {item.result.officialIdentity.system}</p><p className="mt-2 text-sm font-medium text-[#8a6b24]">{item.result.officialIdentity.motto}</p></div>}
@@ -112,7 +110,7 @@ export default function AiSibPanel({status,active}:{status:AiSibStatus;active:bo
       <textarea id="ai-sib-question" rows={3} required maxLength={MAX_QUESTION_CHARS} disabled={busy} value={question} onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(!busy&&ack&&question.trim())e.currentTarget.form?.requestSubmit();}}} placeholder={t.chatPlaceholder} className="w-full min-w-0 rounded-xl border border-slate-300 p-3 text-sm focus:border-[#a48b45] focus:outline-none" />
       <button disabled={!ack||busy||!question.trim()} className="min-h-12 shrink-0 rounded-xl bg-[#10294b] px-5 py-3 text-sm font-semibold text-white disabled:opacity-40">{busy?t.thinking:t.ask}</button>
     </div>
-    {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
+    {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error==="policyChanged"?t.policyChanged:t.errors[error]}</p>}
    </form>
  </section>;
 }

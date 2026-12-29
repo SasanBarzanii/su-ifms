@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 
 const { createClientMock, requirePermissionMock, queryMock } = vi.hoisted(() => {
   const query: Record<string, ReturnType<typeof vi.fn>> = {};
-  for (const method of ["from", "select", "eq", "or", "order", "range"]) {
+  for (const method of ["from", "select", "eq", "neq", "or", "order", "range"]) {
     query[method] = vi.fn();
   }
   return {
@@ -16,7 +16,7 @@ const { createClientMock, requirePermissionMock, queryMock } = vi.hoisted(() => 
 vi.mock("@/src/lib/supabase-server", () => ({ createClient: createClientMock }));
 vi.mock("@/src/lib/authorization", () => ({ requirePermission: requirePermissionMock }));
 
-import { GET, PATCH } from "@/app/api/chart-of-accounts/route";
+import { GET, PATCH, POST } from "@/app/api/chart-of-accounts/route";
 
 describe("Chart of Accounts paginated API", () => {
   beforeEach(() => {
@@ -26,6 +26,7 @@ describe("Chart of Accounts paginated API", () => {
     queryMock.from.mockReturnValue(queryMock);
     queryMock.select.mockReturnValue(queryMock);
     queryMock.eq.mockReturnValue(queryMock);
+    queryMock.neq.mockReturnValue(queryMock);
     queryMock.or.mockReturnValue(queryMock);
     queryMock.order.mockReturnValue(queryMock);
     queryMock.range.mockResolvedValue({
@@ -59,6 +60,25 @@ describe("Chart of Accounts paginated API", () => {
     expect(queryMock.eq).toHaveBeenCalledWith("is_active", true);
     expect(queryMock.range).toHaveBeenCalledWith(75, 149);
     expect(body).toMatchObject({ count: 151, page: 2, pageSize: 75, hasMore: true });
+  });
+
+  it("searches all eligible same-type parents in bounded pages including translated names", async () => {
+    const response = await GET(new NextRequest(
+      "http://localhost/api/chart-of-accounts?scope=parents&q=5500&type=asset&page=51&page_size=100&exclude_id=11111111-1111-4111-8111-111111111111"
+    ));
+    expect(response.status).toBe(200);
+    expect(queryMock.eq).toHaveBeenCalledWith("is_active", true);
+    expect(queryMock.eq).toHaveBeenCalledWith("is_postable", false);
+    expect(queryMock.neq).toHaveBeenCalledWith("id", "11111111-1111-4111-8111-111111111111");
+    expect(queryMock.eq).toHaveBeenCalledWith("account_type", "asset");
+    expect(queryMock.or).toHaveBeenCalledWith("account_code.ilike.%5500%,account_name.ilike.%5500%,account_name_ku.ilike.%5500%,account_name_ar.ilike.%5500%");
+    expect(queryMock.range).toHaveBeenCalledWith(5000, 5099);
+  });
+
+  it("supplies parent labels for the register without fetching the entire parent selector", async () => {
+    await GET(new NextRequest("http://localhost/api/chart-of-accounts"));
+    expect(queryMock.select).toHaveBeenCalledWith(expect.stringContaining("parent:chart_of_accounts!chart_of_accounts_parent_id_fkey"), { count: "exact" });
+    expect(queryMock.from).toHaveBeenCalledTimes(1);
   });
 
   it.each(["page=0", "page=-1", "page=1.5", "page=100001", "page_size=0", "page_size=101"]) (
@@ -98,7 +118,6 @@ describe("Chart of Accounts historical classification", () => {
     createClientMock.mockResolvedValueOnce({
       from: vi.fn()
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ maybeSingle: () => ({ data: existingAccount }) }) }) })
-        .mockReturnValueOnce({ select: () => ({ data: [existingAccount] }) })
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ data: [] }) }) })
         .mockReturnValueOnce({ update: () => updateQuery }),
     });
@@ -112,5 +131,54 @@ describe("Chart of Accounts historical classification", () => {
     expect(await response.json()).toEqual({
       error: "An account used in posted journals cannot change code, type, normal balance, parent or posting eligibility.",
     });
+  });
+});
+
+
+describe("Chart of Accounts targeted parent hierarchy validation", () => {
+  const parentId = "55555555-5555-4555-8555-555555555555";
+  const rootId = "66666666-6666-4666-8666-666666666666";
+  const childId = "77777777-7777-4777-8777-777777777777";
+  function account(id: string, parent_id: string | null) {
+    return { id, parent_id, account_type: "asset", normal_balance: "debit", is_active: true, is_postable: false };
+  }
+  function queryFor(data: object | null) {
+    const eq = vi.fn().mockReturnValue({ maybeSingle: vi.fn().mockResolvedValue({ data, error: null }) });
+    return { select: vi.fn().mockReturnValue({ eq }), eq };
+  }
+
+  it("creates a child under a parent outside the first 5,000 rows with only targeted lookups", async () => {
+    const parent = queryFor(account(parentId, rootId));
+    const root = queryFor(account(rootId, null));
+    const insert = vi.fn().mockReturnValue({ select: () => ({ single: async () => ({ data: { id: childId }, error: null }) }) });
+    const from = vi.fn().mockReturnValueOnce(parent).mockReturnValueOnce(root).mockReturnValueOnce({ insert });
+    requirePermissionMock.mockResolvedValueOnce(true);
+    createClientMock.mockResolvedValueOnce({ from });
+    const response = await POST(new NextRequest("http://localhost/api/chart-of-accounts", {
+      method: "POST",
+      body: JSON.stringify({ account_code: "5501", account_name: "Child beyond selector limit", account_type: "asset", normal_balance: "debit", parent_id: parentId, is_active: true, is_postable: true }),
+    }));
+    expect(response.status).toBe(201);
+    expect(parent.eq).toHaveBeenCalledWith("id", parentId);
+    expect(root.eq).toHaveBeenCalledWith("id", rootId);
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ parent_id: parentId }));
+    expect(from).toHaveBeenCalledTimes(3);
+  });
+
+  it("retains cycle rejection when the proposed parent is a descendant in a large hierarchy", async () => {
+    const child = queryFor(account(childId, null));
+    const parent = queryFor(account(parentId, childId));
+    const root = queryFor(account(childId, null));
+    const from = vi.fn().mockReturnValueOnce(child).mockReturnValueOnce(parent).mockReturnValueOnce(root);
+    requirePermissionMock.mockResolvedValueOnce(true);
+    createClientMock.mockResolvedValueOnce({ from });
+    const response = await PATCH(new NextRequest("http://localhost/api/chart-of-accounts", {
+      method: "PATCH",
+      body: JSON.stringify({ id: childId, parent_id: parentId }),
+    }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "The selected parent would create a circular account hierarchy." });
+    expect(parent.eq).toHaveBeenCalledWith("id", parentId);
+    expect(root.eq).toHaveBeenCalledWith("id", childId);
   });
 });

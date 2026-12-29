@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { checkPendingAiProposal,takePendingAiProposal,type PendingAiProposal } from "@/src/lib/ai-sib/pending-proposal";
 import { aiCopy } from "@/src/lib/ai-sib/copy";
+import { getJournalDraftTotals, parseJournalDraftAmount } from "@/src/lib/journal-entry-validation";
 
 type Account = {
   id: string;
@@ -38,13 +39,6 @@ function localDate() {
   const day = String(now.getDate()).padStart(2, "0");
 
   return `${year}-${month}-${day}`;
-}
-
-function money(value: number) {
-  return new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
 }
 
 export default function NewJournalEntryPage() {
@@ -114,19 +108,7 @@ export default function NewJournalEntryPage() {
     return () => window.clearTimeout(timeoutId);
   }, []);
 
-  const totalDebit = lines.reduce(
-    (sum, line) => sum + (Number(line.debit) || 0),
-    0
-  );
-
-  const totalCredit = lines.reduce(
-    (sum, line) => sum + (Number(line.credit) || 0),
-    0
-  );
-
-  const balanced =
-    totalDebit > 0 &&
-    Math.round(totalDebit * 100) === Math.round(totalCredit * 100);
+  const { totalDebit, totalCredit, balanced } = getJournalDraftTotals(lines);
 
   function updateLine(
     id: number,
@@ -173,45 +155,34 @@ export default function NewJournalEntryPage() {
       return;
     }
 
-    if (!balanced) {
-      setError(
-        "Total debit and total credit must be equal and greater than zero."
-      );
-      return;
-    }
-
+    const draftLines = [];
     for (const line of lines) {
-      const debit = Number(line.debit) || 0;
-      const credit = Number(line.credit) || 0;
+      const debit = parseJournalDraftAmount(line.debit);
+      const credit = parseJournalDraftAmount(line.credit);
 
       if (!line.account_id) {
         setError("Please select an account for every journal line.");
         return;
       }
-
-      if (
-        (debit > 0 && credit > 0) ||
-        (debit === 0 && credit === 0) ||
-        debit < 0 ||
-        credit < 0
-      ) {
-        setError(
-          "Each line must contain either a positive debit or a positive credit, not both."
-        );
+      if (debit === null || credit === null) {
+        setError("Amounts must be valid, exactly representable numbers with no more than two decimal places.");
         return;
       }
-
-      if (
-        !Number.isFinite(debit) ||
-        !Number.isFinite(credit) ||
-        !/^\d+(\.\d{1,2})?$/.test(line.debit || "0") ||
-        !/^\d+(\.\d{1,2})?$/.test(line.credit || "0")
-      ) {
-        setError(
-          "Amounts must be valid numbers with no more than two decimal places."
-        );
+      if ((debit.cents === "0") === (credit.cents === "0")) {
+        setError("Each line must contain either a positive debit or a positive credit, not both.");
         return;
       }
+      draftLines.push({
+        account_id: line.account_id,
+        description: line.description.trim() || null,
+        debit: debit.decimal,
+        credit: credit.decimal,
+      });
+    }
+
+    if (!balanced) {
+      setError("Total debit and total credit must be equal and greater than zero.");
+      return;
     }
 
     setSaving(true);
@@ -225,12 +196,7 @@ export default function NewJournalEntryPage() {
         description: description.trim(),
         reference_number: reference.trim() || null,
         accounting_period_id: periodId || null,
-        lines: lines.map((line) => ({
-          account_id: line.account_id,
-          description: line.description.trim() || null,
-          debit: Number(line.debit) || 0,
-          credit: Number(line.credit) || 0,
-        })),
+        lines: draftLines,
       });
       if (pendingRequest.current?.fingerprint !== payload) {
         pendingRequest.current = { fingerprint: payload, key: crypto.randomUUID() };
@@ -470,9 +436,8 @@ export default function NewJournalEntryPage() {
                             {t("Debit")}
                           </span>
                           <input
-                            type="number"
-                            min="0"
-                            step="0.01"
+                            type="text"
+                            inputMode="decimal"
                             value={line.debit}
                             onChange={(e) =>
                               updateLine(line.id, "debit", e.target.value)
@@ -487,9 +452,8 @@ export default function NewJournalEntryPage() {
                             {t("Credit")}
                           </span>
                           <input
-                            type="number"
-                            min="0"
-                            step="0.01"
+                            type="text"
+                            inputMode="decimal"
                             value={line.credit}
                             onChange={(e) =>
                               updateLine(line.id, "credit", e.target.value)
@@ -509,14 +473,14 @@ export default function NewJournalEntryPage() {
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <p className="text-sm text-slate-500">{t("Total Debit")}</p>
                 <p className="mt-2 text-2xl font-bold text-[#10294b]">
-                  {money(totalDebit)}
+                  {totalDebit ?? "—"}
                 </p>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <p className="text-sm text-slate-500">{t("Total Credit")}</p>
                 <p className="mt-2 text-2xl font-bold text-[#10294b]">
-                  {money(totalCredit)}
+                  {totalCredit ?? "—"}
                 </p>
               </div>
             </section>
@@ -529,8 +493,10 @@ export default function NewJournalEntryPage() {
               }`}
             >
               {balanced
-                ? "✓ Journal entry is balanced."
-                : t("Journal entry is not balanced yet. Debit and credit totals must match.")}
+                ? t("✓ Journal entry is balanced.")
+                : totalDebit === null || totalCredit === null
+                  ? t("Amounts must be valid, exactly representable numbers with no more than two decimal places.")
+                  : t("Journal entry is not balanced yet. Debit and credit totals must match.")}
             </div>
 
             {error && (

@@ -5,7 +5,7 @@ const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{
 export async function POST(request:Request){
  try{
   if(!(await requirePermission("attendance","correct")))return NextResponse.json({error:"You do not have permission to request attendance corrections."},{status:403});
-  let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
+  let b:Record<string,unknown>;try{b=await request.json();if(!b||typeof b!=="object"||Array.isArray(b))throw new Error("Invalid request body.");}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   if(!uuid(b.record_id)||typeof b.proposed_status!=="string"||!b.proposed_status.trim()||!Array.isArray(b.proposed_sessions)||
    typeof b.reason!=="string"||!b.reason.trim()||b.reason.length>2000||
    !(b.proposed_notes===undefined||b.proposed_notes===null||typeof b.proposed_notes==="string"&&b.proposed_notes.length<=2000))

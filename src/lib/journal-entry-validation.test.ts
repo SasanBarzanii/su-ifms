@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   formatMonetaryAmount,
   formatMonetaryTotal,
+  getJournalDraftTotals,
+  parseJournalDraftAmount,
   isIsoDateWithinPeriod,
   validateAccountingPeriod,
   validateJournalAccounts,
@@ -77,6 +79,41 @@ function validBody(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+describe("journal draft exact totals", () => {
+  it("agrees with server validation on large balanced totals composed of unequal line amounts", () => {
+    const lines = [
+      { debit: "9706433954845.56", credit: "" },
+      { debit: "9589151670551.32", credit: "0" },
+      { debit: "7424094318592.92", credit: "" },
+      { debit: "", credit: "26719679943989.80" },
+    ];
+    expect(getJournalDraftTotals(lines)).toEqual({
+      totalDebit: "26,719,679,943,989.80",
+      totalCredit: "26,719,679,943,989.80",
+      balanced: true,
+    });
+    const wireLines = lines.map(line => ({
+      account_id: ACCOUNT_A,
+      debit: parseJournalDraftAmount(line.debit)?.decimal,
+      credit: parseJournalDraftAmount(line.credit)?.decimal,
+    }));
+    expect(validateJournalEntryBody(validBody({ lines: wireLines })).error).toBeUndefined();
+    expect(getJournalDraftTotals([...lines.slice(0, 3), { debit: "", credit: "26719679943989.81" }]).balanced).toBe(false);
+  });
+
+  it("preserves exact amounts as strings and rejects unsafe or malformed inputs", () => {
+    expect(parseJournalDraftAmount("00015.2")).toEqual({ cents: "1520", decimal: "15.20" });
+    expect(parseJournalDraftAmount("")).toEqual({ cents: "0", decimal: "0.00" });
+    for (const amount of ["-1", "10.001", "2e3", "70368744177664.00", "abc"]) {
+      expect(parseJournalDraftAmount(amount)).toBeNull();
+      expect(getJournalDraftTotals([{ debit: amount, credit: "0" }])).toMatchObject({
+        totalDebit: null, totalCredit: "0.00", balanced: false,
+      });
+    }
+    expect(getJournalDraftTotals([{ debit: "", credit: "" }]).balanced).toBe(false);
+  });
+});
 
 describe("validateJournalEntryBody", () => {
   it("accepts balanced two-line journal entries", () => {

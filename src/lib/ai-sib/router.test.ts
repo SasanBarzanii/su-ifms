@@ -54,6 +54,49 @@ describe("Automatic authorized AI context",()=>{
   const wrong=parseAutoQuestion({...base,question:"Prepare a manual journal draft to bypass the tuition receipt workflow."})!;
   expect((await resolveAutoQuestion(provider,wrong,allowed,generate)).allowJournalProposal).toBe(false);
  });
+ it.each([
+  "How do I record a receipt against a purchase order?",
+  "How does an approved purchase requisition, receipt, invoice and budget commitment reconcile?",
+  "How do goods receipts work?",
+  "How does an academic department submit a procurement receipt?",
+  "How can a student employee record a purchase order receipt?",
+  "How is receipt PO-DEC-2 matched?",
+  "كيف أسجل إيصال استلام البضاعة؟",
+  "چۆن پسوولەی وەرگرتنی کاڵا تۆمار بکەم؟"
+ ])("routes explicit procurement receipt context without unrelated tuition: %s",async(question)=>{
+  const allowed=authorizedAiModules(["procurement.view","tuition.view","student_finance.view","budget.view","expenses.view","dashboard.view"]);
+  const q=parseAutoQuestion({...base,question})!;
+  const model=vi.fn().mockResolvedValue({modules:["tuition"],intent:"guidance"});
+  const selected=await resolveAutoQuestion(provider,q,allowed,model);
+  expect(selected.modules).toContain("procurement");expect(selected.modules).not.toContain("tuition");
+  expect(selected.routingMethod).toBe("local");
+  expect(JSON.parse(model.mock.calls[0][2]).authorized.map((m:{id:string})=>m.id)).not.toContain("tuition");
+  const fallback=await resolveAutoQuestion(provider,q,allowed,vi.fn().mockRejectedValue(Error("quota")));
+  expect(fallback.modules).toContain("procurement");expect(fallback.modules).not.toContain("tuition");
+ });
+ it("preserves explicit procurement when the model only selects another eligible module",async()=>{
+  const generate=vi.fn().mockResolvedValue({modules:["budget"],intent:"guidance"});
+  const r=await resolveAutoQuestion(provider,parseAutoQuestion({...base,question:"How does a purchase order receipt reconcile with the budget?"})!,authorizedAiModules(["procurement.view","budget.view","tuition.view","student_finance.view"]),generate);
+  expect(r.modules).toEqual(["procurement","budget"]);
+ });
+ it("keeps Tuition context for explicit student fee and true cross-module questions",async()=>{
+  const allowed=authorizedAiModules(["procurement.view","tuition.view","student_finance.view"]);
+  const generate=vi.fn().mockResolvedValueOnce({modules:["tuition"],intent:"guidance"}).mockResolvedValueOnce({modules:["tuition"],intent:"guidance"});
+  const tuition=await resolveAutoQuestion(provider,parseAutoQuestion({...base,question:"How do I issue a tuition receipt?"})!,allowed,generate);
+  expect(tuition.modules).toEqual(["tuition"]);
+  const both=await resolveAutoQuestion(provider,parseAutoQuestion({...base,question:"Compare a student fee receipt with a goods receipt in procurement."})!,allowed,generate);
+  expect(both.modules).toEqual(["procurement","tuition"]);
+ });
+ it("never substitutes unrelated Tuition when Procurement is unauthorized",async()=>{
+  const generate=vi.fn().mockResolvedValue({modules:["students"],intent:"guidance"});
+  const r=await resolveAutoQuestion(provider,parseAutoQuestion({...base,question:"How does a goods receipt work?"})!,authorizedAiModules(["tuition.view","student_finance.view"]),generate);
+  expect(r.modules).toEqual([]);expect(r.allowJournalProposal).toBe(false);
+ });
+ it("rejects a malformed date in direct automatic routing before any model call",async()=>{
+  const generate=vi.fn();
+  await expect(resolveAutoQuestion(provider,parseAutoQuestion({...base,question:"What policy applied on 12-11-2026?"})!,authorizedAiModules(["hr.view"]),generate)).rejects.toThrow("ambiguous_date");
+  expect(generate).not.toHaveBeenCalled();
+ });
  it("uses bounded local retrieval if routing is unavailable; it does not enable manual proposals",async()=>{
   const r=await resolveAutoQuestion(provider,parseAutoQuestion({...base,question:"كيف أحسب الرواتب والحضور؟"})!,authorizedAiModules(["payroll.view","attendance.view","hr.view"]),vi.fn().mockRejectedValue(Error("quota")));
   expect(r.modules).toEqual(expect.arrayContaining(["payroll","attendance"]));expect(r.allowJournalProposal).toBe(false);

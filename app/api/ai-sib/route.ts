@@ -6,7 +6,7 @@ import { boundedText, containsObviousSensitiveText, MAX_ANSWER_CHARS, parseQuest
 import { AiProviderError, aiOriginAllowed, generateAiResponse, pilotAllowsUser, pilotProvider } from "@/src/lib/ai-sib/provider";
 import { contradictsWorkflow,workflowControls } from "@/src/lib/ai-sib/workflow-guardrails";
 import { aiCopy } from "@/src/lib/ai-sib/copy";
-import { explicitQuestionDates } from "@/src/lib/ai-sib/question-date";
+import { AmbiguousQuestionDateError, resolveQuestionDate } from "@/src/lib/ai-sib/question-date";
 import { resolveAutoQuestion } from "@/src/lib/ai-sib/router";
 import { getContext, getJournalOptions, makeJournalProposal, modelContext, proposalFingerprint } from "@/src/lib/ai-sib/context";
 
@@ -45,16 +45,17 @@ export async function POST(request:Request){
     const mode=provider.dataMode??"synthetic";
     const auto=parseAutoQuestion(body,mode),manual=auto?null:parseQuestion(body,mode);
     if(!auto&&!manual)return fail("invalid_request",400);
-    if(auto){const date=explicitQuestionDates(auto.question);if(date.invalid||date.dates.length>1)return fail("ambiguous_date",400);}
+    const requestQuestion=auto??manual!;
+    const effectiveDate=resolveQuestionDate(requestQuestion.question,requestQuestion.effectiveDate,requestQuestion.history.filter(t=>t.role==="user").map(t=>t.text));
     const modules=authorizedAiModules(actor.permissions);
     if(!modules.length||manual?.modules.some(id=>!modules.some(m=>m.id===id))||(manual?.allowJournalProposal&&!canPrepareJournalProposal(actor.permissions)))return fail("forbidden",403);
     const db=await createClient();
     const reservation=auto
-      ?await db.rpc("ai_sib_begin_auto",{p_on_date:auto.effectiveDate,p_profile:provider.profile})
-      :await db.rpc("ai_sib_reserve",{p_modules:manual!.modules,p_on_date:manual!.effectiveDate,p_profile:provider.profile});
+      ?await db.rpc("ai_sib_begin_auto",{p_on_date:effectiveDate,p_profile:provider.profile})
+      :await db.rpc("ai_sib_reserve",{p_modules:manual!.modules,p_on_date:effectiveDate,p_profile:provider.profile});
     const {data:requestId,error:reservationError}=reservation;
     if(reservationError||typeof requestId!=="string")return fail(reservationError?.code==="42501"?"forbidden":reservationError?.code==="P0001"?"quota":"unavailable",reservationError?.code==="42501"?403:reservationError?.code==="P0001"?429:503);
-    const question=auto?await resolveAutoQuestion(provider,auto,modules):manual!;
+    const question=auto?await resolveAutoQuestion(provider,auto,modules):{...manual!,effectiveDate};
     if(auto){
       const routed=await db.rpc("ai_sib_record_route",{p_request_id:requestId,p_modules:question.modules,p_on_date:question.effectiveDate});
       if(routed.error||routed.data!==true)return fail(routed.error?.code==="42501"?"forbidden":"unavailable",routed.error?.code==="42501"?403:503);
@@ -129,6 +130,7 @@ export async function POST(request:Request){
       actorId:actor.userId,modules:question.modules,officialIdentity,workflowControls:workflowControls(question.modules,question.language),workflowConflict,routingMethod:"routingMethod" in question?question.routingMethod:"manual",journalProposal:proposal,proposalFingerprint:proposal?fingerprint:null,proposalUnavailable:result.journal_proposal!=null&&!proposal
     },{headers});
   }catch(error){
+    if(error instanceof AmbiguousQuestionDateError)return fail("ambiguous_date",400);
     if(error instanceof AiProviderError)return fail(error.code==="rate_limit"?"quota":error.code,error.code==="rate_limit"?429:503);
     return fail("unavailable",503);
   }
