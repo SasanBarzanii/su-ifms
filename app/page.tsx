@@ -7,7 +7,10 @@ import BudgetWorkflowPanel from "@/components/budget-workflow-panel";
 import PayrollPanel from "@/components/payroll-panel";
 
 import SourceJournalsPanel from "@/components/source-journals-panel";
-import { useState } from "react";
+import { useEffect,useState } from "react";
+import AiSibPanel,{type AiSibStatus} from "@/components/ai-sib-panel";
+import { readCapacity } from "@/src/lib/ai-sib/contract";
+import { AI_MODULES } from "@/src/lib/ai-sib/catalog";
 import { AuthorizationStatus, useWorkspaceAuthorization } from "@/components/workspace-authorization";
 import Link from "next/link";
 import LogoutButton from "@/components/logout-button";
@@ -38,6 +41,7 @@ import GeneralLedgerPanel from "@/components/general-ledger-panel";
 
 const modules = [
   { name: "Executive Dashboard", icon: "◫", group: "OVERVIEW" },
+  { name: "AI-S.I.B", icon: "✦", group: "OVERVIEW" },
   { name: "General Ledger", icon: "▤", group: "FINANCE" },
   { name: "Journal Entries", icon: "≡", group: "FINANCE" },
   { name: "Accounting Periods", icon: "◷", group: "FINANCE" },
@@ -78,6 +82,23 @@ export default function Home() {
   const { authorization, retry } = useWorkspaceAuthorization();
   const permissions = authorization.status === "ready" ? authorization.identity.permissions : null;
 
+  const [aiStatus,setAiStatus]=useState<AiSibStatus|null>(null);
+  const aiActor=authorization.status==="ready"?authorization.identity.userId:null;
+  const aiPermitted=permissions?.includes("ai_sib.use")??false;
+  useEffect(()=>{
+    if(!aiActor||!aiPermitted)return;
+    const controller=new AbortController();
+    void fetch("/api/ai-sib",{cache:"no-store",signal:controller.signal}).then(async response=>{
+      const data=await response.json();
+      if(controller.signal.aborted)return;
+      const capacity=readCapacity(data.capacity);
+      const allowed=Array.isArray(data.modules)?AI_MODULES.filter(m=>data.modules.includes(m.id)).map(m=>m.id):[];
+      if(response.ok&&data.enabled===true&&data.actorId===aiActor&&capacity&&allowed.length)setAiStatus({...data,capacity,modules:allowed});
+      else setAiStatus(null);
+    }).catch(()=>{if(!controller.signal.aborted)setAiStatus(null);});
+    return ()=>controller.abort();
+  },[aiActor,aiPermitted]);
+  const visibleAi=aiPermitted&&aiActor&&aiStatus?.actorId===aiActor?aiStatus:null;
   const current = translations[language];
   const moduleName = (name: string) => moduleLabel(name,language);
   const shell=(label:keyof typeof shellLabels)=>tReport(shellLabels[label],language);
@@ -87,7 +108,7 @@ export default function Home() {
     permissions === null
       ? []
       : modules.filter((item) =>
-          canAccessModule(item.name, permissions)
+          canAccessModule(item.name, permissions)&&(item.name!=="AI-S.I.B"||!!visibleAi)
         );
 
   const activeModuleIsVisible = visibleModules.some(
@@ -250,7 +271,7 @@ export default function Home() {
               </span>
             </div>
 
-            {(permissions?.includes("exchange_rates.view") ||
+            {displayedActive!=="AI-S.I.B"&&(permissions?.includes("exchange_rates.view") ||
               permissions?.includes("exchange_rates.manage")) && (
               <details className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <summary className="cursor-pointer font-semibold text-[#10294b]">
@@ -368,7 +389,8 @@ export default function Home() {
                   canViewAudit={(permissions?.includes("assets.view_audit") ?? false) && (permissions?.includes("audit.view") ?? false)}
                 />
               </div>
-             ) : displayedActive === "Human Resources" ? (
+             ) : displayedActive === "AI-S.I.B"&&visibleAi ? null
+            : displayedActive === "Human Resources" ? (
               <HumanResourcesPanel permissions={permissions ?? []} language={language as "EN" | "KU" | "AR"} />
             ) : displayedActive === "Attendance & Scheduling" ? (
               <AttendanceSchedulingPanel permissions={permissions ?? []} language={language as "EN" | "KU" | "AR"} />
@@ -382,6 +404,7 @@ export default function Home() {
               <ExecutiveDashboardPanel language={language} permissions={permissions} onNavigate={(target) => { if (canAccessModule(target, permissions)) { setActive(target); setMenuOpen(false); window.scrollTo(0, 0); } }} />
             ) : null}
 
+            {visibleAi&&<div hidden={displayedActive!=="AI-S.I.B"}><AiSibPanel key={visibleAi.actorId} status={visibleAi} active={displayedActive==="AI-S.I.B"}/></div>}
             <footer className="mt-8 border-t border-slate-200 pt-5 text-center text-xs text-slate-400">
               {shell("university")} · SU-IFMS · {shell("development")}
               <br />

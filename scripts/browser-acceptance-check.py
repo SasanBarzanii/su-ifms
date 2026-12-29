@@ -1,7 +1,7 @@
 """Browser regression against the authenticated, disposable CI application.
 
-Only the deliberately delayed/failed register requests in these scenarios
-are intercepted. Real sign-in, access control, shell navigation and UI
+Deliberately delayed/failed register requests and the synthetic AI model
+response in these scenarios are intercepted. Real sign-in, access control, shell navigation and UI
 rendering use the same isolated Supabase and Next.js stack as HTTP acceptance.
 No external URLs, live deployment, or real credentials are accepted.
 """
@@ -70,6 +70,7 @@ async def run():
         page = await context.new_page()
         page.set_default_timeout(45_000)
         writes = []
+        ai_requests = []
         delayed = {key: asyncio.Event() for key in ("budget", "student", "rate")}
         route_errors = []
 
@@ -79,7 +80,19 @@ async def run():
             query = {key: values[0] for key, values in parse_qs(parsed.query).items()}
             is_delayed = False
             try:
-                if parsed.path == "/api/budget/accounts":
+                if parsed.path == "/api/ai-sib" and req.method == "POST":
+                    # Never send the synthetic model question outside the test.
+                    body = req.post_data_json
+                    ai_requests.append(body)
+                    if len(ai_requests) > 1:
+                        await route.fulfill(status=429, json={"error": "quota"})
+                    else:
+                        status = await page.request.get(app + "/api/ai-sib")
+                        actor = (await status.json())["actorId"]
+                        await route.fulfill(json={"success": True, "answer": "Synthetic fixture: review the effective HR policy before proceeding.", "actorId": actor,
+                            "requestId": "synthetic-ai-request", "model": "openai/gpt-oss-120b", "effectiveDate": body["effectiveDate"], "modules":["hr"], "journalProposal": None,
+                            "sources": [{"module": "hr", "policyAvailability": "available", "policies": [{"key": "hr.options", "state": "not_configured"}], "facts": []}]})
+                elif parsed.path == "/api/budget/accounts":
                     await route.fulfill(json={"accounts": [{
                         "account_id": "account-2026", "account_code": "AC-2026",
                         "account_name": "Synthetic", "account_type": "expense",
@@ -160,6 +173,29 @@ async def run():
             await page.get_by_role("button", name="Sign in securely").click()
             await expect(page.get_by_role("button", name="Budgets & Assets", exact=True)).to_be_visible(timeout=90_000)
             print("BROWSER_LOGIN_PASS credential_denial=true outage_feedback=true real_login=true", flush=True)
+
+            # AI-S.I.B is an ordinary authenticated module, with automatic context.
+            await page.get_by_role("button", name="AI-S.I.B", exact=True).click()
+            chat = page.locator('section[aria-label="AI-S.I.B"]')
+            await expect(chat).to_be_visible()
+            await expect(chat.get_by_text("How can I help?", exact=True)).to_be_visible()
+            await expect(chat.get_by_label("Human Resources", exact=True)).to_have_count(0)
+            await chat.get_by_label("Your question", exact=True).fill("Which policy is required for this fictional employee?")
+            send = chat.get_by_role("button", name="Ask AI-S.I.B", exact=True)
+            await expect(send).to_be_disabled()
+            await chat.get_by_label(re.compile("I am using fictional examples")).check()
+            await send.click()
+            await expect(chat.get_by_text("Synthetic fixture: review the effective HR policy before proceeding.", exact=True)).to_be_visible()
+            assert ai_requests[0]["autoRoute"] is True and "modules" not in ai_requests[0] and ai_requests[0]["syntheticAcknowledgement"] is True
+            await chat.get_by_label("Your question", exact=True).fill("Another fictional question")
+            await send.click()
+            await expect(chat.get_by_role("alert")).to_be_visible()
+            await expect(chat.get_by_text("Which policy is required for this fictional employee?", exact=True)).to_be_visible()
+            await page.get_by_role("button", name="Human Resources", exact=True).click()
+            await expect(chat).to_be_hidden()
+            await page.get_by_role("button", name="AI-S.I.B", exact=True).click()
+            await expect(chat.get_by_text("Which policy is required for this fictional employee?", exact=True)).to_be_visible()
+            print("BROWSER_AI_SIB_PASS real_role_gate=true dedicated_module=true automatic_context_protocol=true conversation_history=true synthetic_model_response=true quota_message=true", flush=True)
 
             # B01/B02/B03: open the actual Budget module, not a test-only route.
             await page.get_by_role("button", name="Budgets & Assets", exact=True).click()

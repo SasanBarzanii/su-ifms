@@ -16,6 +16,11 @@ describe("workspace permission lookup", () => {
     });
   });
 
+  it("preserves the authenticated actor for a scoped AI module",async()=>{
+    const userId="abcdefab-3000-4000-8000-000000000001";
+    respond({permissions:["ai_sib.use"],userId});
+    await expect(fetchWorkspaceAuthorization()).resolves.toMatchObject({status:"ready",identity:{userId}});
+  });
   it.each([403, 429, 500, 503])("fails closed instead of claiming no permissions on HTTP %s", async (status) => {
     respond({ permissions: ["users.manage", "accounting.create"] }, status);
     await expect(fetchWorkspaceAuthorization()).resolves.toEqual({ status: "unavailable" });

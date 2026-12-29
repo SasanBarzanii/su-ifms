@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { canAccessModule, modulePermissions } from "./module-permissions";
 
+describe("AI-S.I.B module permission",()=>{
+  it("requires a separate explicit grant",()=>{
+    expect(canAccessModule("AI-S.I.B",["accounting.view"])).toBe(false);
+    expect(canAccessModule("AI-S.I.B",["ai_sib.use"])).toBe(true);
+  });
+});
 describe("Accounting Periods module permission", () => {
   it("requires accounting.view", () => {
     expect(modulePermissions["Accounting Periods"]).toEqual([
