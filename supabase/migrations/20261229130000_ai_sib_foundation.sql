@@ -17,6 +17,44 @@ ALTER TABLE private.ai_sib_request_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.ai_sib_request_events FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON private.ai_sib_request_events FROM PUBLIC,anon,authenticated,service_role;
 
+-- Technical capacity configuration is separate from institutional financial policies.
+-- Only the database operator can adjust it, after verifying the hosting plan or
+-- university server capacity. Neither an AI answer nor a client can change it.
+CREATE TABLE private.ai_sib_capacity_settings (
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ profile text NOT NULL CHECK(profile IN ('free-cloud','university-hosted')),
+ user_spacing_seconds integer NOT NULL CHECK(user_spacing_seconds BETWEEN 1 AND 120),
+ user_requests_hour integer NOT NULL CHECK(user_requests_hour BETWEEN 1 AND 1000),
+ shared_requests_minute integer NOT NULL CHECK(shared_requests_minute BETWEEN 1 AND 1000),
+ shared_requests_day integer NOT NULL CHECK(shared_requests_day BETWEEN 1 AND 100000),
+ CHECK(user_requests_hour<=shared_requests_day),
+ CHECK(profile<>'free-cloud' OR (shared_requests_minute<=10 AND shared_requests_day<=100))
+);
+INSERT INTO private.ai_sib_capacity_settings(profile,user_spacing_seconds,user_requests_hour,shared_requests_minute,shared_requests_day)
+VALUES('free-cloud',10,20,3,80);
+ALTER TABLE private.ai_sib_capacity_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.ai_sib_capacity_settings FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON private.ai_sib_capacity_settings FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION private.ai_sib_capacity_status(p_profile text)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE c private.ai_sib_capacity_settings%ROWTYPE;
+BEGIN
+ IF (SELECT auth.uid()) IS NULL OR NOT public.has_permission('ai_sib','use') THEN RAISE EXCEPTION 'AI assistance is not authorized.' USING ERRCODE='42501'; END IF;
+ SELECT * INTO c FROM private.ai_sib_capacity_settings WHERE singleton AND profile=p_profile;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ RETURN jsonb_build_object('profile',c.profile,'user_requests_hour',c.user_requests_hour,'shared_requests_day',c.shared_requests_day,
+   'user_spacing_seconds',c.user_spacing_seconds,'shared_requests_minute',c.shared_requests_minute);
+END $$;
+ALTER FUNCTION private.ai_sib_capacity_status(text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.ai_sib_capacity_status(text) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION private.ai_sib_capacity_status(text) TO authenticated;
+CREATE FUNCTION public.ai_sib_capacity_status(p_profile text) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$ SELECT private.ai_sib_capacity_status(p_profile) $$;
+REVOKE ALL ON FUNCTION public.ai_sib_capacity_status(text) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.ai_sib_capacity_status(text) TO authenticated;
+
 CREATE FUNCTION private.ai_sib_module_allowed(p_module text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=''
 AS $$
@@ -47,10 +85,10 @@ REVOKE ALL ON FUNCTION private.ai_sib_module_allowed(text) FROM PUBLIC,anon,auth
 
 -- A reservation both limits inference attempts and records the actual requesting
 -- actor, module/date and time. It cannot claim a model answer or journal posting.
-CREATE FUNCTION private.ai_sib_reserve(p_modules text[],p_on_date date)
+CREATE FUNCTION private.ai_sib_reserve(p_modules text[],p_on_date date,p_profile text)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
-DECLARE actor_id uuid:=(SELECT auth.uid()); event_id uuid; m text;
+DECLARE actor_id uuid:=(SELECT auth.uid()); event_id uuid; m text; c private.ai_sib_capacity_settings%ROWTYPE;
 BEGIN
  IF actor_id IS NULL OR NOT public.has_permission('ai_sib','use') THEN RAISE EXCEPTION 'AI assistance is not authorized.' USING ERRCODE='42501'; END IF;
  IF p_on_date IS NULL OR p_modules IS NULL OR cardinality(p_modules) NOT BETWEEN 1 AND 3 OR
@@ -63,10 +101,12 @@ BEGIN
  -- Technical pilot limits, not University business policies. Serialize globally
  -- to make the limits effective across concurrent serverless requests.
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('ai_sib_request_limit',0));
- IF EXISTS(SELECT 1 FROM private.ai_sib_request_events WHERE actor=actor_id AND requested_at>pg_catalog.clock_timestamp()-interval '10 seconds')
- OR (SELECT count(*) FROM private.ai_sib_request_events WHERE actor=actor_id AND requested_at>pg_catalog.clock_timestamp()-interval '1 hour')>=10
- OR (SELECT count(*) FROM private.ai_sib_request_events WHERE requested_at>pg_catalog.clock_timestamp()-interval '1 minute')>=3
- OR (SELECT count(*) FROM private.ai_sib_request_events WHERE requested_at>pg_catalog.clock_timestamp()-interval '24 hours')>=30 THEN
+ SELECT * INTO c FROM private.ai_sib_capacity_settings WHERE singleton AND profile=p_profile;
+ IF NOT FOUND THEN RAISE EXCEPTION 'AI hosting capacity is not configured.' USING ERRCODE='55000'; END IF;
+ IF EXISTS(SELECT 1 FROM private.ai_sib_request_events WHERE actor=actor_id AND requested_at>pg_catalog.clock_timestamp()-pg_catalog.make_interval(secs=>c.user_spacing_seconds))
+ OR (SELECT count(*) FROM private.ai_sib_request_events WHERE actor=actor_id AND requested_at>pg_catalog.clock_timestamp()-interval '1 hour')>=c.user_requests_hour
+ OR (SELECT count(*) FROM private.ai_sib_request_events WHERE requested_at>pg_catalog.clock_timestamp()-interval '1 minute')>=c.shared_requests_minute
+ OR (SELECT count(*) FROM private.ai_sib_request_events WHERE requested_at>pg_catalog.clock_timestamp()-interval '24 hours')>=c.shared_requests_day THEN
   RAISE EXCEPTION 'AI assistance pilot limit reached.' USING ERRCODE='P0001';
  END IF;
  INSERT INTO private.ai_sib_request_events(actor,modules,effective_date)
@@ -77,13 +117,13 @@ BEGIN
   jsonb_build_object('modules',p_modules,'effective_date',p_on_date));
  RETURN event_id;
 END $$;
-ALTER FUNCTION private.ai_sib_reserve(text[],date) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.ai_sib_reserve(text[],date) FROM PUBLIC,anon,service_role;
-GRANT EXECUTE ON FUNCTION private.ai_sib_reserve(text[],date) TO authenticated;
-CREATE FUNCTION public.ai_sib_reserve(p_modules text[],p_on_date date) RETURNS uuid
-LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT private.ai_sib_reserve(p_modules,p_on_date) $$;
-REVOKE ALL ON FUNCTION public.ai_sib_reserve(text[],date) FROM PUBLIC,anon,service_role;
-GRANT EXECUTE ON FUNCTION public.ai_sib_reserve(text[],date) TO authenticated;
+ALTER FUNCTION private.ai_sib_reserve(text[],date,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.ai_sib_reserve(text[],date,text) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION private.ai_sib_reserve(text[],date,text) TO authenticated;
+CREATE FUNCTION public.ai_sib_reserve(p_modules text[],p_on_date date,p_profile text DEFAULT 'free-cloud') RETURNS uuid
+LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT private.ai_sib_reserve(p_modules,p_on_date,p_profile) $$;
+REVOKE ALL ON FUNCTION public.ai_sib_reserve(text[],date,text) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.ai_sib_reserve(text[],date,text) TO authenticated;
 
 -- Return current effective institutional values only for explicitly permitted
 -- modules. Restricted policy families require the existing policy-view right.

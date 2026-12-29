@@ -37,6 +37,13 @@ BEGIN
  denied:=false;
  BEGIN PERFORM public.ai_sib_reserve(ARRAY['hr','payroll'],'2026-02-10'); EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
  IF NOT denied THEN RAISE EXCEPTION 'Unauthorized multi-module reservation allowed'; END IF;
+ IF public.ai_sib_capacity_status('free-cloud')->>'user_requests_hour'<>'20' OR public.ai_sib_capacity_status('university-hosted') IS NOT NULL THEN RAISE EXCEPTION 'Wrong AI capacity profile'; END IF;
+ denied:=false;
+ BEGIN PERFORM public.ai_sib_reserve(ARRAY['hr'],'2026-02-10','university-hosted'); EXCEPTION WHEN object_not_in_prerequisite_state THEN denied:=true; END;
+ IF NOT denied THEN RAISE EXCEPTION 'Unconfigured hosting profile reserved a request'; END IF;
+ denied:=false;
+ BEGIN UPDATE private.ai_sib_capacity_settings SET user_requests_hour=100; EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+ IF NOT denied THEN RAISE EXCEPTION 'AI user can change service capacity'; END IF;
  request_id:=public.ai_sib_reserve(ARRAY['hr'],'2026-02-10');
  IF request_id IS NULL THEN RAISE EXCEPTION 'AI reservation not recorded'; END IF;
  denied:=false;
@@ -67,9 +74,16 @@ BEGIN
  IF public.ai_sib_reserve(ARRAY['hr'],'2026-02-10') IS NULL THEN RAISE EXCEPTION 'Another user exhausted the individual quota'; END IF;
 END $independent_quota$;
 RESET ROLE;
+UPDATE private.ai_sib_capacity_settings SET profile='university-hosted',user_spacing_seconds=1,user_requests_hour=120,shared_requests_minute=60,shared_requests_day=10000;
+SET LOCAL ROLE authenticated;
+DO $configured$
+BEGIN
+ IF public.ai_sib_capacity_status('university-hosted')->>'user_requests_hour'<>'120' OR public.ai_sib_capacity_status('free-cloud') IS NOT NULL THEN RAISE EXCEPTION 'Operator-controlled hosting capacity ignored'; END IF;
+END $configured$;
+RESET ROLE;
 DO $audit$
 BEGIN
- IF has_function_privilege('anon','public.ai_sib_reserve(text[],date)','EXECUTE') OR has_function_privilege('anon','public.ai_sib_policy_context(text,date)','EXECUTE') THEN
+ IF has_function_privilege('anon','public.ai_sib_reserve(text[],date,text)','EXECUTE') OR has_function_privilege('anon','public.ai_sib_policy_context(text,date)','EXECUTE') THEN
   RAISE EXCEPTION 'Anonymous AI pilot access';
  END IF;
  IF (SELECT count(*) FROM private.ai_sib_request_events WHERE actor='abcdefab-3000-4000-8000-000000000001')<>1 THEN RAISE EXCEPTION 'Invalid request ledger count'; END IF;

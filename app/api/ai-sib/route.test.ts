@@ -36,8 +36,9 @@ describe("AI-S.I.B authenticated HTTP boundaries",()=>{
   expect(rpc).not.toHaveBeenCalled();expect(generate).not.toHaveBeenCalled();
  });
  it("returns only authorized modules and no-store status",async()=>{
+  rpc.mockResolvedValueOnce({data:{profile:"free-cloud",user_requests_hour:20,shared_requests_day:80,user_spacing_seconds:10,shared_requests_minute:3},error:null});
   const res=await GET();expect(res.headers.get("Cache-Control")).toMatch(/no-store/);
-  expect(await res.json()).toMatchObject({enabled:true,modules:["hr"],actorId:userId});
+  expect(await res.json()).toMatchObject({enabled:true,modules:["hr"],actorId:userId,capacity:{user_requests_hour:20,shared_requests_day:80}});
  });
  it("refetches effective policy on every question; returns reference metadata, not raw value",async()=>{
   const first=await POST(request());expect(first.status).toBe(200);

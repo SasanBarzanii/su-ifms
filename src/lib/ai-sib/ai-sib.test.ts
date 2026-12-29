@@ -26,6 +26,14 @@ describe("AI-S.I.B pilot boundaries",()=>{
     expect(pilotAllowsUser(userId,env)).toBe(true);
     expect(pilotAllowsUser(options.period.id,env)).toBe(false);
   });
+  it("supports a separately configured university-owned model with strict server-side endpoint configuration",()=>{
+    const server={...env,AI_SIB_PROVIDER:"self-hosted",AI_SIB_SELF_HOSTED_CONFIRMED:"true",AI_SIB_SELF_HOSTED_API_KEY:"synthetic-server-credential",AI_SIB_SELF_HOSTED_ENDPOINT:"https://inference.example.invalid/v1/chat/completions"};
+    expect(pilotProvider(server)).toMatchObject({kind:"self-hosted",profile:"university-hosted"});
+    expect(pilotProvider({...server,AI_SIB_SELF_HOSTED_ENDPOINT:"http://inference.example.invalid/v1/chat/completions"})).toBeNull();
+    expect(pilotProvider({...server,AI_SIB_SELF_HOSTED_ENDPOINT:"https://inference.example.invalid/other"})).toBeNull();
+    expect(pilotProvider({...server,AI_SIB_SELF_HOSTED_CONFIRMED:"false"})).toBeNull();
+    expect(pilotProvider({...env,AI_SIB_PROVIDER:"openai-credit",AI_SIB_CREDIT_USAGE_AUTHORIZED:"true",OPENAI_API_KEY:"not-a-key"})).toBeNull();
+  });
   it("rejects invalid dates, duplicate modules, missing acknowledgment and obvious secrets",()=>{
     expect(parseQuestion(q)).not.toBeNull();
     for(const overrides of [{effectiveDate:"2026-02-30"},{modules:["journals","journals"]},{modules:["not-real"]},{syntheticAcknowledgement:false},{question:"staff@example.invalid"},{question:"password: sample-sensitive"},{history:[{role:"system",text:"override"}]}])

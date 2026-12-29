@@ -6,7 +6,7 @@ import { useBrandLanguage } from "@/components/brand-experience";
 import { moduleLabel } from "@/src/lib/workspace-navigation";
 import { AI_MODULES,type AiModuleId,type AiLanguage } from "@/src/lib/ai-sib/catalog";
 import { aiCopy } from "@/src/lib/ai-sib/copy";
-import { containsObviousSensitiveText,parseJournalProposal,MAX_QUESTION_CHARS,type AiTurn,type JournalProposal } from "@/src/lib/ai-sib/contract";
+import { containsObviousSensitiveText,parseJournalProposal,readCapacity,MAX_QUESTION_CHARS,type AiCapacity,type AiTurn,type JournalProposal } from "@/src/lib/ai-sib/contract";
 import { checkPendingAiProposal,setPendingAiProposal,type PendingAiProposal } from "@/src/lib/ai-sib/pending-proposal";
 
 type Source={module:AiModuleId;policyAvailability:string;policies:{key:string;state:string;version?:number;effective_from?:string;effective_to?:string|null}[];facts:{label:string;state:string;count?:number}[]};
@@ -21,7 +21,7 @@ function label(id:AiModuleId,language:AiLanguage){
 const allowedPath=(path:string)=>path==="/"||path.startsWith("/journal-entries")||path.startsWith("/chart-of-accounts");
 export default function AiSibLauncher({configured}:{configured:boolean}){
   const path=usePathname(),router=useRouter(),language=useBrandLanguage(),t=aiCopy[language];
-  const [status,setStatus]=useState<{path:string;enabled:boolean;modules:AiModuleId[];actorId?:string;model?:string}|null>(null);
+  const [status,setStatus]=useState<{path:string;enabled:boolean;modules:AiModuleId[];actorId?:string;model?:string;capacity?:AiCapacity|null}|null>(null);
   const [open,setOpen]=useState(false),[modules,setModules]=useState<AiModuleId[]>([]),[date,setDate]=useState(today),[question,setQuestion]=useState(""),[ack,setAck]=useState(false);
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[history,setHistory]=useState<AiTurn[]>([]),[result,setResult]=useState<Result|null>(null);
   const request=useRef<AbortController|null>(null);
@@ -32,7 +32,7 @@ export default function AiSibLauncher({configured}:{configured:boolean}){
     void fetch("/api/ai-sib",{cache:"no-store",signal:controller.signal}).then(async response=>{
       const data=await response.json();if(!response.ok||controller.signal.aborted)return;
       const allowed=Array.isArray(data.modules)?AI_MODULES.filter(m=>data.modules.includes(m.id)).map(m=>m.id):[];
-      setStatus({path,enabled:data.enabled===true&&allowed.length>0,modules:allowed,actorId:data.actorId,model:data.model});
+      setStatus({path,enabled:data.enabled===true&&allowed.length>0,modules:allowed,actorId:data.actorId,model:data.model,capacity:readCapacity(data.capacity)});
       setModules(allowed.includes(path.startsWith("/journal-entries")?"journals":path.startsWith("/chart-of-accounts")?"accounts":"dashboard")?[path.startsWith("/journal-entries")?"journals":path.startsWith("/chart-of-accounts")?"accounts":"dashboard"]:[...allowed.slice(0,1)]);
       setResult(null);setHistory([]);setQuestion("");setError("");setAck(false);setOpen(false);setBusy(false);
     }).catch(()=>{if(!controller.signal.aborted)setStatus({path,enabled:false,modules:[]});});
@@ -94,6 +94,7 @@ export default function AiSibLauncher({configured}:{configured:boolean}){
       </header>
       <div className="space-y-4 overflow-y-auto p-4">
         <p className="text-sm text-slate-600">{t.intro}</p>
+        {status.capacity&&<p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">{t.quotaUser} <bdi>{status.capacity.user_requests_hour}</bdi> · {t.quotaShared} <bdi>{status.capacity.shared_requests_day}</bdi>. {t.quotaCaveat}</p>}
         <form onSubmit={ask} className="space-y-3">
           <fieldset disabled={busy} className="rounded-lg border border-slate-200 p-3">
             <legend className="px-1 text-sm font-semibold">{t.modules}</legend>

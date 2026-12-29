@@ -1,7 +1,7 @@
 import { getUserAuthorization } from "@/src/lib/authorization";
 import { createClient } from "@/src/lib/supabase-server";
 import { authorizedAiModules } from "@/src/lib/ai-sib/catalog";
-import { boundedText, containsObviousSensitiveText, MAX_ANSWER_CHARS, parseQuestion, readBoundedJson } from "@/src/lib/ai-sib/contract";
+import { boundedText, containsObviousSensitiveText, MAX_ANSWER_CHARS, parseQuestion, readBoundedJson, readCapacity } from "@/src/lib/ai-sib/contract";
 import { AiProviderError, generateAiResponse, pilotAllowsUser, pilotProvider } from "@/src/lib/ai-sib/provider";
 import { getContext, getJournalOptions, makeJournalProposal, modelContext, proposalFingerprint } from "@/src/lib/ai-sib/context";
 
@@ -24,7 +24,11 @@ export async function GET(){
     const user=await getUserAuthorization();
     if(!user)return fail("session_required",401);
     if(!user.permissions.includes("ai_sib.use")||!pilotAllowsUser(user.userId))return Response.json({enabled:false},{headers});
-    return Response.json({enabled:true,actorId:user.userId,model:provider.model,modules:authorizedAiModules(user.permissions).map(m=>m.id)},{headers});
+    const db=await createClient();
+    const capacity=await db.rpc("ai_sib_capacity_status",{p_profile:provider.profile});
+    const configured=readCapacity(capacity.data);
+    if(capacity.error||!configured||configured.profile!==provider.profile)return fail("unavailable",503);
+    return Response.json({enabled:true,actorId:user.userId,model:provider.model,capacity:configured,modules:authorizedAiModules(user.permissions).map(m=>m.id)},{headers});
   }catch{return fail("unavailable",503);}
 }
 
@@ -41,7 +45,7 @@ export async function POST(request:Request){
     const modules=authorizedAiModules(actor.permissions);
     if(question.modules.some(id=>!modules.some(m=>m.id===id)))return fail("forbidden",403);
     const db=await createClient();
-    const {data:requestId,error:reservationError}=await db.rpc("ai_sib_reserve",{p_modules:question.modules,p_on_date:question.effectiveDate});
+    const {data:requestId,error:reservationError}=await db.rpc("ai_sib_reserve",{p_modules:question.modules,p_on_date:question.effectiveDate,p_profile:provider.profile});
     if(reservationError||typeof requestId!=="string")return fail(reservationError?.code==="42501"?"forbidden":reservationError?.code==="P0001"?"quota":"unavailable",reservationError?.code==="42501"?403:reservationError?.code==="P0001"?429:503);
     const context=await getContext(db,question,actor.permissions);
     const options=await getJournalOptions(db,question,context,actor.permissions);

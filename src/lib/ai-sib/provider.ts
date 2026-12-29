@@ -1,6 +1,6 @@
 import { UUID_REGEX } from "@/src/lib/journal-entry-validation";
 
-export type AiProvider = { model:string;apiKey:string;endpoint:string;kind:"groq"|"openai-credit" };
+export type AiProvider = { model:string;apiKey:string;endpoint:string;kind:"groq"|"self-hosted";profile:"free-cloud"|"university-hosted" };
 export class AiProviderError extends Error {
   constructor(public code:"rate_limit"|"unavailable"|"invalid_response"){super(code);}
 }
@@ -14,12 +14,19 @@ export function pilotProvider(env:Readonly<Record<string,string|undefined>>=proc
      !env.AI_SIB_ALLOWED_USER_IDS?.split(",").every(id=>UUID_REGEX.test(id.trim())))return null;
   const model=env.AI_SIB_MODEL;
   if(!model||!/^[-a-zA-Z0-9._/]{2,100}$/.test(model))return null;
-  // A free-plan Groq key has no paid fallback. OpenAI credits require explicit
-  // operator verification and separate activation; never switch automatically.
+  // Both hosting modes are explicitly configured, with no automatic paid fallback.
   if(env.AI_SIB_PROVIDER==="groq-free"&&env.AI_SIB_FREE_PLAN_CONFIRMED==="true"&&env.GROQ_API_KEY)
-    return {model,apiKey:env.GROQ_API_KEY,endpoint:"https://api.groq.com/openai/v1/chat/completions",kind:"groq"};
-  if(env.AI_SIB_PROVIDER==="openai-credit"&&env.AI_SIB_CREDIT_USAGE_AUTHORIZED==="true"&&env.OPENAI_API_KEY)
-    return {model,apiKey:env.OPENAI_API_KEY,endpoint:"https://api.openai.com/v1/chat/completions",kind:"openai-credit"};
+    return {model,apiKey:env.GROQ_API_KEY,endpoint:"https://api.groq.com/openai/v1/chat/completions",kind:"groq",profile:"free-cloud"};
+  if(env.AI_SIB_PROVIDER==="self-hosted"&&env.AI_SIB_SELF_HOSTED_CONFIRMED==="true"&&env.AI_SIB_SELF_HOSTED_API_KEY&&env.AI_SIB_SELF_HOSTED_ENDPOINT){
+    // Operator-provisioned OpenAI-compatible university gateway only.
+    // Never accept a URL from a question, policy or browser request.
+    try {
+      const endpoint=new URL(env.AI_SIB_SELF_HOSTED_ENDPOINT);
+      const local=endpoint.protocol==="http:"&&["127.0.0.1","localhost","[::1]"].includes(endpoint.hostname)&&!env.VERCEL_ENV;
+      if((endpoint.protocol!=="https:"&&!local)||endpoint.username||endpoint.password||endpoint.search||endpoint.hash||endpoint.pathname!=="/v1/chat/completions")return null;
+      return {model,apiKey:env.AI_SIB_SELF_HOSTED_API_KEY,endpoint:endpoint.href,kind:"self-hosted",profile:"university-hosted"};
+    }catch{return null;}
+  }
   return null;
 }
 export function pilotAllowsUser(userId:string,env:Readonly<Record<string,string|undefined>>=process.env){
@@ -37,7 +44,7 @@ export async function generateAiResponse(provider:AiProvider,system:string,user:
       headers:{"Authorization":`Bearer ${provider.apiKey}`,"Content-Type":"application/json"},
       signal:AbortSignal.timeout(45000),
       body:JSON.stringify({model:provider.model,messages:[{role:"system",content:system},{role:"user",content:user}],
-        max_completion_tokens:2500,stream:false,response_format:{type:"json_object"},...(provider.kind==="groq"?{reasoning_effort:"medium"}:{store:false})})
+        max_completion_tokens:2500,stream:false,response_format:{type:"json_object"},...(provider.kind==="groq"?{reasoning_effort:"medium"}:{})})
     });
   }catch{throw new AiProviderError("unavailable");}
   if(response.status===429||response.status===402)throw new AiProviderError("rate_limit");

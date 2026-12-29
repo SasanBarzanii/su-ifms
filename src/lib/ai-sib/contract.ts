@@ -7,6 +7,13 @@ export const MAX_ANSWER_CHARS=6000;
 export type AiTurn={role:"user"|"assistant";text:string};
 export type AiQuestion={question:string;modules:AiModuleId[];effectiveDate:string;language:AiLanguage;history:AiTurn[];syntheticAcknowledgement:true};
 export type PolicySource={key:string;state:"approved_effective"|"not_configured"|"too_large"|"authoritative_ledger"|"withheld";version?:number;effective_from?:string;effective_to?:string|null;value_type?:string;value?:string|null};
+export type AiCapacity={profile:"free-cloud"|"university-hosted";user_requests_hour:number;shared_requests_day:number;user_spacing_seconds:number;shared_requests_minute:number};
+export function readCapacity(raw:unknown):AiCapacity|null {
+  const item=object(raw);if(!item||(item.profile!=="free-cloud"&&item.profile!=="university-hosted"))return null;
+  const fields=["user_requests_hour","shared_requests_day","user_spacing_seconds","shared_requests_minute"] as const;
+  if(fields.some(key=>typeof item[key]!=="number"||!Number.isSafeInteger(item[key])||Number(item[key])<1))return null;
+  return {profile:item.profile,user_requests_hour:Number(item.user_requests_hour),shared_requests_day:Number(item.shared_requests_day),user_spacing_seconds:Number(item.user_spacing_seconds),shared_requests_minute:Number(item.shared_requests_minute)};
+}
 export type JournalProposal={entry_date:string;description:string;reference_number:string;
   accounting_period_id:string;currency:string;lines:{account_id:string;account_code:string;account_name:string;description:string;debit:string;credit:string}[]};
 
