@@ -2,7 +2,7 @@ import { getDemoRecordEvidence,type DemoRecordEvidence } from "./records";
 import { createHash } from "node:crypto";
 import type { createClient } from "@/src/lib/supabase-server";
 import { UUID_REGEX, validateJournalEntryBody } from "@/src/lib/journal-entry-validation";
-import { aiModuleById, type AiModuleId } from "./catalog";
+import { aiModuleById, authorizedAiModules, canPrepareJournalProposal, type AiModuleId } from "./catalog";
 import { boundedText, containsObviousSensitiveText, parseJournalProposal, readPolicies, type AiQuestion, type JournalProposal, type PolicySource } from "./contract";
 
 type Database=Awaited<ReturnType<typeof createClient>>;
@@ -64,6 +64,9 @@ async function privateRegisterFacts(db:Database,module:AiModuleId,question:AiQue
 /** The authenticated user's own client applies all existing RLS. No names, IDs,
  * salaries, student balances or unrestricted table rows are returned to the model. */
 export async function getContext(db:Database,question:AiQuestion,permissions:readonly string[],mode:"synthetic"|"live"="synthetic"):Promise<Context[]> {
+  // No context lookup may start unless the actor has both assistant and module rights.
+  const allowed=new Set(authorizedAiModules(permissions).map(m=>m.id));
+  if(!permissions.includes("ai_sib.use")||question.modules.some(m=>!allowed.has(m)))throw Error("AI context not authorized");
   return Promise.all(question.modules.map(async module=>{
     const [policies,facts,privateFacts,records]=await Promise.all([
       db.rpc(mode==="live"?"ai_sib_live_policy_context":"ai_sib_policy_context",{p_module:module,p_on_date:question.effectiveDate}),
@@ -85,7 +88,7 @@ export async function getContext(db:Database,question:AiQuestion,permissions:rea
 }
 
 export async function getJournalOptions(db:Database,question:AiQuestion,contexts:Context[],permissions:readonly string[]):Promise<JournalOptions|null>{
-  if(!question.allowJournalProposal||!question.modules.includes("journals")||!permissions.includes("accounting.create")||!permissions.includes("accounting.view"))return null;
+  if(!question.allowJournalProposal||!question.modules.includes("journals")||!canPrepareJournalProposal(permissions))return null;
   const journalContext=contexts.find(c=>c.module==="journals");
   // An existing exact reference is a source/correction investigation, not a new manual proposal.
   if(journalContext?.records?.some(r=>r.state==="found"||r.state==="ambiguous"))return null;

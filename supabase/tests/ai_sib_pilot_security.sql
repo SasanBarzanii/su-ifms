@@ -71,10 +71,16 @@ BEGIN
 END $test$;
 SELECT set_config('request.jwt.claim.sub','abcdefab-3000-4000-8000-000000000003',true);
 DO $limited$
-DECLARE denied boolean:=false;
+DECLARE denied boolean:=false; m text;
 BEGIN
- BEGIN PERFORM public.ai_sib_live_policy_context('hr','2026-02-10'); EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
- IF NOT denied THEN RAISE EXCEPTION 'AI use permission alone exposed HR policy'; END IF;
+ FOREACH m IN ARRAY ARRAY['dashboard','ledger','journals','periods','accounts','currencies','students','tuition','grants','hr','attendance','payroll','procurement','expenses','budget','assets','reports','audit','settings'] LOOP
+  denied:=false;
+  BEGIN PERFORM public.ai_sib_live_policy_context(m,'2026-02-10'); EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+  IF NOT denied THEN RAISE EXCEPTION 'AI-only role exposed module policy: %',m; END IF;
+  denied:=false;
+  BEGIN PERFORM public.ai_sib_policy_context(m,'2026-02-10'); EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+  IF NOT denied THEN RAISE EXCEPTION 'AI-only role exposed synthetic module policy: %',m; END IF;
+ END LOOP;
 END $limited$;
 SELECT set_config('request.jwt.claim.sub','abcdefab-3000-4000-8000-000000000002',true);
 DO $no_ai$
@@ -129,4 +135,29 @@ BEGIN
   RAISE EXCEPTION 'AI request audit evidence missing';
  END IF;
 END $audit$;
+-- A separate synthetic read-only actor exercises every registered context
+-- with actual database role authorization, never operating financial records.
+INSERT INTO public.roles(name,description,is_system_role) VALUES('ai-sib-test-all-read','Synthetic assistant module reader',false);
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE r.name='ai-sib-test-all-read' AND (
+ (p.module='ai_sib' AND p.action='use') OR
+ (p.action='view' AND p.module IN('dashboard','accounting','student_finance','tuition','student_grants','hr','attendance','payroll','procurement','expenses','budget','assets','reports','audit','policy_settings'))
+);
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT 'abcdefab-3000-4000-8000-000000000002',id FROM public.roles WHERE name='ai-sib-test-all-read';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','abcdefab-3000-4000-8000-000000000002',true);
+DO $all_read$
+DECLARE m text;
+BEGIN
+ IF public.has_permission('accounting','create') OR public.has_permission('accounting','approve') OR public.has_permission('policy_settings','manage') OR public.has_permission('payroll','approve') THEN
+  RAISE EXCEPTION 'Read-only test actor has financial action authority';
+ END IF;
+ FOREACH m IN ARRAY ARRAY['dashboard','ledger','journals','periods','accounts','currencies','students','tuition','grants','hr','attendance','payroll','procurement','expenses','budget','assets','reports','audit','settings'] LOOP
+  IF jsonb_typeof(public.ai_sib_policy_context(m,'2026-02-10')) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'Authorized synthetic policy lookup failed: %',m; END IF;
+  IF jsonb_typeof(public.ai_sib_live_policy_context(m,'2026-02-10')) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'Authorized live policy lookup failed: %',m; END IF;
+ END LOOP;
+END $all_read$;
+RESET ROLE;
 ROLLBACK;

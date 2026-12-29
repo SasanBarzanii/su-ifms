@@ -34,3 +34,8 @@ export function authorizedAiModules(permissions:readonly string[]):AiModule[] {
 export function aiModuleById(id:unknown):AiModule|undefined {
   return typeof id==="string"?AI_MODULES.find(m=>m.id===id):undefined;
 }
+
+/** A proposal is only advisory; execution always belongs to ordinary module routes. */
+export function canPrepareJournalProposal(permissions:readonly string[]):boolean {
+  return ["ai_sib.use","accounting.view","accounting.create"].every(p=>permissions.includes(p));
+}
