@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { getContext } from "./context";
+import { getContext, modelContext, type Context } from "./context";
 import { parseQuestion } from "./contract";
 const question=(modules:string[])=>parseQuestion({question:"Help diagnose synthetic records",modules,effectiveDate:"2026-12-23",language:"EN",syntheticAcknowledgement:true})!;
 type Db=Parameters<typeof getContext>[0];
@@ -46,4 +46,17 @@ it("refuses context when an assistant or module permission is absent before any 
  await expect(getContext(db,question(["payroll"]),["ai_sib.use","hr.view"],"live")).rejects.toThrow("not authorized");
  await expect(getContext(db,question(["hr"]),["hr.view"],"live")).rejects.toThrow("not authorized");
  expect(rpc).not.toHaveBeenCalled();expect(from).not.toHaveBeenCalled();
+});
+
+it("does not send scope-specific financial rates for a general policy question",()=>{
+ const c:Context[]=[{module:"attendance",policyAvailability:"available",facts:[],policies:[
+  {key:"attendance.options",state:"approved_effective",version:2,value:"general fixture"},
+  {key:"attendance.scoped_financial_rules",scope:"Synthetic group/FIXTURE-STAFF/FIXTURE-ABSENCE",state:"approved_effective",version:1,value:"specific rate fixture"}
+ ]}];
+ const general=question(["attendance"]);
+ const result=modelContext(general,c,null);
+ expect(result.included[0].policies[1]).toMatchObject({state:"withheld",scope:"Synthetic group/FIXTURE-STAFF/FIXTURE-ABSENCE"});
+ expect(JSON.stringify(result.data)).not.toContain("specific rate fixture");
+ const specific=modelContext({...general,question:"Explain the FIXTURE-STAFF classification."},c,null);
+ expect(specific.included[0].policies[1].value).toBe("specific rate fixture");
 });

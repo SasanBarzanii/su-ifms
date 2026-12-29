@@ -70,3 +70,5 @@ The authenticated acceptance harness starts a local fixture inference service on
 ### Mixed questions and effective dates
 
 A simple, standalone creator question may take the lightweight identity path. A question that also asks about a university policy or other operational subject must still retrieve the appropriate authorized module context. The official creator identity card is independent of the operational answer. Dates in ISO or supported written calendar forms are normalized to the requested effective date without trusting a model-invented date. Ambiguous numeric dates, impossible dates and requests with multiple distinct dates require clarification before inference. The real model still reasons over authorized current or historical evidence; no university policy values are hardcoded.
+
+Scope-specific financial configuration values are withheld from general questions; the assistant receives only their authorized scope/version metadata unless the user identifies the exact classification or organizational identifier. This prevents a class-specific rate being presented as an institution-wide deduction.
