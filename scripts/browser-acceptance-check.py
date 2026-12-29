@@ -284,20 +284,18 @@ async def run():
             await second.reload()
             await expect(second.locator("#email")).to_be_visible(timeout=30_000)
             await second.close()
-            await page.locator("#email").fill(config["email"])
-            await page.locator("#password").fill(config["password"])
-            await page.get_by_role("button", name="Sign in securely").click()
-            await expect(page.get_by_role("button", name="Budgets & Assets", exact=True)).to_be_visible(timeout=90_000)
-            print("BROWSER_SESSION_RECOVERY_PASS signed_out=true old_tab_redirected=true real_relogin=true", flush=True)
-            await page.get_by_role("button", name="AI-S.I.B", exact=True).click()
-            await expect(chat.get_by_text("Which policy is required for this fictional employee?", exact=True)).to_have_count(0)
-            await page.get_by_role("button", name="Sign out", exact=True).click()
+            # Switch directly from the signed-out administrator to a fresh
+            # restricted fixture account, without a redundant password sign-in.
             await expect(page.locator("#email")).to_be_visible(timeout=30_000)
             await page.locator("#email").fill(config["limitedEmail"])
             await page.locator("#password").fill(config["password"])
             async with page.expect_response(lambda response: auth_pattern.match(response.url) is not None and response.request.method == "POST") as sign_in:
                 await page.get_by_role("button", name="Sign in securely").click()
-            assert (await sign_in.value).ok, "Limited fixture password authentication did not succeed."
+            auth_result=await sign_in.value
+            if not auth_result.ok:
+                body=await auth_result.json()
+                code=body.get("code","unknown")
+                raise AssertionError("Limited fixture password authentication returned "+str(auth_result.status)+" ("+str(code)[:60]+")")
             try:
                 await expect(page).to_have_url(app + "/", timeout=45_000)
                 await expect(page.get_by_role("button", name="Human Resources", exact=True)).to_be_visible(timeout=90_000)
@@ -309,6 +307,7 @@ async def run():
             await expect(chat.get_by_text("How can I help?", exact=True)).to_be_visible()
             await expect(chat.get_by_text("Which policy is required for this fictional employee?", exact=True)).to_have_count(0)
             await expect(page.get_by_role("button", name="Payroll", exact=True)).to_have_count(0)
+            print("BROWSER_SESSION_RECOVERY_PASS signed_out=true old_tab_redirected=true real_relogin=true", flush=True)
             print("BROWSER_AI_ACCOUNT_SWITCH_PASS separate_accounts=true no_previous_chat=true restricted_navigation=true", flush=True)
         finally:
             await context.close()

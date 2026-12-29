@@ -88,9 +88,9 @@ try {
   assert.match(id,/^[0-9a-f-]{36}$/);
   return {email,id};
  }
- const maker=await actor("fixture-maker"), reviewer=await actor("fixture-reviewer"), outsider=await actor("fixture-outsider"), tester=await actor("fixture-test-administrator"), aiReader=await actor("fixture-ai-reader");
+ const maker=await actor("fixture-maker"), reviewer=await actor("fixture-reviewer"), outsider=await actor("fixture-outsider"), tester=await actor("fixture-test-administrator"), aiReader=await actor("fixture-ai-reader"), browserLimited=await actor("fixture-browser-limited");
  psql(`
- INSERT INTO public.roles(name,description) VALUES ('Integration maker','Synthetic runner'),('Integration reviewer','Synthetic runner'),('Integration smoke administrator','Synthetic runner'),('Integration AI reader','Synthetic runner');
+ INSERT INTO public.roles(name,description) VALUES ('Integration maker','Synthetic runner'),('Integration reviewer','Synthetic runner'),('Integration smoke administrator','Synthetic runner'),('Integration AI reader','Synthetic runner'),('Integration browser limited','Synthetic runner');
  INSERT INTO public.role_permissions(role_id,permission_id)
  SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
  WHERE (r.name='Integration maker' AND (p.module,p.action) IN (
@@ -100,12 +100,14 @@ try {
  OR (r.name='Integration reviewer' AND (p.module,p.action) IN (
  ('student_finance','view'),('tuition','view'),('tuition','approve_schedules'),('tuition','approve_plans'),('reports','view'),('reports','view_student_finance'),('attendance','view'),('attendance','approve_modes'),('attendance','review'),('attendance','approve_schedules'),('attendance','approve_assignments'),('hr','view'),('policy_settings','view'),('policy_settings','approve')))
  OR (r.name='Integration AI reader' AND ((p.module='ai_sib' AND p.action='use') OR (p.action='view' AND p.module IN ('dashboard','accounting','student_finance','tuition','student_grants','hr','attendance','payroll','procurement','expenses','budget','assets','reports','audit','policy_settings'))))
+ OR (r.name='Integration browser limited' AND ((p.module='ai_sib' AND p.action='use') OR (p.module IN ('hr','dashboard') AND p.action='view')))
  OR (r.name IN ('Integration maker','Integration reviewer') AND p.module='ai_sib' AND p.action='use')
  OR r.name='Integration smoke administrator';
  INSERT INTO public.user_roles(user_id,role_id) SELECT '${maker.id}',id FROM public.roles WHERE name='Integration maker';
  INSERT INTO public.user_roles(user_id,role_id) SELECT '${reviewer.id}',id FROM public.roles WHERE name='Integration reviewer';
  INSERT INTO public.user_roles(user_id,role_id) SELECT '${tester.id}',id FROM public.roles WHERE name='Integration smoke administrator';
  INSERT INTO public.user_roles(user_id,role_id) SELECT '${aiReader.id}',id FROM public.roles WHERE name='Integration AI reader';
+ INSERT INTO public.user_roles(user_id,role_id) SELECT '${browserLimited.id}',id FROM public.roles WHERE name='Integration browser limited';
  UPDATE private.ai_sib_capacity_settings SET profile='university-hosted',user_spacing_seconds=1,user_requests_hour=120,shared_requests_minute=100,shared_requests_day=1000;
  INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,created_by,approved_by,approved_at,approval_reference) VALUES
  ('student_finance.academic_options','Student Finance','Synthetic academic test options','{"study_levels":[{"value":"Bachelor"}],"study_modes":[{"value":"morning"}]}','json','2026-01-01',1,'active','${maker.id}','${reviewer.id}',now(),'SYN-ACADEMIC'),
@@ -132,7 +134,7 @@ try {
  app=spawn("node",["node_modules/next/dist/bin/next","dev","--hostname","127.0.0.1","--port","3137"],{
   env:{...process.env,NEXT_TELEMETRY_DISABLED:"1",NEXT_PUBLIC_SUPABASE_URL:apiUrl,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:publicKey,
    // Isolated synthetic fixture model; never any external AI credential.
-   AI_SIB_ENABLED:"true",AI_SIB_SYNTHETIC_ONLY:"false",AI_SIB_DEPLOYMENT_CLASS:"live-development",AI_SIB_LIVE_PROCESSING_AUTHORIZED:"true",AI_SIB_ALLOWED_SUPABASE_URL:apiUrl,AI_SIB_ALLOWED_APP_ORIGIN:appUrl,AI_SIB_ALLOWED_USER_IDS:[tester.id,maker.id,reviewer.id,outsider.id,aiReader.id].join(","),
+   AI_SIB_ENABLED:"true",AI_SIB_SYNTHETIC_ONLY:"false",AI_SIB_DEPLOYMENT_CLASS:"live-development",AI_SIB_LIVE_PROCESSING_AUTHORIZED:"true",AI_SIB_ALLOWED_SUPABASE_URL:apiUrl,AI_SIB_ALLOWED_APP_ORIGIN:appUrl,AI_SIB_ALLOWED_USER_IDS:[tester.id,maker.id,reviewer.id,outsider.id,aiReader.id,browserLimited.id].join(","),
    VERCEL_ENV:"",AI_SIB_PROVIDER:"self-hosted",AI_SIB_SELF_HOSTED_CONFIRMED:"true",AI_SIB_SELF_HOSTED_API_KEY:"synthetic-local-fixture",AI_SIB_SELF_HOSTED_ENDPOINT:aiEndpoint,AI_SIB_MODEL:"fixture-model"},
   stdio:["ignore","pipe","pipe"],
  });
@@ -377,7 +379,7 @@ try {
  // stack. Its network-failure fixtures are local browser intercepts only; no
  // hosted credentials or data are accepted. Failure is never a silent skip.
  if (!process.env.SU_IFMS_BROWSER_PYTHON) throw new Error("Required isolated browser runtime was not prepared.");
- const browserEvidence=run(process.env.SU_IFMS_BROWSER_PYTHON,["scripts/browser-acceptance-check.py"],JSON.stringify({app:appUrl,api:apiUrl,email:tester.email,limitedEmail:maker.email,password}));
+ const browserEvidence=run(process.env.SU_IFMS_BROWSER_PYTHON,["scripts/browser-acceptance-check.py"],JSON.stringify({app:appUrl,api:apiUrl,email:tester.email,limitedEmail:browserLimited.email,password}));
  console.log(browserEvidence);
  for(const marker of ["BROWSER_RUNTIME_PASS","BROWSER_LOGIN_PASS","BROWSER_BUDGET_PASS","BROWSER_BUDGET_LOCALIZATION_PASS","BROWSER_STUDENT_PASS","BROWSER_EXCHANGE_PASS","BROWSER_HR_HISTORY_PASS","BROWSER_HR_PICKER_PASS","BROWSER_HR_POLICY_PASS","BROWSER_REQUISITION_PASS","BROWSER_AI_SIB_PASS","BROWSER_AI_ACCOUNT_SWITCH_PASS"]) {
    assert.ok(browserEvidence.split("\n").some(line=>line.startsWith(marker)), "Missing browser evidence: "+marker);
