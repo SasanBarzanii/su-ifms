@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AI_MODULES, authorizedAiModules } from "./catalog";
 import { parseQuestion, readPolicies, readBoundedJson } from "./contract";
 import { makeJournalProposal, proposalFingerprint, type JournalOptions, type Context } from "./context";
-import { generateAiResponse, pilotAllowsUser, pilotProvider } from "./provider";
+import { aiOriginAllowed, generateAiResponse, pilotAllowsUser, pilotProvider } from "./provider";
 const userId="abcdefab-3000-4000-8000-000000000001";
 const env={AI_SIB_ENABLED:"true",AI_SIB_SYNTHETIC_ONLY:"true",AI_SIB_DEPLOYMENT_CLASS:"synthetic-development",AI_SIB_ALLOWED_SUPABASE_URL:"https://demo.invalid",NEXT_PUBLIC_SUPABASE_URL:"https://demo.invalid",AI_SIB_ALLOWED_USER_IDS:userId,AI_SIB_MODEL:"openai/gpt-oss-120b",AI_SIB_PROVIDER:"groq-free",AI_SIB_FREE_PLAN_CONFIRMED:"true",GROQ_API_KEY:"synthetic-fixture",VERCEL_ENV:"preview"};
 const q={question:"Help with the demo journal",modules:["journals"],effectiveDate:"2026-12-20",language:"EN",allowJournalProposal:true,syntheticAcknowledgement:true};
@@ -25,6 +25,13 @@ describe("AI-S.I.B pilot boundaries",()=>{
       expect(pilotProvider({...env,...override})).toBeNull();
     expect(pilotAllowsUser(userId,env)).toBe(true);
     expect(pilotAllowsUser(options.period.id,env)).toBe(false);
+  });
+  it("binds same-origin validation to the explicitly configured installation",()=>{
+    const request=new Request("http://internal.invalid/api/ai-sib",{headers:{origin:"https://university.invalid"}});
+    expect(aiOriginAllowed(request,{})).toBe(false);
+    expect(aiOriginAllowed(request,{AI_SIB_ALLOWED_APP_ORIGIN:"https://university.invalid"})).toBe(true);
+    expect(aiOriginAllowed(request,{AI_SIB_ALLOWED_APP_ORIGIN:"https://other.invalid"})).toBe(false);
+    expect(aiOriginAllowed(request,{AI_SIB_ALLOWED_APP_ORIGIN:"https://university.invalid/path"})).toBe(false);
   });
   it("supports a portable live installation only under explicit data-processing configuration",()=>{
     const live={...env,AI_SIB_DEPLOYMENT_CLASS:"live-development",AI_SIB_SYNTHETIC_ONLY:"false",AI_SIB_LIVE_PROCESSING_AUTHORIZED:"true"};

@@ -132,7 +132,7 @@ try {
  app=spawn("node",["node_modules/next/dist/bin/next","dev","--hostname","127.0.0.1","--port","3137"],{
   env:{...process.env,NEXT_TELEMETRY_DISABLED:"1",NEXT_PUBLIC_SUPABASE_URL:apiUrl,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:publicKey,
    // Isolated synthetic fixture model; never any external AI credential.
-   AI_SIB_ENABLED:"true",AI_SIB_SYNTHETIC_ONLY:"false",AI_SIB_DEPLOYMENT_CLASS:"live-development",AI_SIB_LIVE_PROCESSING_AUTHORIZED:"true",AI_SIB_ALLOWED_SUPABASE_URL:apiUrl,AI_SIB_ALLOWED_USER_IDS:[tester.id,maker.id,reviewer.id,outsider.id,aiReader.id].join(","),
+   AI_SIB_ENABLED:"true",AI_SIB_SYNTHETIC_ONLY:"false",AI_SIB_DEPLOYMENT_CLASS:"live-development",AI_SIB_LIVE_PROCESSING_AUTHORIZED:"true",AI_SIB_ALLOWED_SUPABASE_URL:apiUrl,AI_SIB_ALLOWED_APP_ORIGIN:appUrl,AI_SIB_ALLOWED_USER_IDS:[tester.id,maker.id,reviewer.id,outsider.id,aiReader.id].join(","),
    VERCEL_ENV:"",AI_SIB_PROVIDER:"self-hosted",AI_SIB_SELF_HOSTED_CONFIRMED:"true",AI_SIB_SELF_HOSTED_API_KEY:"synthetic-local-fixture",AI_SIB_SELF_HOSTED_ENDPOINT:aiEndpoint,AI_SIB_MODEL:"fixture-model"},
   stdio:["ignore","pipe","pipe"],
  });
@@ -181,9 +181,11 @@ try {
  assert.equal(aiModelRequests.length,0);
  const allowed=(await json(aiReaderSession,"/api/ai-sib",200)).modules;
  assert.equal(allowed.length,19);
- for(const module of allowed){
-   const answer=await json(aiReaderSession,"/api/ai-sib",200,aiRequest(module));
-   assert.deepEqual(answer.modules,[module]);assert.equal(answer.actorId,aiReader.id);assert.equal(answer.actionExecuted,false);assert.equal(answer.journalProposal,null);
+ for(const moduleId of allowed){
+   let answer;
+   try{answer=await json(aiReaderSession,"/api/ai-sib",200,aiRequest(moduleId));}
+   catch(error){console.warn("AI_READ_FIXTURE_FAILED module="+moduleId+" recorded="+psql("select count(*) from private.ai_sib_request_events"));throw error;}
+   assert.deepEqual(answer.modules,[moduleId]);assert.equal(answer.actorId,aiReader.id);assert.equal(answer.actionExecuted,false);assert.equal(answer.journalProposal,null);
    await pause();
  }
  assert.equal(aiModelRequests.length,19);

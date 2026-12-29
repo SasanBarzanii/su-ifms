@@ -3,7 +3,7 @@ import { getUserAuthorization, type UserAuthorization } from "@/src/lib/authoriz
 import { createClient } from "@/src/lib/supabase-server";
 import { authorizedAiModules, canPrepareJournalProposal } from "@/src/lib/ai-sib/catalog";
 import { boundedText, containsObviousSensitiveText, MAX_ANSWER_CHARS, parseQuestion, parseAutoQuestion, readBoundedJson, readCapacity } from "@/src/lib/ai-sib/contract";
-import { AiProviderError, generateAiResponse, pilotAllowsUser, pilotProvider } from "@/src/lib/ai-sib/provider";
+import { AiProviderError, aiOriginAllowed, generateAiResponse, pilotAllowsUser, pilotProvider } from "@/src/lib/ai-sib/provider";
 import { contradictsWorkflow,workflowControls } from "@/src/lib/ai-sib/workflow-guardrails";
 import { aiCopy } from "@/src/lib/ai-sib/copy";
 import { resolveAutoQuestion } from "@/src/lib/ai-sib/router";
@@ -17,14 +17,6 @@ function sameAuthorization(actor:UserAuthorization,current:UserAuthorization|nul
   return !!current&&current.userId===actor.userId&&current.permissions.includes("ai_sib.use")&&
     current.permissions.length===actor.permissions.length&&actor.permissions.every(p=>current.permissions.includes(p));
 }
-function originAllowed(request:Request){
-  // For browser sessions reject cross-origin writes. Non-browser callers still
-  // require the authenticated user's authorization and allowed pilot identity.
-  const origin=request.headers.get("origin");
-  if(!origin)return false;
-  try{return new URL(origin).origin===new URL(request.url).origin;}catch{return false;}
-}
-
 export async function GET(){
   try{
     const provider=pilotProvider();
@@ -43,7 +35,7 @@ export async function GET(){
 export async function POST(request:Request){
   const provider=pilotProvider();
   if(!provider)return fail("not_enabled",503);
-  if(!originAllowed(request))return fail("forbidden",403);
+  if(!aiOriginAllowed(request))return fail("forbidden",403);
   try{
     const actor=await getUserAuthorization();
     if(!actor)return fail("session_required",401);

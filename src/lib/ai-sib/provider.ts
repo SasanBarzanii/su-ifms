@@ -48,6 +48,18 @@ export function pilotAllowsUser(userId:string,env:Readonly<Record<string,string|
   return (env.AI_SIB_ALLOWED_USER_IDS??"").split(",").some(id=>id.trim().toLowerCase()===userId.toLowerCase()&&UUID_REGEX.test(id.trim()));
 }
 
+/** The ingress may rewrite a request's internal URL. An explicitly bound
+ * installation origin is authoritative when configured; never trust an
+ * arbitrary forwarded-host header or wildcard. */
+export function aiOriginAllowed(request:Request,env:RuntimeEnv=process.env):boolean{
+  try{
+    const configured=env.AI_SIB_ALLOWED_APP_ORIGIN;
+    const expected=new URL(configured||request.url);
+    if(configured&&(configured!==expected.origin||(expected.protocol!=="https:"&&!(expected.protocol==="http:"&&["127.0.0.1","localhost","[::1]"].includes(expected.hostname)))))return false;
+    return request.headers.get("origin")===expected.origin;
+  }catch{return false;}
+}
+
 /** One bounded genuine model call; no paid reroute, no automatic retries,
  * no external tools and no raw error details returned to clients. */
 export async function generateAiResponse(provider:AiProvider,system:string,user:string,fetcher:typeof fetch=fetch,options:{maxTokens?:number;reasoning?:"low"|"medium";timeoutMs?:number}={}):Promise<unknown>{
