@@ -17,7 +17,7 @@ let rpc:ReturnType<typeof vi.fn>;
 beforeEach(()=>{
  vi.resetAllMocks();mocks.permission.mockResolvedValue(true);
  query={};for(const k of ["select","order","range","eq","is","limit","in"])query[k]=vi.fn(()=>query);
- Object.assign(query,{then:(resolve:(v:unknown)=>void)=>resolve({data:fixture,error:null})});
+ Object.assign(query,{then:(resolve:(v:unknown)=>void)=>resolve({data:query.is.mock.calls.some(([column,value])=>column==="decisions"&&value===null)?fixture.map(row=>({...row,decisions:[]})):fixture,error:null})});
  rpc=vi.fn().mockResolvedValue({data:{units:[],rows:[],has_more:true},error:null});
  mocks.client.mockResolvedValue({from:vi.fn(()=>query),rpc,auth:{getUser:async()=>({data:{user:{id}}})}});
 });
@@ -31,7 +31,7 @@ describe("secondary HR server paging",()=>{
   expect(body[key]).toHaveLength(50);expect(body.has_more).toBe(true);
   expect(query.range).toHaveBeenCalledWith(1100,1150);expect(query.eq).toHaveBeenCalledWith("employee_id",id);
   expect(body[key][0].employee.employee_number).toBe("E-1200");
-  if(decisions){expect(query.is).toHaveBeenCalledWith("decisions",null);expect(body[key][0].status).toBe("approved");}
+  if(decisions){expect(query.is).toHaveBeenCalledWith("decisions",null);expect(body[key][0].status).toBe("pending");}
  });
  it("uses exact ordered bounded embedded leave decisions",async()=>{
   await leave(req("page=1"));

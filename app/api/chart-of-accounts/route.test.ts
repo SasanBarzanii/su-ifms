@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 
 const { createClientMock, requirePermissionMock, queryMock } = vi.hoisted(() => {
   const query: Record<string, ReturnType<typeof vi.fn>> = {};
@@ -75,10 +76,52 @@ describe("Chart of Accounts paginated API", () => {
     expect(queryMock.range).toHaveBeenCalledWith(5000, 5099);
   });
 
-  it("supplies parent labels for the register without fetching the entire parent selector", async () => {
-    await GET(new NextRequest("http://localhost/api/chart-of-accounts"));
-    expect(queryMock.select).toHaveBeenCalledWith(expect.stringContaining("parent:chart_of_accounts!chart_of_accounts_parent_id_fkey"), { count: "exact" });
+  it("skips parent lookup for top-level accounts", async () => {
+    const response = await GET(new NextRequest("http://localhost/api/chart-of-accounts"));
     expect(queryMock.from).toHaveBeenCalledTimes(1);
+    expect(await response.json()).toMatchObject({ accounts: [{ id: "account-51", parent: null }] });
+  });
+
+  it("uses the real Supabase adapter to retrieve only unique parent IDs for the current page", async () => {
+    const parentId = "55555555-5555-4555-8555-555555555555";
+    const hiddenId = "66666666-6666-4666-8666-666666666666";
+    const parent = { id: parentId, account_code: "100", account_name: "Synthetic parent" };
+    const rows = [
+      { id: "child-1", parent_id: parentId }, { id: "child-2", parent_id: parentId },
+      { id: "child-3", parent_id: hiddenId }, { id: "top", parent_id: null },
+    ];
+    const transport = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify(rows), { headers: { "content-type": "application/json", "content-range": "50-53/150" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([parent]), { headers: { "content-type": "application/json" } }));
+    createClientMock.mockResolvedValueOnce(createSupabaseClient("https://synthetic.invalid", "synthetic-test-key", {
+      auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: transport },
+    }));
+    const response = await GET(new NextRequest("http://localhost/api/chart-of-accounts?page=2"));
+    expect(response.status).toBe(200);
+    const first = new URL(String(transport.mock.calls[0][0]));
+    const second = new URL(String(transport.mock.calls[1][0]));
+    expect(first.pathname).toBe("/rest/v1/chart_of_accounts");
+    expect(first.searchParams.get("select")).not.toContain("parent:");
+    expect(first.searchParams.get("offset")).toBe("50");
+    expect(first.searchParams.get("limit")).toBe("50");
+    expect(second.pathname).toBe(first.pathname);
+    expect(second.searchParams.get("id")).toBe(`in.(${parentId},${hiddenId})`);
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(await response.json()).toMatchObject({ count: 150, page: 2, hasMore: true, accounts: [
+      { ...rows[0], parent }, { ...rows[1], parent }, { ...rows[2], parent: null }, { ...rows[3], parent: null },
+    ] });
+  });
+
+  it("fails the register closed if its bounded parent lookup fails", async () => {
+    const transport = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ id: "child", parent_id: "55555555-5555-4555-8555-555555555555" }]), { headers: { "content-type": "application/json", "content-range": "0-0/1" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "42501", message: "lookup denied" }), { status: 403, headers: { "content-type": "application/json" } }));
+    createClientMock.mockResolvedValueOnce(createSupabaseClient("https://synthetic.invalid", "synthetic-test-key", {
+      auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: transport },
+    }));
+    const response = await GET(new NextRequest("http://localhost/api/chart-of-accounts"));
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "Unable to retrieve accounts." });
   });
 
   it.each(["page=0", "page=-1", "page=1.5", "page=100001", "page_size=0", "page_size=101"]) (

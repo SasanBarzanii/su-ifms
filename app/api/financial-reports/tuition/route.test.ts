@@ -20,11 +20,12 @@ describe("Tuition report authorization and snapshot completeness",()=>{
  });
 
  it("returns a paged view with a total row count",async()=>{
+  rpc.mockResolvedValueOnce({error:null,data:{rows:[{full_name:"Second-page student"}],count:101}});
   const response=await GET(request("report=19&page=2"));
   expect(response.status).toBe(200);
   expect(rpc).toHaveBeenCalledWith("get_tuition_financial_report_page",expect.objectContaining({p_limit:100,p_offset:100}));
   expect(rpc).toHaveBeenCalledWith("record_financial_report_request",expect.objectContaining({p_output_format:"view"}));
-  expect(await response.json()).toMatchObject({page:2,count:1});
+  expect(await response.json()).toMatchObject({page:2,count:101,rows:[{full_name:"Second-page student"}]});
  });
 
  it("rejects incomplete printable output instead of truncating the report",async()=>{

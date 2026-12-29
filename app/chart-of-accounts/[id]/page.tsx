@@ -48,6 +48,10 @@ type DetailsResponse = {
   account: Account;
   parent: RelatedAccount | null;
   children: RelatedAccount[];
+  child_count: number;
+  child_page: number;
+  child_page_size: number;
+  child_has_more: boolean;
   audit_history: AuditRecord[] | null;
   audit_history_available: boolean;
   error?: string;
@@ -84,6 +88,7 @@ function DetailItem({
 
 export default function AccountDetailsPage() {
   const { t, dir, lang } = useAccountingUi();
+  const { id } = useParams<{ id: string }>();
   return (
     <Suspense
       fallback={
@@ -94,29 +99,28 @@ export default function AccountDetailsPage() {
         </main>
       }
     >
-      <AccountDetailsContent />
+      <AccountDetailsContent key={id} id={id} />
     </Suspense>
   );
 }
 
-function AccountDetailsContent() {
+function AccountDetailsContent({ id }: { id: string }) {
   const { t, dir, lang, language } = useAccountingUi();
-  const params = useParams<{ id: string }>();
-  const id = params.id;
-
+  const [childPage, setChildPage] = useState(1);
   const [data, setData] = useState<DetailsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    const controller = new AbortController();
     async function loadDetails() {
       try {
         setLoading(true);
         setError("");
 
         const response = await fetch(
-          `/api/chart-of-accounts/${id}`,
-          { cache: "no-store" }
+          `/api/chart-of-accounts/${id}?child_page=${childPage}`,
+          { cache: "no-store", signal: controller.signal }
         );
 
         const result = await response.json();
@@ -127,24 +131,27 @@ function AccountDetailsContent() {
           );
         }
 
-        setData(result);
+        if (!controller.signal.aborted) setData(result);
       } catch (err) {
+        if (controller.signal.aborted) return;
+        setData(null);
         setError(
           err instanceof Error
             ? err.message
             : "Something went wrong."
         );
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
 
     if (id) {
       loadDetails();
     }
-  }, [id]);
+    return () => controller.abort();
+  }, [id, childPage]);
 
-  if (loading) {
+  if (loading || (data && data.child_page !== childPage)) {
     return (
       <main dir={dir} lang={lang} className="min-h-screen bg-slate-50 p-6">
         <div className="mx-auto max-w-6xl rounded-xl border border-slate-200 bg-white p-8 text-center">
@@ -172,7 +179,7 @@ function AccountDetailsContent() {
               {t("Unable to display account")}
             </h2>
             <p className="mt-2 text-sm text-red-700">
-              {error || "Account information was not found."}
+              {t(error || "Account information was not found.")}
             </p>
           </div>
         </div>
@@ -343,7 +350,7 @@ function AccountDetailsContent() {
               {t("Child Accounts")}
             </h2>
             <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-              {data.children.length} {t("accounts")}
+              {data.child_count} {t("accounts")}
             </span>
           </div>
 
@@ -388,8 +395,15 @@ function AccountDetailsContent() {
             </div>
           ) : (
             <p className="mt-3 text-sm text-slate-500">
-              {t("This account has no child accounts.")}
+              {t(data.child_count === 0 ? "This account has no child accounts." : "No accounts found")}
             </p>
+          )}
+          {(data.child_page > 1 || data.child_has_more) && (
+            <nav className="mt-4 flex items-center justify-between gap-2" aria-label={t("Child Accounts")}>
+              <button className="rounded border px-3 py-2 text-sm disabled:opacity-40" type="button" disabled={data.child_page <= 1} onClick={() => setChildPage(page => page - 1)}>{t("Previous")}</button>
+              <span className="text-sm">{t("Page")} {data.child_page} {t("of")} {Math.max(1, Math.ceil(data.child_count / data.child_page_size))}</span>
+              <button className="rounded border px-3 py-2 text-sm disabled:opacity-40" type="button" disabled={!data.child_has_more} onClick={() => setChildPage(page => page + 1)}>{t("Next")}</button>
+            </nav>
           )}
         </section>
 

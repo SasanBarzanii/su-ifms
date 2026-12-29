@@ -299,10 +299,7 @@ export async function GET(request: NextRequest) {
 
     let query = supabase
       .from("chart_of_accounts")
-      .select(scope === "parents" ? columns : `${columns},
-        parent:chart_of_accounts!chart_of_accounts_parent_id_fkey(
-          id,account_code,account_name,account_name_ku,account_name_ar,account_type,is_postable,is_active
-        )`, { count: "exact" });
+      .select(columns, { count: "exact" });
 
     if (scope === "parents") {
       query = query.eq("is_active", true).eq("is_postable", false);
@@ -341,6 +338,27 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // Self-referencing PostgREST embeddings may resolve to an inverse relationship.
+    // Fetch only the distinct parent IDs on this bounded page, with the same
+    // authenticated client and its existing account read policy.
+    let accounts = data ?? [];
+    if (scope !== "parents") {
+      const parentIds = [...new Set(accounts.flatMap(account => account.parent_id ? [account.parent_id as string] : []))];
+      if (parentIds.length > 0) {
+        const { data: parents, error: parentError } = await supabase.from("chart_of_accounts")
+          .select("id,account_code,account_name,account_name_ku,account_name_ar,account_type,is_postable,is_active")
+          .in("id", parentIds);
+        if (parentError) {
+          console.error("Chart of Accounts parent label query failed:");
+          return NextResponse.json({ error: "Unable to retrieve accounts." }, { status: 500 });
+        }
+        const parentsById = new Map((parents ?? []).map(parent => [parent.id, parent]));
+        accounts = accounts.map(account => ({ ...account, parent: parentsById.get(account.parent_id) ?? null }));
+      } else {
+        accounts = accounts.map(account => ({ ...account, parent: null }));
+      }
+    }
+
     const totalCount = count ?? 0;
     return NextResponse.json({
       success: true,
@@ -348,7 +366,7 @@ export async function GET(request: NextRequest) {
       page,
       pageSize,
       hasMore: offset + (data?.length ?? 0) < totalCount,
-      accounts: data ?? [],
+      accounts,
     });
   } catch {
     console.error("Chart of Accounts GET API error:");

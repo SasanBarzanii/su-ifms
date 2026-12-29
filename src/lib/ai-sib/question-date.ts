@@ -73,7 +73,18 @@ export function explicitQuestionDates(question:string):{dates:string[];invalid:b
  // one policy date even if its right endpoint contains a valid complete date.
  if(new RegExp(start+day+"\\s*(?:[-–—]|to|through|تا|هەتا|إلى|الى)\\s*"+day+connector+month,"u").test(text)
    ||new RegExp(start+month+"\\s+"+day+"\\s*(?:[-–—]|to|through)\\s*"+day,"u").test(text))invalid=true;
+ // A complete endpoint followed or preceded by a shortened endpoint is
+ // still a range, not a single effective date. Check at the span boundaries
+ // so the rule works with every supported full-date notation.
+ const rangeSeparator="(?:[-–—]|\\b(?:to|through|until|and)\\b|تا|هەتا|إلى|الى|حتى|و)";
+ const shortEndpoint="(?:\\d{1,4}(?:\\s*[./-]\\s*\\d{1,4})?|"+day+")(?![\\p{L}\\p{N}_/-])";
+ const beforeRange=new RegExp(start+shortEndpoint+"\\s*"+rangeSeparator+"\\s*$","u");
+ const afterRange=new RegExp("^\\s*"+rangeSeparator+"\\s*"+shortEndpoint,"u");
+ for(const span of spans){
+  if(beforeRange.test(text.slice(0,span.start))||afterRange.test(text.slice(span.end)))invalid=true;
+ }
  const partial=[
+  start+"\\d{1,4}\\s*[./-]\\s*\\d{1,2}\\s*[./-]\\s*\\d{1,4}\\s*-\\s*\\d{1,4}"+end,
   start+"\\d{1,4}\\s*[./-]\\s*\\d{1,2}\\s*[./-]\\s*\\d{1,4}"+end,
   start+month+"\\s+(?:\\d{4}|"+day+")"+end,
   start+"(?:\\d{4}|"+day+")"+connector+month,

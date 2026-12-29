@@ -17,7 +17,10 @@ describe("Explicit institutional effective date",()=>{
   "February 30, 2026","2026/12-23","2026-13-23","12/11/2026","12-11-2026","12.11.2026",
   "23/12/26","23 December","December 2026","December 23","2026-12","on 23/12","in 2026",
   "yesterday","tomorrow","on 23–24 December 2026","December 23-24, 2026","2026-12-23T10:00",
-  "December 23, 2026 and December 24","December 23, 2026 or yesterday"
+  "December 23, 2026 and December 24","December 23, 2026 or yesterday",
+  "2026-12-23 to 25","2026-12-23–25","2026-12-23-25","2026-12-23 to 12/25",
+  "25 to 2026-12-23","23 December 2026 through 25th","December 23, 2026 and 25",
+  "٢٣ ديسمبر ٢٠٢٦ إلى ٢٥","۲۳ کانوونی یەکەم ۲۰۲۶ تا ۲۵","2026-12-23 حتى 25"
  ])("rejects unresolved or impossible date %s instead of falling back",input=>{
   expect(explicitQuestionDates("Policy for "+input).invalid).toBe(true);
   expect(()=>resolveQuestionDate("Policy for "+input,"2026-12-29")).toThrow("ambiguous_date");

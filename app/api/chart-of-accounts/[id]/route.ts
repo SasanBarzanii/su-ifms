@@ -11,7 +11,7 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: RouteContext
 ) {
   try {
@@ -33,6 +33,12 @@ export async function GET(
       );
     }
 
+    const childPage = Number(request.nextUrl.searchParams.get("child_page") ?? "1");
+    const childPageSize = 50;
+    if (!Number.isSafeInteger(childPage) || childPage < 1 || childPage > 10_000) {
+      return NextResponse.json({ error: "Invalid account pagination." }, { status: 400 });
+    }
+    const childOffset = (childPage - 1) * childPageSize;
     const supabase = await createClient();
 
     const { data: account, error: accountError } = await supabase
@@ -93,19 +99,23 @@ export async function GET(
       parent = parentData;
     }
 
-    const { data: children, error: childrenError } = await supabase
+    const { data: children, error: childrenError, count: childCount } = await supabase
       .from("chart_of_accounts")
       .select(`
         id,
         account_code,
         account_name,
+        account_name_ku,
+        account_name_ar,
         account_type,
         normal_balance,
         is_postable,
         is_active
-      `)
+      `, { count: "exact" })
       .eq("parent_id", id)
-      .order("account_code", { ascending: true });
+      .order("account_code", { ascending: true })
+      .order("id", { ascending: true })
+      .range(childOffset, childOffset + childPageSize - 1);
 
     if (childrenError) {
       console.error("Child accounts query error:");
@@ -142,6 +152,10 @@ export async function GET(
       account,
       parent,
       children: children ?? [],
+      child_count: childCount ?? 0,
+      child_page: childPage,
+      child_page_size: childPageSize,
+      child_has_more: childOffset + (children?.length ?? 0) < (childCount ?? 0),
       audit_history: auditHistory,
       audit_history_available: canViewAudit,
     });
