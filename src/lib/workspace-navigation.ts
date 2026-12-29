@@ -2,6 +2,7 @@ import { brandCopy } from "@/src/lib/brand";
 import { tReport } from "@/src/lib/reporting-workspace";
 
 export const workspaceModuleLabels = {
+ "AI-S.I.B":["AI-S.I.B","AI-S.I.B","AI-S.I.B"],
  "Executive Dashboard":["Executive Dashboard","داشبۆردی بەڕێوەبەرایەتی","لوحة المعلومات التنفيذية"],
  "General Ledger":["General Ledger","دەفتەری گشتی","دفتر الأستاذ العام"],
  "Journal Entries":["Journal Entries","تۆمارەکانی ڕۆژنامە","قيود اليومية"],

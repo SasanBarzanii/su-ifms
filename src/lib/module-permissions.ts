@@ -2,6 +2,7 @@ import { settingsLandingPermissions } from "./settings-navigation";
 
 export const modulePermissions: Record<string, string[]> = {
   "Executive Dashboard": ["dashboard.view"],
+  "AI-S.I.B":["ai_sib.use"],
   "General Ledger": ["accounting.view"],
   "Journal Entries": ["accounting.view"],
   "Accounting Periods": ["accounting.view"],

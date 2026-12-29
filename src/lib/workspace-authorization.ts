@@ -1,6 +1,7 @@
 // A failed lookup must never be interpreted as an authenticated user with no roles.
 export type WorkspaceIdentity = {
   permissions: string[];
+  userId?: string;
   fullName: string | null;
   roles: string[] | null;
 };
@@ -26,6 +27,7 @@ export async function fetchWorkspaceAuthorization(signal?: AbortSignal): Promise
       status: "ready",
       identity: {
         permissions: payload.permissions,
+        ...("userId" in payload&&typeof payload.userId==="string"&&/^[a-f0-9-]{36}$/i.test(payload.userId)?{userId:payload.userId}:{}),
         fullName: "fullName" in payload && typeof payload.fullName === "string" ? payload.fullName : null,
         roles: "roles" in payload && isStringArray(payload.roles) ? payload.roles : null,
       },

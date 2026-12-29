@@ -83,7 +83,7 @@ export async function getContext(db:Database,question:AiQuestion,permissions:rea
 }
 
 export async function getJournalOptions(db:Database,question:AiQuestion,contexts:Context[],permissions:readonly string[]):Promise<JournalOptions|null>{
-  if(!question.modules.includes("journals")||!permissions.includes("accounting.create")||!permissions.includes("accounting.view"))return null;
+  if(!question.allowJournalProposal||!question.modules.includes("journals")||!permissions.includes("accounting.create")||!permissions.includes("accounting.view"))return null;
   const currency=contexts.find(c=>c.module==="journals")?.policies.find(p=>p.key==="ledger.currency"&&p.state==="authoritative_ledger")?.value;
   if(typeof currency!=="string"||!(/^[A-Z]{3}$/.test(currency)))return null;
   const [accounts,periods]=await Promise.all([
@@ -97,7 +97,7 @@ export async function getJournalOptions(db:Database,question:AiQuestion,contexts
 }
 
 export function makeJournalProposal(raw:unknown,question:AiQuestion,options:JournalOptions|null):JournalProposal|null{
-  if(!options||!raw||typeof raw!=="object"||Array.isArray(raw))return null;
+  if(!question.allowJournalProposal||!options||!raw||typeof raw!=="object"||Array.isArray(raw))return null;
   const r=raw as Record<string,unknown>;
   if(r.entry_date!==question.effectiveDate||r.currency!==options.currency||!Array.isArray(r.lines)||r.lines.length<2||r.lines.length>12)return null;
   const description=boundedText(r.description,300), reference_number=boundedText(r.reference_number??"",100,false);

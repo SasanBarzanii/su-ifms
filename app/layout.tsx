@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { cookies } from "next/headers";
-import AiSibLauncher from "@/components/ai-sib-launcher";
-import { pilotProvider } from "@/src/lib/ai-sib/provider";
 import { BrandLanguageDocument } from "@/components/brand-experience";
 import { BRAND_ASSETS, BRAND_LANGUAGE_COOKIE, brandCopy, normalizeBrandLanguage } from "@/src/lib/brand";
 import "./globals.css";
@@ -35,7 +33,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       dir={dir}
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col"><BrandLanguageDocument initialLanguage={initialLanguage}>{children}{pilotProvider()&&<AiSibLauncher configured={true}/>}</BrandLanguageDocument></body>
+      <body className="min-h-full flex flex-col"><BrandLanguageDocument initialLanguage={initialLanguage}>{children}</BrandLanguageDocument></body>
     </html>
   );
 }

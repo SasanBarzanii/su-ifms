@@ -5,7 +5,16 @@ export const MAX_AI_REQUEST_BYTES=16_000;
 export const MAX_QUESTION_CHARS=2500;
 export const MAX_ANSWER_CHARS=6000;
 export type AiTurn={role:"user"|"assistant";text:string};
-export type AiQuestion={question:string;modules:AiModuleId[];effectiveDate:string;language:AiLanguage;history:AiTurn[];syntheticAcknowledgement:true};
+export type AiQuestion={question:string;modules:AiModuleId[];effectiveDate:string;language:AiLanguage;history:AiTurn[];allowJournalProposal:boolean;syntheticAcknowledgement:true};
+export type AiAutoQuestion=Omit<AiQuestion,"modules"|"allowJournalProposal">;
+/** The UI never chooses modules or a model. The server resolves the permitted
+ * context after reserving a question; caller-supplied module scope is ignored. */
+export function parseAutoQuestion(raw:unknown):AiAutoQuestion|null{
+  const body=object(raw);if(!body||body.autoRoute!==true)return null;
+  const parsed=parseQuestion({...body,modules:["dashboard"],allowJournalProposal:false});
+  if(!parsed)return null;
+  const {modules:_,allowJournalProposal:__,...question}=parsed;void _;void __;return question;
+}
 export type PolicySource={key:string;state:"approved_effective"|"not_configured"|"too_large"|"authoritative_ledger"|"withheld";version?:number;effective_from?:string;effective_to?:string|null;value_type?:string;value?:string|null};
 export type AiCapacity={profile:"free-cloud"|"university-hosted";user_requests_hour:number;shared_requests_day:number;user_spacing_seconds:number;shared_requests_minute:number};
 export function readCapacity(raw:unknown):AiCapacity|null {
@@ -39,6 +48,10 @@ export function parseQuestion(raw:unknown):AiQuestion|null {
     new Set(body.modules).size!==body.modules.length||!body.modules.every(m=>aiModuleById(m)))return null;
   if(typeof body.effectiveDate!=="string"||!isIsoDate(body.effectiveDate))return null;
   if(body.language!=="EN"&&body.language!=="KU"&&body.language!=="AR")return null;
+  const manualJournal=body.allowJournalProposal===true;
+  const accountingModules=["journals","ledger","periods","accounts","currencies"];
+  if(body.allowJournalProposal!==undefined&&typeof body.allowJournalProposal!=="boolean")return null;
+  if(manualJournal&&(!body.modules.includes("journals")||!body.modules.every(m=>typeof m==="string"&&accountingModules.includes(m))))return null;
   const supplied=body.history??[];
   if(!Array.isArray(supplied)||supplied.length>4)return null;
   const history:AiTurn[]=[];
@@ -49,7 +62,7 @@ export function parseQuestion(raw:unknown):AiQuestion|null {
     if(!text||containsObviousSensitiveText(text))return null;
     history.push({role:turn.role,text});
   }
-  return {question,modules:body.modules as AiModuleId[],effectiveDate:body.effectiveDate,language:body.language,history,syntheticAcknowledgement:true};
+  return {question,modules:body.modules as AiModuleId[],effectiveDate:body.effectiveDate,language:body.language,history,allowJournalProposal:manualJournal,syntheticAcknowledgement:true};
 }
 
 export async function readBoundedJson(request:Request):Promise<unknown> {

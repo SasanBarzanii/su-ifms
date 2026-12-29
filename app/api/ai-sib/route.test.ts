@@ -18,7 +18,7 @@ const valid={question:"What is the demo HR rule?",modules:["hr"],effectiveDate:"
 const request=(body:unknown=valid,origin="https://demo.invalid")=>new Request("https://demo.invalid/api/ai-sib",{method:"POST",headers:{"Content-Type":"application/json",origin},body:JSON.stringify(body)});
 beforeEach(()=>{
  vi.resetAllMocks();vi.unstubAllEnvs();
- for(const [k,v] of Object.entries({AI_SIB_ENABLED:"true",AI_SIB_SYNTHETIC_ONLY:"true",AI_SIB_ALLOWED_SUPABASE_URL:"https://demo.invalid",NEXT_PUBLIC_SUPABASE_URL:"https://demo.invalid",AI_SIB_ALLOWED_USER_IDS:userId,AI_SIB_MODEL:"openai/gpt-oss-120b",AI_SIB_PROVIDER:"groq-free",AI_SIB_FREE_PLAN_CONFIRMED:"true",GROQ_API_KEY:"fixture-key",VERCEL_ENV:"preview"}))vi.stubEnv(k,v);
+ for(const [k,v] of Object.entries({AI_SIB_ENABLED:"true",AI_SIB_SYNTHETIC_ONLY:"true",AI_SIB_DEPLOYMENT_CLASS:"synthetic-development",AI_SIB_ALLOWED_SUPABASE_URL:"https://demo.invalid",NEXT_PUBLIC_SUPABASE_URL:"https://demo.invalid",AI_SIB_ALLOWED_USER_IDS:userId,AI_SIB_MODEL:"openai/gpt-oss-120b",AI_SIB_PROVIDER:"groq-free",AI_SIB_FREE_PLAN_CONFIRMED:"true",GROQ_API_KEY:"fixture-key",VERCEL_ENV:"preview"}))vi.stubEnv(k,v);
  auth.mockResolvedValue(actor);rpc.mockResolvedValue({data:"request-id",error:null});
  context.mockResolvedValue([{module:"hr",policyAvailability:"available",policies:[{key:"hr.options",state:"approved_effective",version:1,effective_from:"2026-01-01",value:"synthetic policy"}],facts:[]}]);options.mockResolvedValue(null);
  generate.mockResolvedValue({answer:"Use the approved HR policy.",journal_proposal:null});
@@ -49,6 +49,31 @@ describe("AI-S.I.B authenticated HTTP boundaries",()=>{
   expect(generate.mock.calls[1][2]).toContain("replacement synthetic policy");
   expect(rpc).toHaveBeenCalledTimes(2);
   expect(rpc.mock.calls.every(call=>call[0]==="ai_sib_reserve")).toBe(true);
+ });
+ it("reserves before model routing, then records the selected authorized context before answering",async()=>{
+  const auto={autoRoute:true,question:"Which fictional HR policy applies?",effectiveDate:"2026-12-20",language:"EN",syntheticAcknowledgement:true};
+  rpc.mockResolvedValueOnce({data:"request-id",error:null}).mockResolvedValueOnce({data:true,error:null});
+  generate.mockResolvedValueOnce({modules:["hr"],effectiveDate:null,intent:"guidance"}).mockResolvedValueOnce({answer:"Use the approved policy.",journal_proposal:null});
+  const response=await POST(request(auto));
+  expect(response.status).toBe(200);expect(await response.json()).toMatchObject({modules:["hr"],answer:"Use the approved policy."});
+  expect(rpc.mock.calls[0][0]).toBe("ai_sib_begin_auto");expect(rpc.mock.calls[1][0]).toBe("ai_sib_record_route");
+  expect(rpc.mock.invocationCallOrder[0]).toBeLessThan(generate.mock.invocationCallOrder[0]);
+  expect(rpc.mock.invocationCallOrder[1]).toBeLessThan(generate.mock.invocationCallOrder[1]);
+  expect(generate.mock.calls[1][1]).toContain("Sasan Ismat Barzani");
+ });
+ it("answers simple creator questions using official product identity, with no module context reads",async()=>{
+  rpc.mockResolvedValueOnce({data:"request-id",error:null}).mockResolvedValueOnce({data:true,error:null});
+  generate.mockResolvedValueOnce({answer:"Sasan Ismat Barzani, Founder & Lead Developer.",journal_proposal:null});
+  context.mockResolvedValueOnce([]);
+  const res=await POST(request({autoRoute:true,question:"Who made this system?",effectiveDate:valid.effectiveDate,language:"EN",syntheticAcknowledgement:true}));
+  expect(res.status).toBe(200);expect(await res.json()).toMatchObject({modules:[],sources:[],answer:"Sasan Ismat Barzani, Founder & Lead Developer."});
+  expect(context.mock.calls[0][1].modules).toEqual([]);
+  expect(generate).toHaveBeenCalledTimes(1);
+ });
+ it("does not perform even the routing inference when capacity is exhausted",async()=>{
+  rpc.mockResolvedValueOnce({data:null,error:{code:"P0001"}});
+  expect((await POST(request({autoRoute:true,question:valid.question,effectiveDate:valid.effectiveDate,language:"EN",syntheticAcknowledgement:true}))).status).toBe(429);
+  expect(generate).not.toHaveBeenCalled();
  });
  it("does not infer when the database quota or authorization fails",async()=>{
   rpc.mockResolvedValueOnce({data:null,error:{code:"P0001"}});expect((await POST(request())).status).toBe(429);

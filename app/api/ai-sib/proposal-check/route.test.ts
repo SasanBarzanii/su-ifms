@@ -16,7 +16,7 @@ const body={actorId,modules:["journals"],effectiveDate:"2026-12-20",fingerprint:
 const request=(payload:unknown=body,origin="https://demo.invalid")=>new Request("https://demo.invalid/api/ai-sib/proposal-check",{method:"POST",headers:{"Content-Type":"application/json",origin},body:JSON.stringify(payload)});
 beforeEach(()=>{
  vi.resetAllMocks();vi.unstubAllEnvs();
- for(const [k,v] of Object.entries({AI_SIB_ENABLED:"true",AI_SIB_SYNTHETIC_ONLY:"true",AI_SIB_ALLOWED_SUPABASE_URL:"https://demo.invalid",NEXT_PUBLIC_SUPABASE_URL:"https://demo.invalid",AI_SIB_ALLOWED_USER_IDS:actorId,AI_SIB_MODEL:"openai/gpt-oss-120b",AI_SIB_PROVIDER:"groq-free",AI_SIB_FREE_PLAN_CONFIRMED:"true",GROQ_API_KEY:"fixture-key",VERCEL_ENV:"preview"}))vi.stubEnv(k,v);
+ for(const [k,v] of Object.entries({AI_SIB_ENABLED:"true",AI_SIB_SYNTHETIC_ONLY:"true",AI_SIB_DEPLOYMENT_CLASS:"synthetic-development",AI_SIB_ALLOWED_SUPABASE_URL:"https://demo.invalid",NEXT_PUBLIC_SUPABASE_URL:"https://demo.invalid",AI_SIB_ALLOWED_USER_IDS:actorId,AI_SIB_MODEL:"openai/gpt-oss-120b",AI_SIB_PROVIDER:"groq-free",AI_SIB_FREE_PLAN_CONFIRMED:"true",GROQ_API_KEY:"fixture-key",VERCEL_ENV:"preview"}))vi.stubEnv(k,v);
  auth.mockResolvedValue(actor);context.mockResolvedValue(currentContext);options.mockResolvedValue(currentOptions);
 });
 describe("Human journal proposal review",()=>{

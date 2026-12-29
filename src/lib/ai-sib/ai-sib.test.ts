@@ -4,8 +4,8 @@ import { parseQuestion, readPolicies, readBoundedJson } from "./contract";
 import { makeJournalProposal, proposalFingerprint, type JournalOptions, type Context } from "./context";
 import { generateAiResponse, pilotAllowsUser, pilotProvider } from "./provider";
 const userId="abcdefab-3000-4000-8000-000000000001";
-const env={AI_SIB_ENABLED:"true",AI_SIB_SYNTHETIC_ONLY:"true",AI_SIB_ALLOWED_SUPABASE_URL:"https://demo.invalid",NEXT_PUBLIC_SUPABASE_URL:"https://demo.invalid",AI_SIB_ALLOWED_USER_IDS:userId,AI_SIB_MODEL:"openai/gpt-oss-120b",AI_SIB_PROVIDER:"groq-free",AI_SIB_FREE_PLAN_CONFIRMED:"true",GROQ_API_KEY:"synthetic-fixture",VERCEL_ENV:"preview"};
-const q={question:"Help with the demo journal",modules:["journals"],effectiveDate:"2026-12-20",language:"EN",syntheticAcknowledgement:true};
+const env={AI_SIB_ENABLED:"true",AI_SIB_SYNTHETIC_ONLY:"true",AI_SIB_DEPLOYMENT_CLASS:"synthetic-development",AI_SIB_ALLOWED_SUPABASE_URL:"https://demo.invalid",NEXT_PUBLIC_SUPABASE_URL:"https://demo.invalid",AI_SIB_ALLOWED_USER_IDS:userId,AI_SIB_MODEL:"openai/gpt-oss-120b",AI_SIB_PROVIDER:"groq-free",AI_SIB_FREE_PLAN_CONFIRMED:"true",GROQ_API_KEY:"synthetic-fixture",VERCEL_ENV:"preview"};
+const q={question:"Help with the demo journal",modules:["journals"],effectiveDate:"2026-12-20",language:"EN",allowJournalProposal:true,syntheticAcknowledgement:true};
 const options:JournalOptions={currency:"IQD",period:{id:"abcdefab-3000-4000-8000-000000000002",start_date:"2026-12-01",end_date:"2026-12-31"},accounts:[
   {id:"abcdefab-3000-4000-8000-000000000003",account_code:"101",account_name:"Demo cash"},
   {id:"abcdefab-3000-4000-8000-000000000004",account_code:"201",account_name:"Demo payable"}]};
@@ -21,7 +21,7 @@ describe("AI-S.I.B pilot boundaries",()=>{
   it("is disabled by default and requires explicit free synthetic preview configuration",()=>{
     expect(pilotProvider({})).toBeNull();
     expect(pilotProvider(env)?.model).toBe("openai/gpt-oss-120b");
-    for(const override of [{VERCEL_ENV:"production"},{AI_SIB_SYNTHETIC_ONLY:"false"},{AI_SIB_FREE_PLAN_CONFIRMED:"false"},{NEXT_PUBLIC_SUPABASE_URL:"https://elsewhere.invalid"},{AI_SIB_ALLOWED_USER_IDS:"bad"},{GROQ_API_KEY:""}])
+    for(const override of [{VERCEL_ENV:"production"},{AI_SIB_DEPLOYMENT_CLASS:"production"},{AI_SIB_SYNTHETIC_ONLY:"false"},{AI_SIB_FREE_PLAN_CONFIRMED:"false"},{NEXT_PUBLIC_SUPABASE_URL:"https://elsewhere.invalid"},{AI_SIB_ALLOWED_USER_IDS:"bad"},{GROQ_API_KEY:""}])
       expect(pilotProvider({...env,...override})).toBeNull();
     expect(pilotAllowsUser(userId,env)).toBe(true);
     expect(pilotAllowsUser(options.period.id,env)).toBe(false);
@@ -50,6 +50,8 @@ describe("AI-S.I.B pilot boundaries",()=>{
   it("allows only authoritative currency/account/date and exact balanced proposals",()=>{
     const parsed=parseQuestion(q)!;
     expect(makeJournalProposal(proposal,parsed,options)?.lines[0].account_id).toBe(options.accounts[0].id);
+    expect(makeJournalProposal(proposal,{...parsed,allowJournalProposal:false},options)).toBeNull();
+    expect(parseQuestion({...q,modules:["journals","payroll"]})).toBeNull();
     expect(makeJournalProposal({...proposal,currency:"USD"},parsed,options)).toBeNull();
     expect(makeJournalProposal({...proposal,entry_date:"2026-12-21"},parsed,options)).toBeNull();
     for(const debit of ["12.345","12.33","-12.34","1e2"])

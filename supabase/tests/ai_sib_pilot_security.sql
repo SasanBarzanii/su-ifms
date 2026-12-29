@@ -4,14 +4,16 @@ INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,ra
 ('abcdefab-3000-4000-8000-000000000001','authenticated','authenticated','ai-sib-maker@example.invalid','','{}','{}',now(),now()),
 ('abcdefab-3000-4000-8000-000000000002','authenticated','authenticated','ai-sib-reviewer@example.invalid','','{}','{}',now(),now()),
 ('abcdefab-3000-4000-8000-000000000003','authenticated','authenticated','ai-sib-limited@example.invalid','','{}','{}',now(),now()),
-('abcdefab-3000-4000-8000-000000000004','authenticated','authenticated','ai-sib-second@example.invalid','','{}','{}',now(),now());
+('abcdefab-3000-4000-8000-000000000004','authenticated','authenticated','ai-sib-second@example.invalid','','{}','{}',now(),now()),
+('abcdefab-3000-4000-8000-000000000005','authenticated','authenticated','ai-sib-auto@example.invalid','','{}','{}',now(),now()),
+('abcdefab-3000-4000-8000-000000000006','authenticated','authenticated','ai-sib-general@example.invalid','','{}','{}',now(),now());
 INSERT INTO public.roles(name,description,is_system_role) VALUES('ai-sib-test-hr','synthetic HR pilot role',false),('ai-sib-test-limited','assistant without HR access',false);
 INSERT INTO public.role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
 WHERE (r.name='ai-sib-test-hr' AND ((p.module='ai_sib' AND p.action='use') OR (p.module='hr' AND p.action='view')))
 OR (r.name='ai-sib-test-limited' AND p.module='ai_sib' AND p.action='use');
 INSERT INTO public.user_roles(user_id,role_id)
-SELECT actor,id FROM public.roles CROSS JOIN (VALUES ('abcdefab-3000-4000-8000-000000000001'::uuid),('abcdefab-3000-4000-8000-000000000004'::uuid)) AS actors(actor) WHERE name='ai-sib-test-hr';
+SELECT actor,id FROM public.roles CROSS JOIN (VALUES ('abcdefab-3000-4000-8000-000000000001'::uuid),('abcdefab-3000-4000-8000-000000000004'::uuid),('abcdefab-3000-4000-8000-000000000005'::uuid),('abcdefab-3000-4000-8000-000000000006'::uuid)) AS actors(actor) WHERE name='ai-sib-test-hr';
 INSERT INTO public.user_roles(user_id,role_id)
 SELECT 'abcdefab-3000-4000-8000-000000000003',id FROM public.roles WHERE name='ai-sib-test-limited';
 
@@ -73,6 +75,19 @@ DO $independent_quota$
 BEGIN
  IF public.ai_sib_reserve(ARRAY['hr'],'2026-02-10') IS NULL THEN RAISE EXCEPTION 'Another user exhausted the individual quota'; END IF;
 END $independent_quota$;
+SELECT set_config('request.jwt.claim.sub','abcdefab-3000-4000-8000-000000000005',true);
+DO $auto_route$
+DECLARE request_id uuid; denied boolean:=false;
+BEGIN
+ request_id:=public.ai_sib_begin_auto('2026-02-10','free-cloud');
+ IF request_id IS NULL THEN RAISE EXCEPTION 'No automatic question reservation'; END IF;
+ BEGIN PERFORM public.ai_sib_record_route(request_id,ARRAY['payroll'],'2026-02-10'); EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+ IF NOT denied THEN RAISE EXCEPTION 'Automatic AI routing exposed unauthorized module'; END IF;
+ IF NOT public.ai_sib_record_route(request_id,ARRAY['hr'],'2026-02-11') THEN RAISE EXCEPTION 'Authorized routed context was not recorded'; END IF;
+ denied:=false;
+ BEGIN PERFORM public.ai_sib_record_route(request_id,ARRAY['hr'],'2026-02-10'); EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+ IF NOT denied THEN RAISE EXCEPTION 'Resolved AI scope was changed'; END IF;
+END $auto_route$;
 RESET ROLE;
 UPDATE private.ai_sib_capacity_settings SET profile='university-hosted',user_spacing_seconds=1,user_requests_hour=120,shared_requests_minute=60,shared_requests_day=10000;
 SET LOCAL ROLE authenticated;
@@ -80,6 +95,15 @@ DO $configured$
 BEGIN
  IF public.ai_sib_capacity_status('university-hosted')->>'user_requests_hour'<>'120' OR public.ai_sib_capacity_status('free-cloud') IS NOT NULL THEN RAISE EXCEPTION 'Operator-controlled hosting capacity ignored'; END IF;
 END $configured$;
+SELECT set_config('request.jwt.claim.sub','abcdefab-3000-4000-8000-000000000006',true);
+DO $general$
+DECLARE request_id uuid; denied boolean:=false;
+BEGIN
+ request_id:=public.ai_sib_begin_auto('2026-02-10','university-hosted');
+ IF NOT public.ai_sib_record_route(request_id,ARRAY[]::text[],'2026-02-10') THEN RAISE EXCEPTION 'General identity question could not be resolved without a module'; END IF;
+ BEGIN PERFORM public.ai_sib_record_route(request_id,ARRAY['hr'],'2026-02-11'); EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+ IF NOT denied THEN RAISE EXCEPTION 'Resolved general question acquired a new scope'; END IF;
+END $general$;
 RESET ROLE;
 DO $audit$
 BEGIN

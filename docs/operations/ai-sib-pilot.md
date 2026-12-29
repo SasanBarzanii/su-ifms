@@ -5,9 +5,9 @@ AI-S.I.B (Artificial Intelligence Sasan Ismat Barzani) is an optional, real-mode
 ## Capability and limitations
 
 - Guidance covers all 19 individual functional areas. The assistant offers only the signed-in user's permitted modules, reads selected effective approved institutional policy versions and limited RLS-filtered register counts, status breakdowns and bounded authorized Budget/Requisition register summaries at request time, and reports source metadata, missing data and uncertainty.
-- Up to three authorized modules can be consulted together. There is no fixed answer script and no unrestricted database retrieval. The pilot does not access private personal records, individual pay, real student details, raw transaction evidence, or arbitrary SQL. Some policy types, notably organizational payroll policies, are not retrieved in this version; the assistant directs staff to the authoritative module.
-- The model may propose an exact, balanced journal draft only when authorized accounting options are complete. Server validation resolves real accounts, an open period, and ledger currency; policy/option fingerprints are checked again before the normal human-reviewed draft-save path. It has no write, approve, post, settlement, policy-change, role-change, or general execution tools. It never saves a transaction by itself.
-- AI text is advisory, not institutional approval or evidence. No university values are hardcoded. A new approved policy version is read at question time. Original transactions and human approval independence remain unchanged.
+- The dedicated AI-S.I.B conversation module automatically selects up to three relevant authorized contexts for each question. The small free GPT-OSS 20B router selects modules; the GPT-OSS 120B model answers. If routing is temporarily unavailable, a permission-filtered local context retrieval fallback is used, never a paid inference fallback. Users do not select a model or module. There is no fixed answer script and no unrestricted database retrieval. The pilot does not access private personal records, individual pay, real student details, raw transaction evidence, or arbitrary SQL. Some policy types, notably organizational payroll policies, are not retrieved in this version; the assistant directs staff to the authoritative module.
+- The model may propose an exact, balanced manual journal draft only when explicitly requested by the user in natural language and when authorized accounting options are complete. It cannot substitute a journal for a source-module transaction. Server validation resolves real accounts, an open period, and ledger currency; policy/option fingerprints are checked again before the normal human-reviewed draft-save path. It has no write, approve, post, settlement, policy-change, role-change, or general execution tools. It never saves a transaction by itself.
+- AI text is advisory, not institutional approval or evidence. No university values are hardcoded. A new approved policy version is read at question time. Simple questions about the system and founder use the official existing brand identity. Clear creator-identity questions skip operational context reads and the routing-model call; general questions can resolve to no module context. The chat remains in memory and is not stored in the database. Original transactions and human approval independence remain unchanged.
 
 ## Cost and rollout
 
@@ -18,6 +18,7 @@ The database reserves attempts atomically and audits only actor, module, date an
 Preview variables (server only unless explicitly marked existing public Supabase URL):
 - AI_SIB_ENABLED=true
 - AI_SIB_SYNTHETIC_ONLY=true
+- AI_SIB_DEPLOYMENT_CLASS=synthetic-development (host-neutral; required on every deployment)
 - AI_SIB_ALLOWED_SUPABASE_URL = exact designated development Supabase URL (must match NEXT_PUBLIC_SUPABASE_URL)
 - AI_SIB_ALLOWED_USER_IDS = explicit comma-separated synthetic actor UUID allowlist
 - AI_SIB_PROVIDER=groq-free
