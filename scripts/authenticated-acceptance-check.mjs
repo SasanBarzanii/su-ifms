@@ -200,7 +200,7 @@ try {
  // Revoke the relevant grant on an isolated fixture, then verify the next
  // authenticated request is denied without another provider call.
  psql("DELETE FROM public.role_permissions WHERE role_id=(SELECT id FROM public.roles WHERE name='Integration reviewer') AND permission_id=(SELECT id FROM public.permissions WHERE module='ai_sib' AND action='use')");
- const n=aiModelRequests.length;await call(reviewerSession,"/api/ai-sib",403,aiRequest("hr"));assert.equal(aiModelRequests.length,n);
+ const n=aiModelRequests.length;await call(reviewSession,"/api/ai-sib",403,aiRequest("hr"));assert.equal(aiModelRequests.length,n);
  // A service failure is bounded; a later valid request succeeds.
  aiFixtureStatus=503;await pause();await call(makerSession,"/api/ai-sib",503,aiRequest("hr"));aiFixtureStatus=200;
  await pause();const recovered=await json(makerSession,"/api/ai-sib",200,aiRequest("hr"));assert.equal(recovered.actionExecuted,false);
