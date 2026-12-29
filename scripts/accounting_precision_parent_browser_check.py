@@ -183,7 +183,7 @@ async def verify_payroll_run_context(page, app):
             await route.fulfill(json={"finance": {"can_generate": True, "events": [
                 {"id": journal_event, "kind": "payroll_accrual", "status": "pending",
                  "event_date": "2026-12-23", "amount": "1.00", "currency": "IQD"}
-            ]}})
+            ], "budget": []}})
         else:
             result = {"units": [{"id": unit, "name": "Synthetic payroll unit", "can_read": True}]}
             if q.get("unit") == unit:

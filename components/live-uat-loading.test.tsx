@@ -3,6 +3,8 @@ import {renderToStaticMarkup} from "react-dom/server";
 import HumanResourcesPanel from "./human-resources-panel";
 import AttendanceSchedulingPanel from "./attendance-scheduling-panel";
 import TuitionInstallmentsPanel from "./tuition-installments-panel";
+import TuitionPaymentCorrectionsPanel from "./tuition-payment-corrections-panel";
+import { correctionMessages } from "./tuition-payment-correction-messages";
 import StudentGrantsPanel from "./student-grants-panel";
 import WorkforceEmployeePicker from "./workforce-employee-picker";
 import HrProfessionalRecordsPanel from "./hr-professional-records-panel";
@@ -26,6 +28,12 @@ describe("Live presentation loading state regressions",()=>{
   const html=renderToStaticMarkup(<TuitionInstallmentsPanel language="EN" canView canManageSchedules canApproveSchedules canApprovePlans canApproveAdjustments canAssess canAdjust canPay canRequestPaymentCorrections canApprovePaymentCorrections canExecutePaymentCorrections canConfirmPaymentCorrectionSettlement/>);
   expect(html).not.toContain("No tuition installments match these filters.");
   expect(html).not.toContain("Approved Tuition currency and payment-method options are not configured");
+  expect(html).not.toContain("No effective approved payment-correction policy is configured");
+  expect(html).not.toContain("There are no pending adjustment requests.");
+  const visibleText=html.replace(/<[^>]*>/g,"");
+  expect(visibleText).not.toMatch(/0–0\s*\/\s*0/);
+  expect(html).not.toMatch(/Tuition &amp; Installments · (?:<[^>]*>)*0/);
+  expect(html).toContain("Loading approved payment-correction policy");
   expect(html).toContain("Loading");
  });
  it("does not claim grants records are empty before the read finishes",()=>{
@@ -57,5 +65,22 @@ describe("Nested register loading states",()=>{
   expect(balances).not.toContain("No posted balance entries.");
   expect(reqs).toContain("Loading requisitions");
   expect(reqs).not.toContain("No requisitions found.");
+ });
+});
+
+
+describe("Tuition correction request policy readiness",()=>{
+ it.each(["EN","KU","AR"] as const)("distinguishes pending, unavailable, missing and genuinely empty in %s",language=>{
+   const base={language,receipts:[],canRequest:true,canApprove:false,canExecute:false,canConfirm:false,onRefresh:()=>{}};
+   const copy=correctionMessages[language];
+   const pending=renderToStaticMarkup(<TuitionPaymentCorrectionsPanel {...base} registerState="loading"/>);
+   const unavailable=renderToStaticMarkup(<TuitionPaymentCorrectionsPanel {...base} registerState="failed"/>);
+   const missing=renderToStaticMarkup(<TuitionPaymentCorrectionsPanel {...base} registerState="ready"/>);
+   const empty=renderToStaticMarkup(<TuitionPaymentCorrectionsPanel {...base} registerState="ready" policySettingId="synthetic" options={{request_types:["receipt_void"],receipt_void_reasons:["synthetic"],require_policy_reference:true,require_supporting_document:true,allow_receipt_void_after_period_close:false}}/>);
+   expect(pending).toContain(copy.policyLoading);
+   expect(unavailable).toContain(copy.policyUnavailable);
+   expect(missing).toContain(copy.missing);
+   expect(empty).toContain(copy.noReceipts);
+   for(const html of [pending,unavailable]){expect(html).not.toContain(copy.missing);expect(html).not.toContain(copy.noReceipts);expect(html).not.toContain(copy.submit);}
  });
 });
