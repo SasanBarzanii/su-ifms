@@ -74,7 +74,7 @@ function exactTotal(strings: string[]) {
   return (sum < BigInt(0) ? "-" : "") + digits.slice(0, -scale) + "." + digits.slice(-scale);
 }
 
-function PayrollFinance({ run, t, translate, busy, beginWrite, endWrite }: {
+export function PayrollFinance({ run, t, translate, busy, beginWrite, endWrite }: {
   run: string; t: PayrollT; translate: (key: string, fallback?: PayrollCopyKey) => string;
   busy: boolean; beginWrite: () => boolean; endWrite: () => void;
 }) {
@@ -94,8 +94,11 @@ function PayrollFinance({ run, t, translate, busy, beginWrite, endWrite }: {
       .then(async response => {
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error);
+        if (!isPayrollRow(payload.finance) || !Array.isArray(payload.finance.events) || !Array.isArray(payload.finance.budget)) {
+          throw new Error("payroll_finance_failure");
+        }
         if (!controller.signal.aborted) {
-          setLoadedFinance({ key, data: isPayrollRow(payload.finance) ? payload.finance : {} });
+          setLoadedFinance({ key, data: payload.finance });
           setReadFailed(undefined);
         }
       }).catch((reason: unknown) => {
@@ -128,6 +131,7 @@ function PayrollFinance({ run, t, translate, busy, beginWrite, endWrite }: {
     {error && <ErrorAlert>{translate(error, "payroll_failed")}</ErrorAlert>}
     {readFailed === key && <button type="button" className={payrollButton} disabled={busy} onClick={() => {setError(""); refresh(previous => previous + 1);}}>{t("load")}</button>}
     {notice && <p role="status" className="text-sm">{translate(notice)}</p>}
+    {ready && <>
     <h5 className="font-medium">{t("financeEvents")}</h5>
     <Rows rows={records(finance.events)} headings={[t("kind"), t("date"), t("amount"), t("journal"), t("status"), t("manage")]}
       empty={t("noData")} render={row => cells(translate(value(row, "kind")), <Item text={value(row, "event_date")} />,
@@ -142,6 +146,7 @@ function PayrollFinance({ run, t, translate, busy, beginWrite, endWrite }: {
       render={row => cells(<Item text={value(row, "account_id")} />, <Item text={value(row, "allocation_id")} />,
         <Item text={[value(row, "amount"), value(row, "currency")].filter(Boolean).join(" ")} />,
         <Item text={value(row, "reversal_id", "release_id", "spend_id", "commitment_id", "reserve_id")} />)} />
+    </>}
   </section>;
 }
 
