@@ -26,7 +26,8 @@ async def verify_hr_and_requisitions(page, app):
     }
     keys = ["leave_types", "leave_measurement_units", "qualification_types", "training_types",
             "performance_review_types", "performance_rating_scales", "separation_types", "separation_reasons",
-            "employment_statuses", "employment_types", "job_titles", "contract_types", "contract_statuses"]
+            "employment_statuses", "employment_types", "job_titles", "contract_types", "contract_statuses",
+            "organisational_unit_types", "assignment_types", "assignment_reasons"]
     delayed = {}
     writes = []
     approved = False
@@ -192,7 +193,13 @@ async def verify_hr_and_requisitions(page, app):
                 panel_button = ["New leave request", "New performance review", "New separation request"][i-1]
                 await panel.get_by_role("button", name=panel_button, exact=True).click()
             control = panel.get_by_label(option_label, exact=True)
-            await expect(control.locator(f'option[value="{option_key}-current"]')).to_have_count(1)
+            await panel.get_by_label(date_label, exact=True).fill("2026-01-01")
+            await expect(control).to_be_visible()
+            try:
+                await expect(control.locator(f'option[value="{option_key}-current"]')).to_have_count(1)
+            except AssertionError:
+                print(f"HR_POLICY_FIXTURE_DIAGNOSTIC key={option_key} options={await control.locator('option').all_text_contents()}", flush=True)
+                raise
             await control.select_option(option_key+"-current")
             await panel.get_by_label(date_label, exact=True).fill("2026-01-02")
             await expect(control).to_be_disabled()
@@ -201,7 +208,36 @@ async def verify_hr_and_requisitions(page, app):
             await panel.get_by_label(date_label, exact=True).fill("2026-01-03")
             await expect(control.locator(f'option[value="{option_key}-historical"]')).to_have_count(1)
             await expect(control).to_have_value("")
-        print("BROWSER_HR_POLICY_PASS date_contexts=4 failed_lookup=true selections_reset=true", flush=True)
+        org = section("Organisational structure & assignments")
+        async def exercise_date(form, date_label, option_label, option_key, initial_date=False):
+            date_control = form.get_by_label(date_label, exact=True)
+            control = form.get_by_label(option_label, exact=True)
+            if initial_date:
+                await date_control.fill("2026-01-01")
+            try:
+                await expect(control.locator(f'option[value="{option_key}-current"]')).to_have_count(1)
+            except AssertionError:
+                print(f"HR_POLICY_FIXTURE_DIAGNOSTIC key={option_key} options={await control.locator('option').all_text_contents()}", flush=True)
+                raise
+            await control.select_option(option_key+"-current")
+            await date_control.fill("2026-01-02")
+            await expect(control.locator(f'option[value="{option_key}-current"]')).to_have_count(0)
+            await date_control.fill("2026-01-03")
+            await expect(control.locator(f'option[value="{option_key}-historical"]')).to_have_count(1)
+            await expect(control).to_have_value("")
+        await org.get_by_role("button", name="Add unit", exact=True).click()
+        await exercise_date(org.locator("form").first, "Effective from", "Unit type", "organisational_unit_types")
+        await org.get_by_role("button", name="Cancel", exact=True).click()
+        await org.get_by_role("button", name="Record assignment", exact=True).click()
+        await exercise_date(org.locator("form").first, "Effective from", "Assignment type", "assignment_types")
+        await org.get_by_role("button", name="Cancel", exact=True).click()
+        hr = section("Human Resources")
+        await hr.get_by_role("button", name="Add employee", exact=True).click()
+        await exercise_date(hr.locator("form").first, "Appointment date", "Employment type", "employment_types", True)
+        await hr.get_by_role("button", name="Employment contracts", exact=True).click()
+        await hr.get_by_role("button", name="Add employment contract", exact=True).click()
+        await exercise_date(hr.locator("form").first, "Start date", "Contract type", "contract_types", True)
+        print("BROWSER_HR_POLICY_PASS date_contexts=8 failed_lookup=true selections_reset=true", flush=True)
         await page.get_by_role("button", name="Procurement", exact=True).click()
         panel = section("Purchase requisitions")
         await expect(panel.get_by_text("FIX-REQ", exact=False).first).to_be_visible()
