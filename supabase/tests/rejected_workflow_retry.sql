@@ -85,4 +85,19 @@ BEGIN
   IF SQLERRM NOT LIKE 'This employee already has an overlapping membership period%' THEN RAISE; END IF;
  END;
 END $verified$;
+RESET ROLE;
+DO $period_fence$
+BEGIN
+ IF (SELECT count(*) FROM private.hr_leave_accrual_period_fences
+      WHERE leave_type='retry-leave' AND measurement_unit='retry-day'
+        AND period_start='2026-09-01' AND period_end='2026-09-30')<>1 THEN
+  RAISE EXCEPTION 'Retry must use one canonical business period fence';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class
+   WHERE oid='private.hr_leave_accrual_period_fences'::regclass AND relrowsecurity AND relforcerowsecurity)
+ OR has_table_privilege('authenticated','private.hr_leave_accrual_period_fences','INSERT')
+ OR has_table_privilege('authenticated','private.hr_leave_accrual_period_fences','UPDATE')
+ OR has_function_privilege('authenticated','private.bump_hr_leave_accrual_period_fence(text,text,date,date)','EXECUTE')
+ THEN RAISE EXCEPTION 'Internal write fence must not be client-mutable'; END IF;
+END $period_fence$;
 ROLLBACK;

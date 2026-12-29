@@ -11,6 +11,34 @@ BEGIN
 END $migration$;
 CREATE INDEX hr_leave_accrual_retry_period_idx ON public.hr_leave_accrual_batches(leave_type,measurement_unit,period_start,period_end);
 
+
+-- A private write fence serializes attempts for the canonical business period,
+-- including transactions with an older REPEATABLE READ snapshot. The immutable
+-- batch and decision rows remain separate and retain their complete history.
+CREATE TABLE private.hr_leave_accrual_period_fences(
+ leave_type text NOT NULL,
+ measurement_unit text NOT NULL,
+ period_start date NOT NULL,
+ period_end date NOT NULL,
+ touched_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY(leave_type,measurement_unit,period_start,period_end),
+ CHECK(period_end>=period_start)
+);
+ALTER TABLE private.hr_leave_accrual_period_fences OWNER TO postgres;
+ALTER TABLE private.hr_leave_accrual_period_fences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.hr_leave_accrual_period_fences FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON private.hr_leave_accrual_period_fences FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION private.bump_hr_leave_accrual_period_fence(
+ p_leave_type text,p_measurement_unit text,p_period_start date,p_period_end date
+) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
+ INSERT INTO private.hr_leave_accrual_period_fences(leave_type,measurement_unit,period_start,period_end)
+ VALUES(btrim(p_leave_type),btrim(p_measurement_unit),p_period_start,p_period_end)
+ ON CONFLICT(leave_type,measurement_unit,period_start,period_end)
+ DO UPDATE SET touched_at=clock_timestamp()
+$$;
+ALTER FUNCTION private.bump_hr_leave_accrual_period_fence(text,text,date,date) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.bump_hr_leave_accrual_period_fence(text,text,date,date) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION private.create_hr_leave_accrual_batch(
  p_leave_type text,p_measurement_unit text,p_period_start date,p_period_end date,p_notes text DEFAULT NULL
 ) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
@@ -73,6 +101,7 @@ BEGIN
  END IF;
  v_period_days:=p_period_end-p_period_start+1;
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('hr-accrual:'||jsonb_build_array(btrim(p_leave_type),btrim(p_measurement_unit),p_period_start,p_period_end)::text,0));
+ PERFORM private.bump_hr_leave_accrual_period_fence(p_leave_type,p_measurement_unit,p_period_start,p_period_end);
  IF EXISTS(
   SELECT 1 FROM public.hr_leave_accrual_batches b
   LEFT JOIN public.hr_leave_accrual_decisions d ON d.batch_id=b.id
@@ -133,6 +162,7 @@ BEGIN
  SELECT * INTO v_batch FROM public.hr_leave_accrual_batches WHERE id=NEW.batch_id FOR UPDATE;
  IF v_batch.created_by=NEW.decided_by THEN RAISE EXCEPTION 'The accrual batch creator cannot approve the same batch.' USING ERRCODE='42501'; END IF;
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('hr-accrual:'||jsonb_build_array(v_batch.leave_type,v_batch.measurement_unit,v_batch.period_start,v_batch.period_end)::text,0));
+ PERFORM private.bump_hr_leave_accrual_period_fence(v_batch.leave_type,v_batch.measurement_unit,v_batch.period_start,v_batch.period_end);
  IF NEW.decision='rejected' THEN RETURN NEW; END IF;
  IF EXISTS(
   SELECT 1 FROM public.hr_leave_accrual_batches b

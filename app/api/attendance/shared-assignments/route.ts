@@ -10,10 +10,10 @@ export async function GET(request?:Request){
   const page=attendanceRegisterPage(request);
   if(!page)return NextResponse.json({error:"Invalid Attendance history page."},{status:400});
   const s=await createClient();
-  const a=await s.from("attendance_shared_schedule_assignments").select("id,assignment_scope,organisational_unit_id,group_id,schedule_id,effective_from,effective_to,assignment_note,created_by,created_at").order("created_at",{ascending:false}).order("id",{ascending:false}).range(page.offset,page.end);
+  const a=await s.from("attendance_shared_schedule_assignments").select("id,assignment_scope,organisational_unit_id,group_id,schedule_id,effective_from,effective_to,assignment_note,replacement_kind,created_by,created_at").order("created_at",{ascending:false}).order("id",{ascending:false}).range(page.offset,page.end);
   if(a.error)throw a.error;
   const rows=(a.data??[]).slice(0,attendanceRegisterPageSize);
-  const b=rows.length?await s.from("attendance_shared_schedule_assignment_decisions").select("assignment_id,decision,decision_note,decided_by,decided_at").in("assignment_id",rows.map(x=>x.id)):{data:[],error:null};
+  const b=rows.length?await s.from("attendance_shared_schedule_assignment_decisions").select("assignment_id,decision,decision_note,decided_by,decided_at,replaces_assignment_id").in("assignment_id",rows.map(x=>x.id)):{data:[],error:null};
   if(b.error)throw b.error;
   const unitIds=[...new Set(rows.map(x=>x.organisational_unit_id).filter((x):x is string=>typeof x==="string"))];
   const u=unitIds.length&&await requirePermission("hr","view")?await s.from("hr_organisational_units").select("id,unit_code,name,name_ku,name_ar").in("id",unitIds):{data:[],error:null};
@@ -32,12 +32,13 @@ export async function POST(request:Request){
   if(!targetValid||!uuid(b.schedule_id)||!dateOk(b.effective_from)||(b.effective_to!==null&&b.effective_to!==undefined&&b.effective_to!==""&&!dateOk(b.effective_to))||
    (b.assignment_note!==undefined&&b.assignment_note!==null&&typeof b.assignment_note!=="string"||typeof b.assignment_note==="string"&&b.assignment_note.length>2000))
    return NextResponse.json({error:"Enter a valid department or group, approved schedule and effective period."},{status:400});
+  if(b.replacement_kind!==undefined&&b.replacement_kind!==null&&b.replacement_kind!=="permanent"&&b.replacement_kind!=="temporary"||b.replacement_kind==="temporary"&&!b.effective_to)return NextResponse.json({error:"Choose a valid schedule change type and an end date for a temporary replacement."},{status:400});
   if(b.effective_to&&String(b.effective_to)<String(b.effective_from))return NextResponse.json({error:"The effective end date cannot precede the start date."},{status:400});
   const s=await createClient();
   const {data,error}=await s.from("attendance_shared_schedule_assignments").insert({
    assignment_scope:scope,organisational_unit_id:scope==="department"?b.organisational_unit_id:null,
    group_id:scope==="group"?b.group_id:null,schedule_id:b.schedule_id,effective_from:b.effective_from,effective_to:b.effective_to||null,
-   assignment_note:typeof b.assignment_note==="string"?b.assignment_note.trim()||null:null
+   replacement_kind:b.replacement_kind||null,assignment_note:typeof b.assignment_note==="string"?b.assignment_note.trim()||null:null
   }).select("id").single();
   if(error){if(error.code==="42501")return NextResponse.json({error:"You are not authorized to create this shared assignment."},{status:403});if(error.code==="P0001"||error.code==="23514")return NextResponse.json({error:error.message},{status:400});throw error;}
   return NextResponse.json({success:true,id:data.id},{status:201});
