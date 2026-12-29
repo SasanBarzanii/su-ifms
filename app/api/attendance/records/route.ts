@@ -20,7 +20,7 @@ export async function GET(request:Request){
 export async function POST(request:Request){
  try{
   if(!(await requirePermission("attendance","record"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Attendance recording requires HR employee-register access."},{status:403});
-  let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
+  let b:Record<string,unknown>;try{b=await request.json();if(!b||typeof b!=="object"||Array.isArray(b))throw new Error("Invalid request body.");}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   if(!uuid(b.employee_id)||!dateOk(b.attendance_date)||typeof b.attendance_status!=="string"||!b.attendance_status.trim()||
    !(b.schedule_assignment_id===undefined||b.schedule_assignment_id===null||b.schedule_assignment_id===""||uuid(b.schedule_assignment_id))||
    !Array.isArray(b.sessions)||(b.notes!==undefined&&b.notes!==null&&(typeof b.notes!=="string"||b.notes.length>2000)))

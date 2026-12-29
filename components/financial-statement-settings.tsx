@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect,useMemo,useState,type FormEvent } from "react";
+import { useEffect,useMemo,useRef,useState,type FormEvent } from "react";
 import StatementGuidedInputs from "./statement-guided-inputs";
 import {createClient} from "@/src/lib/supabase-client";
 import {reportFields,reportRegisters,registerCell,tReport} from "@/src/lib/reporting-workspace";
@@ -45,6 +45,9 @@ export default function FinancialStatementSettings({language,permissions}:{langu
  const setup=statementSetups[n], report=reportRegisters.find(r=>r.n===n);
  const [text,setText]=useState(()=>JSON.stringify(statementSetups[2].template,null,2));
  const [start,setStart]=useState(""),[end,setEnd]=useState(""),[source,setSource]=useState(""),[certified,setCertified]=useState(false);
+ const importRevision=useRef(0);
+ const [importPending,setImportPending]=useState(false);
+ const invalidateCertification=()=>{importRevision.current++;setImportPending(false);setCertified(false);};
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState("");
  const [items,setItems]=useState<History[]>([]),[reload,setReload]=useState(0);
  const [lookup,setLookup]=useState(""),[found,setFound]=useState<Reference[]|null>(null);
@@ -63,7 +66,7 @@ export default function FinancialStatementSettings({language,permissions}:{langu
   return ()=>{stopped=true;};
  },[allowed,cursor,n,reload,supabase]);
  if(!allowed)return null;
- function setReport(value:StatementNumber){setNumber(value);setText(JSON.stringify(statementSetups[value].template,null,2));setItems([]);setCursor(null);setDetail(null);setReference("");setMessage("");setError("");setCertified(false);setLookup("");setFound(null);}
+ function setReport(value:StatementNumber){invalidateCertification();setNumber(value);setText(JSON.stringify(statementSetups[value].template,null,2));setItems([]);setCursor(null);setDetail(null);setReference("");setMessage("");setError("");setCertified(false);setLookup("");setFound(null);}
  async function findReferences(){
   setBusy(true);setError("");
   try{const {data,error}=await supabase.rpc("financial_statement_reference_options",{p_kind:n===60?"unit":"account",p_query:lookup});if(error)throw error;setFound((data??[]) as Reference[]);}
@@ -76,7 +79,7 @@ export default function FinancialStatementSettings({language,permissions}:{langu
   return data as Record<string,unknown>;
  }
  async function save(e:FormEvent<HTMLFormElement>){
-  e.preventDefault();setError("");setMessage("");setBusy(true);
+  e.preventDefault();if(!certified||busy||importPending)return;setError("");setMessage("");setBusy(true);
   try{
    const p_payload={...parsed(),certified_complete:certified};
    const {error}=await supabase.rpc("financial_statement_create",{n,p_from:statementUsesAsOf(n)?end:start,p_to:end,p_reference:source,p_payload});
@@ -97,10 +100,12 @@ export default function FinancialStatementSettings({language,permissions}:{langu
   }catch(e){setError(raw(e));}finally{setBusy(false);}
  }
  async function importFile(file:File){
-  setError("");setMessage("");
-  if(file.size>4_000_000){setError("fileLarge");return;}
+  const revision=++importRevision.current;setCertified(false);setError("");setMessage("");
+  if(file.size>4_000_000){setImportPending(false);setError("fileLarge");return;}
+  setImportPending(true);
   try{
    const content=await file.text();
+   if(revision!==importRevision.current)return;
    if(file.name.toLowerCase().endsWith(".csv"))setText(JSON.stringify({...parsed(),[setup.csvKey]:parseStatementCsv(content,headers)},null,2));
    else{
     const input:unknown=JSON.parse(content);
@@ -109,7 +114,8 @@ export default function FinancialStatementSettings({language,permissions}:{langu
     setText(content);
    }
    setCertified(false);
-  }catch(e){setError(raw(e)==="statement_invalid_csv"?"statement_invalid_csv":"local_invalid");}
+  }catch(e){if(revision!==importRevision.current)return;setError(raw(e)==="statement_invalid_csv"?"statement_invalid_csv":"local_invalid");}
+  finally{if(revision===importRevision.current)setImportPending(false);}
  }
  const failure=error in statementError?tReport(statementError[error as keyof typeof statementError],language):error==="local_invalid"?t("invalid"):error==="fileLarge"?t("fileLarge"):t("failure");
  return <section className="min-w-0 space-y-4 rounded-xl border bg-white p-4 sm:p-6" aria-labelledby="statement-setup-title">
@@ -120,16 +126,16 @@ export default function FinancialStatementSettings({language,permissions}:{langu
   {canManage&&<form className="space-y-3" onSubmit={save}>
    <p className="text-sm text-slate-700">{tReport(setup.help,language)}</p>
    <div className="grid gap-2 sm:grid-cols-2">
-    {!statementUsesAsOf(n)&&<label className="text-sm">{tReport(reportFields.start_date,language)}<input required type="date" className={input} value={start} onChange={e=>setStart(e.target.value)}/></label>}
-    <label className="text-sm">{statementUsesAsOf(n)?t("asOf"):tReport(reportFields.end_date,language)}<input required type="date" className={input} value={end} onChange={e=>setEnd(e.target.value)}/></label>
-    <label className="text-sm">{t("source")}<input required maxLength={300} className={input} value={source} onChange={e=>setSource(e.target.value)}/></label>
+    {!statementUsesAsOf(n)&&<label className="text-sm">{tReport(reportFields.start_date,language)}<input required type="date" className={input} value={start} onChange={e=>{invalidateCertification();setStart(e.target.value);}}/></label>}
+    <label className="text-sm">{statementUsesAsOf(n)?t("asOf"):tReport(reportFields.end_date,language)}<input required type="date" className={input} value={end} onChange={e=>{invalidateCertification();setEnd(e.target.value);}}/></label>
+    <label className="text-sm">{t("source")}<input required maxLength={300} className={input} value={source} onChange={e=>{invalidateCertification();setSource(e.target.value);}}/></label>
    </div>
    <details><summary className="cursor-pointer text-sm">{t("columns")}</summary>
     <p className="my-1 text-sm">{n===2?t("choices"):n===3?t("direct"):n===63?t("comparison"):tReport(setup.help,language)}</p>
     <div className="max-w-full overflow-x-auto"><code dir="ltr">{headers.join(",")}</code></div>
    </details>
    <div className="flex flex-wrap items-end gap-2">
-    <button className={button} type="button" onClick={()=>{setText(JSON.stringify(setup.template,null,2));setCertified(false);}}>{t("template")}</button>
+    <button className={button} type="button" onClick={()=>{invalidateCertification();setText(JSON.stringify(setup.template,null,2));}}>{t("template")}</button>
     <a className={button} href={"data:text/csv;charset=utf-8,"+encodeURIComponent(headers.join(",")+"\n")} download={`su-ifms-${n}-blank.csv`}>{t("csv")}</a>
     <label className="block max-w-full text-sm">{t("load")}<input className="block max-w-full" type="file" accept=".json,.csv,application/json,text/csv" onChange={e=>{const f=e.currentTarget.files?.[0];if(f)void importFile(f);e.currentTarget.value="";}}/></label>
    </div>
@@ -142,12 +148,12 @@ export default function FinancialStatementSettings({language,permissions}:{langu
     {found&&<ul className="mt-2 max-h-52 overflow-auto text-sm">{found.length===0?<li>{t("noReferences")}</li>:found.map((item,i)=>
       <li key={i} className="break-words border-b p-1"><bdi>{item.code??""} · {item.name} · {item.type}{item.version_id?" · "+item.version_id:""}</bdi></li>)}</ul>}
    </details>}
-   <StatementGuidedInputs key={n} number={n} source={text} language={language} onChange={value=>{setText(value);setCertified(false);}}/>
+   <StatementGuidedInputs key={n} number={n} source={text} language={language} onChange={value=>{invalidateCertification();setText(value);}}/>
    <details className="rounded border p-2"><summary className="cursor-pointer text-sm">{t("advanced")}</summary>
-    <label className="block text-sm">{t("edit")}<textarea dir="ltr" spellCheck={false} className={input+" block font-mono"} rows={12} value={text} onChange={e=>{setText(e.target.value);setCertified(false);}}/></label>
+    <label className="block text-sm">{t("edit")}<textarea dir="ltr" spellCheck={false} className={input+" block font-mono"} rows={12} value={text} onChange={e=>{invalidateCertification();setText(e.target.value);}}/></label>
    </details>
-   <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" required checked={certified} onChange={e=>setCertified(e.target.checked)}/><span>{t("certify")}</span></label>
-   <button disabled={busy} className={button+" bg-[#10294b] text-white"}>{t("save")}</button>
+   <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" required disabled={importPending||busy} checked={certified} onChange={e=>setCertified(e.target.checked)}/><span>{t("certify")}</span></label>
+   <button disabled={busy||importPending||!certified} className={button+" bg-[#10294b] text-white"}>{t("save")}</button>
   </form>}
   <div className="space-y-3 border-t pt-4">
    <h5 className="font-semibold">{t("history")}</h5>

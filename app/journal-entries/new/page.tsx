@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { checkPendingAiProposal,takePendingAiProposal,type PendingAiProposal } from "@/src/lib/ai-sib/pending-proposal";
 import { aiCopy } from "@/src/lib/ai-sib/copy";
+import { getJournalDraftTotals, parseJournalDraftAmount } from "@/src/lib/journal-entry-validation";
 
 type Account = {
   id: string;
@@ -40,13 +41,6 @@ function localDate() {
   return `${year}-${month}-${day}`;
 }
 
-function money(value: number) {
-  return new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
-}
-
 export default function NewJournalEntryPage() {
   const { t, dir, lang, language } = useAccountingUi();
   const initialAiCopy=useRef(aiCopy[language]);
@@ -62,27 +56,30 @@ export default function NewJournalEntryPage() {
     { id: 2, account_id: "", description: "", debit: "", credit: "" },
   ]);
   const [loading, setLoading] = useState(true);
+  const [optionsFailed,setOptionsFailed]=useState(false),[optionsRevision,setOptionsRevision]=useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [aiProposal,setAiProposal]=useState<PendingAiProposal|null>(null);
 
   useEffect(() => {
+    const controller=new AbortController();
     const timeoutId = window.setTimeout(() => {
-      setEntryDate(localDate());
+      setEntryDate(current=>current||localDate());
     }, 0);
 
     async function loadOptions() {
       try {
         const response = await fetch(
           "/api/accounting/journal-entry-options",
-          { cache: "no-store" }
+          { cache: "no-store",signal:controller.signal }
         );
 
         const data = await response.json();
+        if(controller.signal.aborted)return;
 
-        if (!response.ok) {
-          throw new Error(data.error || "Unable to load accounts.");
+        if (!response.ok||!Array.isArray(data.accounts)||!Array.isArray(data.periods)) {
+          throw new Error("Unable to load accounting options.");
         }
 
         setAccounts(data.accounts ?? []);
@@ -90,43 +87,27 @@ export default function NewJournalEntryPage() {
         const pending=takePendingAiProposal();
         if(pending){
           const p=pending.proposal;
-          if(await checkPendingAiProposal(pending)&&
+          if(await checkPendingAiProposal(pending)&&!controller.signal.aborted&&
             (data.periods??[]).some((period:Period)=>period.id===p.accounting_period_id&&period.start_date<=p.entry_date&&period.end_date>=p.entry_date)&&
             p.lines.every(line=>(data.accounts??[]).some((account:Account)=>account.id===line.account_id))){
             setEntryDate(p.entry_date);setDescription(p.description);setReference(p.reference_number);setPeriodId(p.accounting_period_id);
             setLines(p.lines.map((line,index)=>({id:index+1,account_id:line.account_id,description:line.description,debit:line.debit,credit:line.credit})));
             setAiProposal(pending);
-          }else setError("AI-S.I.B: "+initialAiCopy.current.policyChanged);
+          }else if(!controller.signal.aborted)setError("AI-S.I.B: "+initialAiCopy.current.policyChanged);
         }
-      } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Unable to load accounting options."
-        );
+      } catch {
+        if(!controller.signal.aborted){setAccounts([]);setPeriods([]);setOptionsFailed(true);}
       } finally {
-        setLoading(false);
+        if(!controller.signal.aborted)setLoading(false);
       }
     }
 
     loadOptions();
 
-    return () => window.clearTimeout(timeoutId);
-  }, []);
+    return () => {window.clearTimeout(timeoutId);controller.abort();};
+  }, [optionsRevision]);
 
-  const totalDebit = lines.reduce(
-    (sum, line) => sum + (Number(line.debit) || 0),
-    0
-  );
-
-  const totalCredit = lines.reduce(
-    (sum, line) => sum + (Number(line.credit) || 0),
-    0
-  );
-
-  const balanced =
-    totalDebit > 0 &&
-    Math.round(totalDebit * 100) === Math.round(totalCredit * 100);
+  const { totalDebit, totalCredit, balanced } = getJournalDraftTotals(lines);
 
   function updateLine(
     id: number,
@@ -173,45 +154,34 @@ export default function NewJournalEntryPage() {
       return;
     }
 
-    if (!balanced) {
-      setError(
-        "Total debit and total credit must be equal and greater than zero."
-      );
-      return;
-    }
-
+    const draftLines = [];
     for (const line of lines) {
-      const debit = Number(line.debit) || 0;
-      const credit = Number(line.credit) || 0;
+      const debit = parseJournalDraftAmount(line.debit);
+      const credit = parseJournalDraftAmount(line.credit);
 
       if (!line.account_id) {
         setError("Please select an account for every journal line.");
         return;
       }
-
-      if (
-        (debit > 0 && credit > 0) ||
-        (debit === 0 && credit === 0) ||
-        debit < 0 ||
-        credit < 0
-      ) {
-        setError(
-          "Each line must contain either a positive debit or a positive credit, not both."
-        );
+      if (debit === null || credit === null) {
+        setError("Amounts must be valid, exactly representable numbers with no more than two decimal places.");
         return;
       }
-
-      if (
-        !Number.isFinite(debit) ||
-        !Number.isFinite(credit) ||
-        !/^\d+(\.\d{1,2})?$/.test(line.debit || "0") ||
-        !/^\d+(\.\d{1,2})?$/.test(line.credit || "0")
-      ) {
-        setError(
-          "Amounts must be valid numbers with no more than two decimal places."
-        );
+      if ((debit.cents === "0") === (credit.cents === "0")) {
+        setError("Each line must contain either a positive debit or a positive credit, not both.");
         return;
       }
+      draftLines.push({
+        account_id: line.account_id,
+        description: line.description.trim() || null,
+        debit: debit.decimal,
+        credit: credit.decimal,
+      });
+    }
+
+    if (!balanced) {
+      setError("Total debit and total credit must be equal and greater than zero.");
+      return;
     }
 
     setSaving(true);
@@ -225,12 +195,7 @@ export default function NewJournalEntryPage() {
         description: description.trim(),
         reference_number: reference.trim() || null,
         accounting_period_id: periodId || null,
-        lines: lines.map((line) => ({
-          account_id: line.account_id,
-          description: line.description.trim() || null,
-          debit: Number(line.debit) || 0,
-          credit: Number(line.credit) || 0,
-        })),
+        lines: draftLines,
       });
       if (pendingRequest.current?.fingerprint !== payload) {
         pendingRequest.current = { fingerprint: payload, key: crypto.randomUUID() };
@@ -302,6 +267,11 @@ export default function NewJournalEntryPage() {
         {loading ? (
           <div className="rounded-xl border bg-white p-10 text-center">
             {t("Loading accounts and accounting periods...")}
+          </div>
+        ) : optionsFailed ? (
+          <div role="alert" className="rounded-xl border border-red-300 bg-white p-6">
+            <p>{t("Unable to load accounting options.")}</p>
+            <button type="button" className="mt-3 rounded border px-3 py-2" onClick={()=>{setOptionsFailed(false);setLoading(true);setError("");setOptionsRevision(n=>n+1);}}>{language==="KU"?"دووبارە هەوڵ بدە":language==="AR"?"إعادة المحاولة":"Retry"}</button>
           </div>
         ) : (
           <form onSubmit={saveDraft} className="space-y-6">
@@ -470,9 +440,8 @@ export default function NewJournalEntryPage() {
                             {t("Debit")}
                           </span>
                           <input
-                            type="number"
-                            min="0"
-                            step="0.01"
+                            type="text"
+                            inputMode="decimal"
                             value={line.debit}
                             onChange={(e) =>
                               updateLine(line.id, "debit", e.target.value)
@@ -487,9 +456,8 @@ export default function NewJournalEntryPage() {
                             {t("Credit")}
                           </span>
                           <input
-                            type="number"
-                            min="0"
-                            step="0.01"
+                            type="text"
+                            inputMode="decimal"
                             value={line.credit}
                             onChange={(e) =>
                               updateLine(line.id, "credit", e.target.value)
@@ -509,14 +477,14 @@ export default function NewJournalEntryPage() {
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <p className="text-sm text-slate-500">{t("Total Debit")}</p>
                 <p className="mt-2 text-2xl font-bold text-[#10294b]">
-                  {money(totalDebit)}
+                  {totalDebit ?? "—"}
                 </p>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <p className="text-sm text-slate-500">{t("Total Credit")}</p>
                 <p className="mt-2 text-2xl font-bold text-[#10294b]">
-                  {money(totalCredit)}
+                  {totalCredit ?? "—"}
                 </p>
               </div>
             </section>
@@ -529,8 +497,10 @@ export default function NewJournalEntryPage() {
               }`}
             >
               {balanced
-                ? "✓ Journal entry is balanced."
-                : t("Journal entry is not balanced yet. Debit and credit totals must match.")}
+                ? t("✓ Journal entry is balanced.")
+                : totalDebit === null || totalCredit === null
+                  ? t("Amounts must be valid, exactly representable numbers with no more than two decimal places.")
+                  : t("Journal entry is not balanced yet. Debit and credit totals must match.")}
             </div>
 
             {error && (

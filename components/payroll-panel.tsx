@@ -40,11 +40,11 @@ const cells = (...content: ReactNode[]) => content;
 
 function Item({ text }: { text: string }) { return <bdi className="break-all">{text || "—"}</bdi>; }
 
-function OptionsSelect({ name, label, options, selection, setSelection, t }: {
-  name: string; label: string; options: Options; selection: string; setSelection: (value: string) => void; t: PayrollT;
+function OptionsSelect({ name, label, options, selection, setSelection, t, disabled }: {
+  name: string; label: string; options: Options; selection: string; setSelection: (value: string) => void; t: PayrollT; disabled?: boolean;
 }) {
   return <label className="block min-w-0 text-sm">{label}
-    <select name={name} aria-label={label} className={payrollField} value={selection} onChange={event => setSelection(event.target.value)}>
+    <select name={name} aria-label={label} className={payrollField} value={selection} disabled={disabled} onChange={event => setSelection(event.target.value)}>
       <option value="">{t("select")}</option>
       {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </select>
@@ -74,13 +74,14 @@ function exactTotal(strings: string[]) {
   return (sum < BigInt(0) ? "-" : "") + digits.slice(0, -scale) + "." + digits.slice(-scale);
 }
 
-function PayrollFinance({ run, t, translate }: { run: string; t: PayrollT; translate: (key: string, fallback?: PayrollCopyKey) => string; }) {
+function PayrollFinance({ run, t, translate, busy, beginWrite, endWrite }: {
+  run: string; t: PayrollT; translate: (key: string, fallback?: PayrollCopyKey) => string;
+  busy: boolean; beginWrite: () => boolean; endWrite: () => void;
+}) {
   const [loadedFinance, setLoadedFinance] = useState<{ key: string; data: PayrollRow }>();
   const [readFailed, setReadFailed] = useState<string>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
-  const writeLock = useRef(false);
   const [version, refresh] = useState(0);
   const key = JSON.stringify([run, version]);
   const currentFinance = currentRegisterSnapshot(loadedFinance, key, snapshot => snapshot.key, readFailed);
@@ -107,9 +108,9 @@ function PayrollFinance({ run, t, translate }: { run: string; t: PayrollT; trans
     event.preventDefault();
     const form = event.currentTarget;
     const date = new FormData(form).get("date");
-    if (!ready || writeLock.current || finance.can_generate !== true || !records(finance.events).some(row => id(row) === eventId && !value(row, "journal_id") && value(row, "status") !== "cancelled")) return;
-    writeLock.current = true;
-    setBusy(true); setError(""); setNotice("");
+    if (!ready || finance.can_generate !== true || !records(finance.events).some(row => id(row) === eventId && !value(row, "journal_id") && value(row, "status") !== "cancelled")) return;
+    if (!beginWrite()) return;
+    setError(""); setNotice("");
     try {
       const response = await fetch("/api/payroll/finance", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ eventId, ...(date ? { journalDate: date } : {}) }) });
@@ -119,7 +120,7 @@ function PayrollFinance({ run, t, translate }: { run: string; t: PayrollT; trans
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "payroll_failed");
       refresh(previous => previous + 1);
-    } finally { writeLock.current = false; setBusy(false); }
+    } finally { endWrite(); }
   }
   return <section className={payrollCard}>
     <h4 className="font-semibold text-[#10294b]">{t("finance")}</h4>
@@ -217,10 +218,22 @@ export default function PayrollPanel({ language, permissions }: { language: stri
     return () => controller.abort();
   }, [currentKey, hasView, query, unit, period]);
 
-  const execute: ExecutePayroll = async (action, payload) => {
-    if (!ready || writeLock.current || !unit || !access(payrollPermissions[action])) return false;
+  function beginWrite() {
+    if (writeLock.current) return false;
     writeLock.current = true;
-    setBusy(true); setError(""); setNotice("");
+    setBusy(true);
+    return true;
+  }
+
+  function endWrite() {
+    writeLock.current = false;
+    setBusy(false);
+  }
+
+  const execute: ExecutePayroll = async (action, payload) => {
+    if (!ready || !unit || !access(payrollPermissions[action])) return false;
+    if (!beginWrite()) return false;
+    setError(""); setNotice("");
     const key = JSON.stringify([unit, action, payload]);
     let requestId = attempted.current.get(key);
     if (!requestId) {
@@ -240,8 +253,7 @@ export default function PayrollPanel({ language, permissions }: { language: stri
       setError(reason instanceof Error ? reason.message : "payroll_failed");
       return false;
     } finally {
-      writeLock.current = false;
-      setBusy(false);
+      endWrite();
     }
   };
 
@@ -276,7 +288,7 @@ export default function PayrollPanel({ language, permissions }: { language: stri
     <div className="space-y-2">
       {names.filter(action => access(payrollPermissions[action]) && (!row || !isCurrentRecord(row, data.actor) || (!action.startsWith("approve") && action !== "return_run")))
         .filter(action => action !== "return_run" || status(row ?? {}) !== "approved" || value(row, "approved_by") !== data.actor).map(action =>
-        <ActionForm key={action} t={t} execute={execute} action={action} fixed={fixed} busy={busy || loading} fields={
+        <ActionForm key={JSON.stringify([action, fixed])} t={t} execute={execute} action={action} fixed={fixed} busy={busy || loading} fields={
           ["reject_run", "return_run", "void_input", "request_reversal", "request_cancel_payment", "close_period", "reopen_period", "revoke_scope_grant"].includes(action) ? [reasonField]
               : ["prepare_payment", "confirm_settlement", "reconcile_run", "reverse_run", "cancel_payment"].includes(action) ? [referenceField] : []} />)}
     </div>;
@@ -312,6 +324,7 @@ export default function PayrollPanel({ language, permissions }: { language: stri
   const canExport = access("export") && !!runStatus && paymentStates.includes(runStatus);
   const displayPeriod = selectedPeriod && (value(selectedPeriod, "name") || value(selectedPeriod, "starts_on"));
   const pickTab = (tab: Tab) => {
+    if (writeLock.current) return;
     if (tab !== "scope" && unit && !units.some(row => id(row) === unit)) { setUnit(""); setPeriod(""); setRun(""); refresh(value => value + 1); }
     setActive(tab); setError(""); setNotice("");
   };
@@ -334,12 +347,12 @@ export default function PayrollPanel({ language, permissions }: { language: stri
     </nav>
     <fieldset className="grid min-w-0 gap-2 sm:grid-cols-3" disabled={busy}>
       <OptionsSelect name="payroll-unit" label={t("unit")} options={options(offeredUnits, row => value(row, "name", "code"))} selection={unit}
-        setSelection={selected => { setUnit(selected); setPeriod(""); setRun(""); setError(""); setNotice(""); refresh(value => value + 1); }} t={t} />
+        setSelection={selected => { if (writeLock.current) return; setUnit(selected); setPeriod(""); setRun(""); setError(""); setNotice(""); refresh(value => value + 1); }} t={t} />
       {unit && active !== "scope" && <OptionsSelect name="payroll-period" label={t("period")}
         options={options(periodRows, row => [value(row, "name"), value(row, "starts_on"), value(row, "ends_on")].filter(Boolean).join(" · "))}
-        selection={period} setSelection={selected => { setPeriod(selected); setRun(""); setError(""); setNotice(""); refresh(value => value + 1); }} t={t} />}
+        selection={period} setSelection={selected => { if (writeLock.current) return; setPeriod(selected); setRun(""); setError(""); setNotice(""); refresh(value => value + 1); }} t={t} />}
       <button className={payrollButton + " self-end justify-self-start"} type="button" disabled={loading}
-        onClick={() => { setError(""); setNotice(""); refresh(current => current + 1); }}>{t("load")}</button>
+        onClick={() => { if (writeLock.current) return; setError(""); setNotice(""); refresh(current => current + 1); }}>{t("load")}</button>
     </fieldset>
     {loading && <p role="status" className="text-sm">{t("loading")}</p>}
     {readError?.key === currentKey && <ErrorAlert>{translate(readError.error, "payroll_failed")}</ErrorAlert>}
@@ -403,8 +416,8 @@ export default function PayrollPanel({ language, permissions }: { language: stri
       {["processing", "payments", "reports"].includes(active) && <>
         {!period && <p>{t("choosePeriod")}</p>}
         {period && <section className={payrollCard}>
-          <OptionsSelect name="payroll-run" label={t("run")} options={options(runRows, runOption)} selection={run}
-            setSelection={selected => { setRun(selected); setError(""); setNotice(""); }} t={t} />
+          <OptionsSelect name="payroll-run" label={t("run")} options={options(runRows, runOption)} selection={run} disabled={busy}
+            setSelection={selected => { if (writeLock.current) return; setRun(selected); setError(""); setNotice(""); }} t={t} />
           {displayPeriod && <p className="text-sm text-slate-700"><Item text={displayPeriod} /></p>}
           {active === "processing" && selectedPeriod && status(selectedPeriod) === "open" && access("prepare") &&
             <Disclosure title={t("create_run")}><ActionForm t={t} execute={execute} busy={busy || loading} action="create_run" fixed={{ period_id: period }}
@@ -414,7 +427,7 @@ export default function PayrollPanel({ language, permissions }: { language: stri
         </section>}
       </>}
       {active === "processing" && selectedRun && <>
-        <section className={payrollCard}>
+        <section key={`processing:${run}`} className={payrollCard}>
           <h4 className="font-semibold">{t("review")}</h4>
           <p className="text-sm">{translate(status(selectedRun))} · <Item text={id(selectedRun)} /></p>
           {runActions(processActions[status(selectedRun)] ?? [], { run_id: run }, selectedRun)}
@@ -455,7 +468,7 @@ export default function PayrollPanel({ language, permissions }: { language: stri
         </section>
       </>}
       {active === "payments" && selectedRun && <>
-        <section className={payrollCard}><h4 className="font-semibold">{t("payments")}</h4>
+        <section key={`payments:${run}`} className={payrollCard}><h4 className="font-semibold">{t("payments")}</h4>
           {exceptions.filter(row => value(row, "code").startsWith("payroll_attendance_")).map((row, index) =>
             <p key={index} role="alert" className="text-sm text-amber-900">{translate(value(row, "code"))} <Item text={employee(value(row, "employee_id"))} /></p>)}
           {runActions(paymentActions, { run_id: run })}
@@ -465,9 +478,9 @@ export default function PayrollPanel({ language, permissions }: { language: stri
               <Item text={value(row, "amount", "total", "net_amount") || exactTotal(results.map(result => value(result, "net_pay")))} />)} />
         </section>
         {(permissions.includes("accounting.view") || permissions.includes("budget.view")) &&
-          <PayrollFinance key={run} run={run} t={t} translate={translate} />}
+          <PayrollFinance key={run} run={run} t={t} translate={translate} busy={busy} beginWrite={beginWrite} endWrite={endWrite} />}
       </>}
-      {["processing", "reports"].includes(active) && selectedRun && <section className={payrollCard}>
+      {["processing", "reports"].includes(active) && selectedRun && <section key={`register:${run}`} className={payrollCard}>
         <h4 className="font-semibold">{t("register")}</h4>
         {active === "reports" && canExport && <a className={payrollButton} href={exportHref("csv")}>{t("reportsExport")}</a>}
         <Rows rows={results} headings={[t("employee"), t("currency"), t("gross"), t("deductions"), t("net"), t("employer"), t("breakdown")]}

@@ -140,14 +140,15 @@ export default function SettingsUsersPanel({ permissions, language = "EN" }: { p
         const nextRoles = (roleData ?? []) as Role[];
         setRoles(nextRoles);
         setAvailablePermissions((permissionData ?? []) as Permission[]);
-        if (!nextRoles.some((role) => role.id === selectedRoleRef.current)) {
-          const initialRole = nextRoles.find((role) => !role.is_system_role) || nextRoles[0];
-          selectedRoleRef.current = initialRole?.id ?? "";
-          setSelectedRole(initialRole?.id ?? "");
-          setSelectedPermissionIds(initialRole?.permissions.map((permission) => permission.id) ?? []);
-          setRoleNameDraft(initialRole?.name ?? "");
-          setRoleDescriptionDraft(initialRole?.description ?? "");
-        }
+        // A successful refresh replaces the editable snapshot as well as
+        // the register list. Never keep a checked permission/name from an old role revision.
+        const initialRole = nextRoles.find(role=>role.id===selectedRoleRef.current)
+          ?? nextRoles.find(role=>!role.is_system_role) ?? nextRoles[0];
+        selectedRoleRef.current = initialRole?.id ?? "";
+        setSelectedRole(initialRole?.id ?? "");
+        setSelectedPermissionIds(initialRole?.permissions.map(permission=>permission.id) ?? []);
+        setRoleNameDraft(initialRole?.name ?? "");
+        setRoleDescriptionDraft(initialRole?.description ?? "");
       }
     } catch {
       if (isCurrent()) {

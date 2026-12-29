@@ -265,11 +265,13 @@ export function registerCell(row:Record<string,unknown>, column:string, language
 
 export function encodeRegisterCsv(report:Register,rows:Record<string,unknown>[],language:string,scope:Record<string,string>={}) {
   const quote=(s:string)=>'"'+s.replaceAll('"','""')+'"';
-  const scopeFields = report.domain==="payroll" && scope.org_unit_name ? ["org_unit_name", "start_date", "end_date"] : [];
+  const scopeFields = ["org_unit_name", "financial_year", "start_date", "end_date", "date_basis", "statement_version"]
+    .filter(key=>Object.hasOwn(scope,key)&&typeof scope[key]==="string"&&scope[key].length>0);
   const safeText = (value:string) => /^[\u0000-\u0020]*[=+\-@]/.test(value)||/^[\t\r\n]/.test(value) ? "'"+value : value;
-  // Payroll export metadata is provided by the server after authorization. It
-  // remains present even on an empty report, without fabricating data rows.
-  const context = scopeFields.length ? [scopeFields.map(c=>quote(tReport(reportFields[c],language))).join(","),scopeFields.map(c=>quote(safeText(scope[c]??""))).join(","),""] : [];
+  // Filter and approved-version metadata is provided by the server after
+  // authorization. Match the printed/workbook context; omit internal unit IDs.
+  // Keep metadata even on empty reports without fabricating data rows.
+  const context = scopeFields.length ? [scopeFields.map(c=>quote(tReport(reportFields[c],language))).join(","),scopeFields.map(c=>quote(safeText(registerCell({[c]:scope[c]},c,language)))).join(","),""] : [];
   const headers=report.columns.map(c=>quote(tReport(reportFields[c],language)));
   return "\uFEFF"+[...context,headers.join(","),...rows.map(row=>report.columns.map(column=>{
     const value=registerCell(row,column,language);

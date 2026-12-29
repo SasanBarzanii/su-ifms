@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 
 const [container, project] = process.argv.slice(2);
-if (!container || !project || !/^su-ifms-r1r2-[a-z0-9-]+$/.test(project)) {
+if (!project || !/^su-ifms-r1r2-[a-z0-9-]+$/.test(project) || container !== `supabase_db_${project}`) {
   throw new Error("Usage: node scripts/r1-concurrency-check.mjs <owned-db-container> <disposable-project-id>");
 }
 const run = (args, input) => {
@@ -10,6 +10,9 @@ const run = (args, input) => {
   if (result.status !== 0) throw new Error(`Disposable concurrency SQL failed (${result.status}): ${(result.stderr || "").slice(-3000)}`);
   return result.stdout.trim();
 };
+if (run(["inspect", "--format", '{{index .Config.Labels "com.supabase.cli.project"}}', container]) !== project) {
+  throw new Error("Accounting concurrency test database ownership could not be verified.");
+}
 const sql = (statement, app = "r1-concurrency-control") => run([
   "exec", "-i", container, "psql", "-U", "postgres", "-d", "postgres", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1",
   "-c", `SET application_name='${app}'; ${statement}`,

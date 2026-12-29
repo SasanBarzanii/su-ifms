@@ -17,7 +17,8 @@ type ExchangeRatesRegisterProps = {
   readError?: string;
   onRetry?: () => void;
   canManage: boolean;
-  onCreate: (event: FormEvent<HTMLFormElement>) => void;
+  onCreate: (event: FormEvent<HTMLFormElement>) => void | Promise<boolean>;
+  creating?:boolean; createNotice?:string; writeUncertain?:boolean; onRefreshAfterWrite?:()=>void;
   pagination?:RegistryMeta; onPage?:(page:number)=>void; onFilter?:(q:string,currency:string,from:string,to:string)=>void;
 };
 
@@ -29,7 +30,7 @@ export function ExchangeRatesRegister({
   readError = "",
   onRetry,
   canManage,
-  onCreate,pagination,onPage,onFilter,
+  onCreate,pagination,onPage,onFilter,creating=false,createNotice="",writeUncertain=false,onRefreshAfterWrite,
 }: ExchangeRatesRegisterProps) {
   const { t,language } = useAccountingUi();
   const [search, setSearch] = useState("");
@@ -55,10 +56,12 @@ export function ExchangeRatesRegister({
           {t(error)}
         </p>
       )}
+      {createNotice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{t(createNotice)}</p>}
+      {writeUncertain&&<button type="button" className="rounded border px-3 py-2 text-sm" onClick={onRefreshAfterWrite} disabled={loading||creating}>{t("Refresh exchange-rate register")}</button>}
       {canManage && (
-        <form onSubmit={onCreate} className="grid gap-3 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-2 xl:grid-cols-5">
+        <form onSubmit={event=>{event.preventDefault();if(creating||writeUncertain)return;void Promise.resolve(onCreate(event)).then(saved=>{if(saved===true){setFromCurrency("");setTargetCurrency("");}});}} className="grid gap-3 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-2 xl:grid-cols-5">
           <label className="text-sm">{t("From currency")}
-            <select name="currency_code" required value={fromCurrency} onChange={e=>{setFromCurrency(e.target.value);if(e.target.value===targetCurrency)setTargetCurrency("");}} className="mt-1 w-full rounded-md border p-2">
+            <select name="currency_code" disabled={creating||writeUncertain} required value={fromCurrency} onChange={e=>{setFromCurrency(e.target.value);if(e.target.value===targetCurrency)setTargetCurrency("");}} className="mt-1 w-full rounded-md border p-2">
               <option value="">{t("Choose a currency")}</option>
               {currencies.map((currency) => (
                 <option key={currency.currency_code} value={currency.currency_code}>
@@ -68,25 +71,25 @@ export function ExchangeRatesRegister({
             </select>
           </label>
           <label className="text-sm">{t("To currency")}
-            <select name="target_currency_code" required value={targetCurrency} onChange={e=>setTargetCurrency(e.target.value)} className="mt-1 w-full rounded-md border p-2">
+            <select name="target_currency_code" disabled={creating||writeUncertain} required value={targetCurrency} onChange={e=>setTargetCurrency(e.target.value)} className="mt-1 w-full rounded-md border p-2">
               <option value="">{t("Choose a currency")}</option>
               {currencies.filter(currency=>currency.currency_code!==fromCurrency).map(currency=>
                 <option key={currency.currency_code} value={currency.currency_code}>{currency.currency_code} · {currency.currency_name}</option>)}
             </select>
           </label>
           <label className="text-sm">{t("Conversion rate")}
-            <input name="conversion_rate" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,12})?" className="mt-1 w-full rounded-md border p-2" />
+            <input name="conversion_rate" disabled={creating||writeUncertain} required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,12})?" className="mt-1 w-full rounded-md border p-2" />
           </label>
           <label className="text-sm">{t("Rate type")}
-            <input name="rate_type" required className="mt-1 w-full rounded-md border p-2" />
+            <input name="rate_type" disabled={creating||writeUncertain} required className="mt-1 w-full rounded-md border p-2" />
           </label>
           <label className="text-sm">{t("Source")}
-            <input name="source" required className="mt-1 w-full rounded-md border p-2" />
+            <input name="source" disabled={creating||writeUncertain} required className="mt-1 w-full rounded-md border p-2" />
           </label>
           <label className="text-sm">{t("Effective date")}
-            <input name="effective_date" type="date" required className="mt-1 w-full rounded-md border p-2" />
+            <input name="effective_date" disabled={creating||writeUncertain} type="date" required className="mt-1 w-full rounded-md border p-2" />
           </label>
-          <button disabled={currencies.length<2||!fromCurrency||!targetCurrency} className="rounded-md bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 xl:col-span-5">
+          <button disabled={creating||writeUncertain||currencies.length<2||!fromCurrency||!targetCurrency} className="rounded-md bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 xl:col-span-5">
             {t("Record exchange-rate source")}
           </button>
         </form>
@@ -169,6 +172,8 @@ export default function ExchangeRatesPanel({
   const [loading, setLoading] = useState(true);
   const [readError, setReadError] = useState("");
   const [error, setError] = useState("");
+  const [creating,setCreating]=useState(false),[createNotice,setCreateNotice]=useState(""),[writeUncertain,setWriteUncertain]=useState(false);
+  const writeLock=useRef(false),uncertainRefresh=useRef<number|null>(null);
 
   // Fence pending responses synchronously at the moment the user changes context.
   const beginRead = useCallback((filters: Query) => {
@@ -210,6 +215,7 @@ export default function ExchangeRatesPanel({
         setCurrencies(data.currencies);
         setRates(data.exchange_rates);
         setPagination(data.pagination);
+        if(uncertainRefresh.current===query.revision){uncertainRefresh.current=null;setWriteUncertain(false);}
       } catch {
         if (isCurrent()) setReadError("Unable to load exchange-rate records.");
       } finally {
@@ -219,11 +225,13 @@ export default function ExchangeRatesPanel({
     return () => { cancelled = true; window.clearTimeout(timeoutId); };
   }, [query]);
 
-  async function createRate(event: FormEvent<HTMLFormElement>) {
+  async function createRate(event: FormEvent<HTMLFormElement>):Promise<boolean> {
     event.preventDefault();
-    setError("");
+    if(writeLock.current||writeUncertain)return false;
+    writeLock.current=true;
     const form = event.currentTarget;
     const payload = Object.fromEntries(new FormData(form).entries());
+    setCreating(true);setError("");setCreateNotice("");
     try {
       const response = await fetch("/api/exchange-rates", {
         method: "POST",
@@ -231,12 +239,11 @@ export default function ExchangeRatesPanel({
         body: JSON.stringify(payload),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Unable to record the exchange rate.");
-      form.reset();
-      beginRead(queryRef.current.filters);
-    } catch (createError) {
-      setError(createError instanceof Error ? createError.message : "Unable to record the exchange rate.");
-    }
+      if (!response.ok){setError(typeof data.error==="string"?data.error:"Unable to record the exchange rate.");return false;}
+      form.reset();setCreateNotice("Exchange-rate source recorded.");beginRead(queryRef.current.filters);return true;
+    } catch {
+      setWriteUncertain(true);setError("Unable to confirm whether the exchange rate was saved. Refresh the register and check the evidence before retrying.");return false;
+    } finally {writeLock.current=false;setCreating(false);}
   }
 
   return (
@@ -256,7 +263,9 @@ export default function ExchangeRatesPanel({
       readError={readError}
       onRetry={() => beginRead(queryRef.current.filters)}
       canManage={canManage}
-      onCreate={(event) => void createRate(event)}
+      onCreate={createRate}
+      creating={creating} createNotice={createNotice} writeUncertain={writeUncertain}
+      onRefreshAfterWrite={()=>{uncertainRefresh.current=queryRef.current.revision+1;beginRead(queryRef.current.filters);}}
     />
   );
 }

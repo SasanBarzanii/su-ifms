@@ -6,6 +6,21 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link";
 import { AuthorizationStatus, useWorkspaceAuthorization } from "@/components/workspace-authorization";
 
+type ParentAccount = {
+  id: string;
+  account_code: string;
+  account_name: string;
+  account_name_ku: string | null;
+  account_name_ar: string | null;
+  account_type: string;
+  is_postable: boolean;
+  is_active: boolean;
+};
+
+type ParentSearchResult =
+  | { key: string; status: "ready"; options: ParentAccount[]; count: number; hasMore: boolean }
+  | { key: string; status: "error" };
+
 type Account = {
   id: string;
   account_code: string;
@@ -20,6 +35,7 @@ type Account = {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+  parent?: ParentAccount | null;
 };
 
 type AccountForm = {
@@ -64,7 +80,11 @@ export default function ChartOfAccountsPage() {
   const [accountPageSize] = useState(50);
   const [summaryCounts, setSummaryCounts] = useState({ active: 0, inactive: 0, postable: 0 });
   const [hasMoreAccounts, setHasMoreAccounts] = useState(false);
-  const [parentOptions, setParentOptions] = useState<Account[]>([]);
+  const [parentQuery, setParentQuery] = useState("");
+  const [parentPage, setParentPage] = useState(1);
+  const [parentRevision, setParentRevision] = useState(0);
+  const [parentResult, setParentResult] = useState<ParentSearchResult | null>(null);
+  const [selectedParent, setSelectedParent] = useState<ParentAccount | null>(null);
   const { authorization, retry } = useWorkspaceAuthorization();
   const permissions = authorization.status === "ready" ? authorization.identity.permissions : [];
   const permissionsLoaded = authorization.status === "ready";
@@ -96,7 +116,7 @@ export default function ChartOfAccountsPage() {
     const fresh=()=>requestVersion.current===version;
     setLoading(true);setRegisterFailed(false);
     setError("");
-    verifiedAccounts.current=[];setAccounts([]);setAccountCount(0);setHasMoreAccounts(false);setParentOptions([]);
+    verifiedAccounts.current=[];setAccounts([]);setAccountCount(0);setHasMoreAccounts(false);
     setSummaryCounts({active:0,inactive:0,postable:0});
 
     try {
@@ -132,37 +152,13 @@ export default function ChartOfAccountsPage() {
 
       if(!fresh())return;
 
-      const allParents: Account[] = [];
-      let parentPage = 1;
-      let parentHasMore = true;
-      while (parentHasMore && allParents.length < 5_000) {
-        const parentParams = new URLSearchParams({
-          scope: "parents",
-          page: String(parentPage),
-          page_size: "100",
-        });
-        const parentResponse = await fetch(`/api/chart-of-accounts?${parentParams.toString()}`, { cache: "no-store" });
-        const parentData = await parentResponse.json();
-        if (!parentResponse.ok) {
-          throw new Error(parentData.error || "Unable to load parent accounts.");
-        }
-        if(!fresh())return;
-        allParents.push(...(parentData.accounts ?? []));
-        parentHasMore = Boolean(parentData.hasMore);
-        parentPage += 1;
-      }
-      if (parentHasMore) {
-        throw new Error("The parent account list exceeds the safe selector limit. Narrow the Chart of Accounts before editing its hierarchy.");
-      }
-      if(!fresh())return;
       verifiedAccounts.current=listData.accounts??[];setAccounts(verifiedAccounts.current);
       setAccountCount(listData.count ?? 0);
       setHasMoreAccounts(Boolean(listData.hasMore));
       setSummaryCounts(summaryData.summary ?? { active: 0, inactive: 0, postable: 0 });
-      setParentOptions(allParents);
     } catch (err) {
       if(!fresh())return;
-      setRegisterFailed(true);setAccounts([]);setAccountCount(0);setHasMoreAccounts(false);setParentOptions([]);
+      setRegisterFailed(true);setAccounts([]);setAccountCount(0);setHasMoreAccounts(false);
       setSummaryCounts({active:0,inactive:0,postable:0});
       setError(
         err instanceof Error
@@ -201,12 +197,60 @@ export default function ChartOfAccountsPage() {
   const inactiveCount = summaryCounts.inactive;
   const postableCount = summaryCounts.postable;
 
-  const availableParents = parentOptions.filter(
-    (account) =>
-      account.account_type === form.account_type &&
-      !account.is_postable &&
-      account.id !== editingAccountId
+  const parentSearchKey = JSON.stringify([editingAccountId, form.account_type, parentQuery, parentPage, parentRevision]);
+  const currentParentResult = parentResult?.key === parentSearchKey ? parentResult : null;
+  const parentReady = currentParentResult?.status === "ready" ? currentParentResult : null;
+
+  useEffect(() => {
+    if (!showForm || !canView || !(editingAccountId ? canEdit : canCreate)) return;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(async () => {
+      const params = new URLSearchParams({
+        scope: "parents",
+        type: form.account_type,
+        q: parentQuery.trim(),
+        page: String(parentPage),
+        page_size: "100",
+      });
+      if (editingAccountId) params.set("exclude_id", editingAccountId);
+      try {
+        const response = await fetch(`/api/chart-of-accounts?${params}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error("Unable to load parent accounts.");
+        if (controller.signal.aborted) return;
+        const options = (data.accounts ?? []) as ParentAccount[];
+        setParentResult({
+          key: parentSearchKey,
+          status: "ready",
+          options,
+          count: data.count ?? 0,
+          hasMore: Boolean(data.hasMore),
+        });
+      } catch {
+        if (!controller.signal.aborted) setParentResult({ key: parentSearchKey, status: "error" });
+      }
+    }, 200);
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [showForm, canView, canCreate, canEdit, editingAccountId, form.account_type, parentQuery, parentPage, parentSearchKey]);
+
+  const availableParents = (parentReady?.options ?? []).filter(
+    (account) => account.account_type === form.account_type && account.is_active &&
+      !account.is_postable && account.id !== editingAccountId
   );
+  const retainedParent = form.parent_id && !availableParents.some((account) => account.id === form.parent_id);
+
+  function resetParentSearch(parent: ParentAccount | null = null) {
+    setParentQuery("");
+    setParentPage(1);
+    setParentRevision((current) => current + 1);
+    setSelectedParent(parent);
+  }
 
   function updateForm<K extends keyof AccountForm>(
     field: K,
@@ -219,6 +263,7 @@ export default function ChartOfAccountsPage() {
   }
 
   function changeAccountType(value: string) {
+    resetParentSearch();
     setForm((current) => ({
       ...current,
       account_type: value,
@@ -234,6 +279,7 @@ export default function ChartOfAccountsPage() {
     setError("");
     setSuccess("");
     setEditingAccountId(null);
+    resetParentSearch();
     setForm(initialForm);
     setShowForm(true);
   }
@@ -244,6 +290,7 @@ export default function ChartOfAccountsPage() {
     setError("");
     setSuccess("");
     setEditingAccountId(account.id);
+    resetParentSearch(account.parent ?? null);
 
     setForm({
       account_code: account.account_code,
@@ -404,15 +451,10 @@ export default function ChartOfAccountsPage() {
     }
   }
 
-  function parentName(parentId: string | null) {
-    if (!parentId) return t("Top-level account");
-
-    const parent = parentOptions.find(
-      (account) => account.id === parentId
-    );
-
-    return parent
-      ? `${parent.account_code} — ${accountingAccountName(parent, language)}`
+  function parentName(account: Account) {
+    if (!account.parent_id) return t("Top-level account");
+    return account.parent
+      ? `${account.parent.account_code} — ${accountingAccountName(account.parent, language)}`
       : t("Parent account");
   }
 
@@ -658,28 +700,89 @@ export default function ChartOfAccountsPage() {
                     </select>
                   </label>
 
-                  <label className="block">
-                    <span className="mb-2 block text-sm font-semibold">
-                      {t("Parent Account")}
-                    </span>
-                    <select
-                      value={form.parent_id}
-                      onChange={(e) =>
-                        updateForm("parent_id", e.target.value)
-                      }
-                      className="w-full rounded-lg border border-slate-300 bg-white p-3"
-                    >
-                      <option value="">{t("No parent (top-level)")}</option>
-                      {availableParents.map((account) => (
-                        <option key={account.id} value={account.id}>
-                          {account.account_code} — {accountingAccountName(account, language)}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="block">
+                    <label className="block">
+                      <span className="mb-2 block text-sm font-semibold">
+                        {t("Search eligible parent accounts")}
+                      </span>
+                      <input
+                        type="search"
+                        name="parent_search"
+                        value={parentQuery}
+                        maxLength={100}
+                        onChange={(event) => {
+                          setParentQuery(event.target.value);
+                          setParentPage(1);
+                          setParentRevision((current) => current + 1);
+                        }}
+                        disabled={saving}
+                        placeholder={t("Search code or account name...")}
+                        className="mb-2 w-full rounded-lg border border-slate-300 bg-white p-3"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-2 block text-sm font-semibold">
+                        {t("Parent Account")}
+                      </span>
+                      <select
+                        name="parent_id"
+                        value={form.parent_id}
+                        disabled={saving || !parentReady}
+                        onChange={(e) => {
+                          const id = e.target.value;
+                          setSelectedParent(availableParents.find((account) => account.id === id) ??
+                            (selectedParent?.id === id ? selectedParent : null));
+                          updateForm("parent_id", id);
+                        }}
+                        className="w-full rounded-lg border border-slate-300 bg-white p-3 disabled:opacity-50"
+                      >
+                        <option value="">{t("No parent (top-level)")}</option>
+                        {retainedParent && (
+                          <option value={form.parent_id}>
+                            {selectedParent?.id === form.parent_id
+                              ? `${selectedParent.account_code} — ${accountingAccountName(selectedParent, language)}`
+                              : t("Current parent (outside these results)")}
+                          </option>
+                        )}
+                        {availableParents.map((account) => (
+                          <option key={account.id} value={account.id}>
+                            {account.account_code} — {accountingAccountName(account, language)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                      <p role="status" className="flex-1 text-slate-600">
+                        {!currentParentResult ? t("Loading parent accounts...") :
+                          currentParentResult.status === "error" ? t("Unable to load parent accounts.") :
+                          currentParentResult.count === 0 ? t("No matching accounts") :
+                          `${t("Page")} ${parentPage} · ${currentParentResult.count} ${t("Matching accounts")}`}
+                      </p>
+                      {currentParentResult?.status === "error" && (
+                        <button
+                          type="button"
+                          onClick={() => setParentRevision((current) => current + 1)}
+                          disabled={saving}
+                          className="rounded border border-slate-300 px-2 py-1"
+                        >{t("Refresh")}</button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={saving || !parentReady || parentPage <= 1}
+                        onClick={() => { setParentPage((current) => Math.max(1, current - 1)); setParentRevision((current) => current + 1); }}
+                        className="rounded border border-slate-300 px-2 py-1 disabled:opacity-50"
+                      >{t("Previous")}</button>
+                      <button
+                        type="button"
+                        disabled={saving || !parentReady?.hasMore}
+                        onClick={() => { setParentPage((current) => current + 1); setParentRevision((current) => current + 1); }}
+                        className="rounded border border-slate-300 px-2 py-1 disabled:opacity-50"
+                      >{t("Next")}</button>
+                    </div>
                     <p className="mt-1 text-xs text-slate-500">
                       {t("Only active, non-postable parent accounts of the same type are listed. The current account cannot be its own parent.")}
                     </p>
-                  </label>
+                  </div>
 
                   <label className="block md:col-span-2">
                     <span className="mb-2 block text-sm font-semibold">
@@ -910,7 +1013,7 @@ export default function ChartOfAccountsPage() {
                       </td>
 
                       <td className="px-4 py-4 text-xs text-slate-600">
-                        {parentName(account.parent_id)}
+                        {parentName(account)}
                       </td>
 
                       <td className="px-4 py-4">

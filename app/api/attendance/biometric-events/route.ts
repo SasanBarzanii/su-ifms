@@ -25,7 +25,7 @@ export async function GET(request:Request){
 export async function POST(request:Request){
  try{
   if(!(await requirePermission("attendance","import_device_events"))||!(await requirePermission("attendance","view"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Biometric import, Attendance view and HR view permissions are required."},{status:403});
-  let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
+  let b:Record<string,unknown>;try{b=await request.json();if(!b||typeof b!=="object"||Array.isArray(b))throw new Error("Invalid request body.");}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   if(!uuid(b.device_id)||!["generic_pull","generic_push","file_import","api_connector"].includes(String(b.adapter_key))||!timeOk(b.started_at)||!timeOk(b.finished_at)||Date.parse(String(b.finished_at))<Date.parse(String(b.started_at))||
    !Array.isArray(b.events)||b.events.length>1000||(b.error_summary!==undefined&&b.error_summary!==null&&(typeof b.error_summary!=="string"||b.error_summary.length>2000)))return NextResponse.json({error:"Enter a valid device batch with no more than 1,000 events."},{status:400});
   const events=b.events as unknown[];

@@ -46,6 +46,17 @@ describe("authorized financial registers",()=>{
    expect(csv).toContain('"-20.005"');
    expect(printRegisterHtml(report,[row],{date_basis:"accounting"},"AR")).toContain("التاريخ المحاسبي");
  });
+ it("preserves authorized date, year and approved-version metadata even when the register is empty",()=>{
+   const statement=reportRegisters.find(x=>x.columns.includes("statement_version"))!;
+   const csv=encodeRegisterCsv(statement,[],"EN",{start_date:"2026-12-01",end_date:"2026-12-23",statement_version:"2",org_unit_id:"internal-id"});
+   expect(csv).toContain('"2026-12-01","2026-12-23","2"');
+   expect(csv).toContain('"Approved version"');
+   expect(csv).not.toContain("internal-id");
+   const budget=reportRegisters.find(x=>x.domain==="budget")!;
+   expect(encodeRegisterCsv(budget,[],"EN",{financial_year:"2026"})).toContain('"2026"');
+   const settlement=reportRegisters.find(x=>x.n===26)!;
+   expect(encodeRegisterCsv(settlement,[],"AR",{date_basis:"accounting"})).toContain('"التاريخ المحاسبي"');
+ });
  it("escapes report data for localized, branded printable HTML",()=>{
    const report=reportRegisters.find(x=>x.n===4)!;
    const page=printRegisterHtml(report,[{account_name:"<bad>"}],{start_date:"2025-01-01"},"AR");

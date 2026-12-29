@@ -10,10 +10,10 @@ export async function GET(request?:Request){
   const page=attendanceRegisterPage(request);
   if(!page)return NextResponse.json({error:"Invalid Attendance history page."},{status:400});
   const s=await createClient();
-  const a=await s.from("attendance_schedule_assignments").select("id,employee_id,schedule_id,effective_from,effective_to,assignment_note,created_by,created_at").order("created_at",{ascending:false}).order("id",{ascending:false}).range(page.offset,page.end);
+  const a=await s.from("attendance_schedule_assignments").select("id,employee_id,schedule_id,effective_from,effective_to,assignment_note,replacement_kind,created_by,created_at").order("created_at",{ascending:false}).order("id",{ascending:false}).range(page.offset,page.end);
   if(a.error)throw a.error;
   const rows=(a.data??[]).slice(0,attendanceRegisterPageSize);
-  const b=rows.length?await s.from("attendance_schedule_assignment_decisions").select("assignment_id,decision,decision_note,decided_by,decided_at").in("assignment_id",rows.map(x=>x.id)):{data:[],error:null};
+  const b=rows.length?await s.from("attendance_schedule_assignment_decisions").select("assignment_id,decision,decision_note,decided_by,decided_at,replaces_assignment_id").in("assignment_id",rows.map(x=>x.id)):{data:[],error:null};
   if(b.error)throw b.error;
   const decisions=new Map((b.data??[]).map(x=>[x.assignment_id,x]));
   return NextResponse.json({success:true,assignments:rows.map(x=>({...x,status:decisions.get(x.id)?.decision??"pending",decision:decisions.get(x.id)??null})),page:page.page,has_more:(a.data?.length??0)>attendanceRegisterPageSize},{headers:{"Cache-Control":"no-store"}});
@@ -22,15 +22,16 @@ export async function GET(request?:Request){
 export async function POST(request:Request){
  try{
   if(!(await requirePermission("attendance","manage_assignments"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Schedule assignment requires Attendance management and HR employee-register access."},{status:403});
-  let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
+  let b:Record<string,unknown>;try{b=await request.json();if(!b||typeof b!=="object"||Array.isArray(b))throw new Error("Invalid request body.");}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   if(!uuid(b.employee_id)||!uuid(b.schedule_id)||!dateOk(b.effective_from)||(b.effective_to!==null&&b.effective_to!==undefined&&b.effective_to!==""&&!dateOk(b.effective_to))||
    (b.assignment_note!==undefined&&b.assignment_note!==null&&typeof b.assignment_note!=="string"||typeof b.assignment_note==="string"&&b.assignment_note.length>2000))
    return NextResponse.json({error:"Enter a valid employee, approved schedule and effective period."},{status:400});
+  if(b.replacement_kind!==undefined&&b.replacement_kind!==null&&b.replacement_kind!=="permanent"&&b.replacement_kind!=="temporary"||b.replacement_kind==="temporary"&&!b.effective_to)return NextResponse.json({error:"Choose a valid schedule change type and an end date for a temporary replacement."},{status:400});
   if(b.effective_to&&String(b.effective_to)<String(b.effective_from))return NextResponse.json({error:"The effective end date cannot precede the start date."},{status:400});
   const s=await createClient();
   const {data,error}=await s.from("attendance_schedule_assignments").insert({
    employee_id:b.employee_id,schedule_id:b.schedule_id,effective_from:b.effective_from,effective_to:b.effective_to||null,
-   assignment_note:typeof b.assignment_note==="string"?b.assignment_note.trim()||null:null
+   replacement_kind:b.replacement_kind||null,assignment_note:typeof b.assignment_note==="string"?b.assignment_note.trim()||null:null
   }).select("id").single();
   if(error){if(error.code==="42501")return NextResponse.json({error:"You are not authorized to assign this schedule."},{status:403});if(error.code==="P0001"||error.code==="23514")return NextResponse.json({error:error.message},{status:400});throw error;}
   return NextResponse.json({success:true,id:data.id},{status:201});

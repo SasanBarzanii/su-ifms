@@ -81,7 +81,7 @@ export function JournalAuditHistoryPanel({
                     </time>
                   </div>
                   <p className="mt-2 text-sm text-slate-800">
-                    {record.description || "No description available."}
+                    {record.description || t("No description available.")}
                   </p>
                 </li>
               ))}

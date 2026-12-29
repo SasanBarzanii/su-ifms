@@ -222,6 +222,18 @@ describe("Accounting period list request freshness", () => {
     expect(afterNewestResponse.error).toBe("");
   });
 
+  it("clears old filter pagination during a replacement request and after a failed read", () => {
+    const initial = loadedPeriodList([openPeriodA]);
+    const loaded = periodListReducer(initial, { type: "request-succeeded", requestVersion: 1, periods: [openPeriodA], pagination: { page: 1, page_size: 50, total: 101, has_more: true } });
+    const pending = periodListReducer(loaded, { type: "request-started", requestVersion: 2 });
+    expect(pending.pagination).toBeUndefined();
+    const failure = periodListReducer(pending, { type: "request-failed", requestVersion: 2, error: "Unavailable" });
+    expect(failure.pagination).toBeUndefined();
+    const retry = periodListReducer(failure, { type: "request-started", requestVersion: 3 });
+    const refreshed = periodListReducer(retry, { type: "request-succeeded", requestVersion: 3, periods: [], pagination: { page: 1, page_size: 50, total: 0, has_more: false } });
+    expect(refreshed.pagination?.total).toBe(0);
+  });
+
   it("keeps loading and error state unchanged for stale failures", () => {
     const firstRequest = periodListReducer(INITIAL_PERIOD_LIST_STATE, {
       type: "request-started",
@@ -697,6 +709,19 @@ describe("Accounting Periods translation", () => {
 });
 
 describe("Accounting period register pagination", () => {
+  it.each([{ loading: true }, { error: "Unavailable" }])("hides stale page controls during a pending or failed replacement", (state) => {
+    const markup = renderRegister({ ...state, onPage: () => {}, pagination: { page: 2, page_size: 50, total: 101, has_more: true } });
+    expect(markup).not.toContain("Matching records");
+    expect(markup).not.toContain("101");
+  });
+
+  it("provides a text filter for historical fiscal identifiers without changing period creation", () => {
+    const markup = renderRegister({ canCreate: true, onFilter: () => {} });
+    expect(markup).toMatch(/<input(?=[^>]*name="financial_year")(?=[^>]*type="text")[^>]*>/);
+    expect(markup).toContain('type="number"');
+  });
+
+
   it("exposes page navigation beyond 1000 records, total and filters in every language", () => {
     for (const language of ["EN","KU","AR"]) {
       const html = renderRegister({

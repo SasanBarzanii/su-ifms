@@ -22,7 +22,7 @@ export async function GET(request?:Request){
 export async function POST(request:Request){
  try{
   if(!(await requirePermission("attendance","manage_device_mappings"))||!(await requirePermission("hr","view")))return NextResponse.json({error:"Mapping management and HR view permissions are required."},{status:403});
-  let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
+  let b:Record<string,unknown>;try{b=await request.json();if(!b||typeof b!=="object"||Array.isArray(b))throw new Error("Invalid request body.");}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   if(!uuid(b.device_id)||!uuid(b.employee_id)||typeof b.device_user_key!=="string"||!b.device_user_key.trim()||b.device_user_key.length>200||!dateOk(b.effective_from)||
    (b.effective_to!==undefined&&b.effective_to!==null&&b.effective_to!==""&&!dateOk(b.effective_to))||
    (b.mapping_reason!==undefined&&b.mapping_reason!==null&&(typeof b.mapping_reason!=="string"||b.mapping_reason.length>2000)))return NextResponse.json({error:"Enter a valid device identity mapping and effective period."},{status:400});

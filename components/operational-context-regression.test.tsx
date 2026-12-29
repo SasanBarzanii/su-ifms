@@ -181,7 +181,7 @@ describe("operational register freshness",()=>{
     const row=(id:string)=>({id,account_code:id,account_name:id,account_name_ku:null,account_name_ar:null,account_type:"asset",normal_balance:"debit",parent_id:null,description:null,is_postable:true,is_active:true,created_at:"",updated_at:""});
     const response=(id:string)=>Response.json({accounts:[row(id)],count:1,hasMore:false});
     const summary=()=>Response.json({summary:{active:1,inactive:0,postable:1}});
-    fetchMock.mockResolvedValueOnce(response("prior")).mockResolvedValueOnce(summary()).mockResolvedValueOnce(Response.json({accounts:[],hasMore:false}));
+    fetchMock.mockResolvedValueOnce(response("prior")).mockResolvedValueOnce(summary());
     search("prior");await settle();
     expect(nodes(chart(),"td").some(el=>el.props.children==="prior")).toBe(true);
     const old=pending();fetchMock.mockReturnValueOnce(old.promise).mockResolvedValueOnce(summary());
@@ -191,7 +191,7 @@ describe("operational register freshness",()=>{
     search("new");await settle();
     old.resolve(response("old"));await settle();
     expect(nodes(chart(),"td").some(el=>el.props.children==="old"||el.props.children==="prior")).toBe(false);
-    fetchMock.mockResolvedValueOnce(response("fresh")).mockResolvedValueOnce(summary()).mockResolvedValueOnce(Response.json({accounts:[],hasMore:false}));
+    fetchMock.mockResolvedValueOnce(response("fresh")).mockResolvedValueOnce(summary());
     search("fresh");await settle();
     expect(nodes(chart(),"td").some(el=>el.props.children==="fresh")).toBe(true);
   });

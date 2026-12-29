@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 type Line = { id: string; description: string; unit: string; quantity: string; unit_price: string; remaining: string; gross_amount: string };
 type Action = "save_lines" | "submit" | "approve" | "reject" | "cancel" | "receive" | "request_close" | "approve_close" | "reject_close";
@@ -24,6 +24,7 @@ const words = {
     title: "Purchase order workflow", purchaseOrder: "Purchase order", open: "Open order", busy: "Working…", description: "Description", unit: "Unit",
     quantity: "Quantity", price: "Unit price", remaining: "Quantity outstanding", total: "Total", terms: "Payment terms", allocation: "Budget allocation ID",
     add: "Add line", remove: "Remove", reference: "Reference", receiptDate: "Receipt date", evidence: "Receipt evidence", history: "Order history", receipts: "Receipts",
+    dirty: "Save or discard your draft changes before submitting this order.", discard: "Discard unsaved changes", saved: "The operation was saved.", savedRefresh: "The operation was saved, but refreshing the order failed. Reopen the order before taking another action.",
     actions: { save_lines: "Save lines", submit: "Submit", approve: "Approve", reject: "Reject", cancel: "Cancel order", receive: "Record receipt",
       request_close: "Request financial closure", approve_close: "Approve closure", reject_close: "Reject closure" },
     closeTitle: "Financial closure", closeHelp: "Request closure after all goods are received and every invoice is matched and resolved. Closure releases any unused commitment; it does not pay invoices.",
@@ -58,6 +59,7 @@ const words = {
     title: "کاری فەرمانی کڕین", purchaseOrder: "فەرمانی کڕین", open: "کردنەوەی فەرمان", busy: "چاوەڕوان بە…", description: "وەسف", unit: "یەکە",
     quantity: "بڕ", price: "نرخی یەکە", remaining: "بڕی ماوە", total: "کۆی گشتی", terms: "مەرجەکانی پارەدان", allocation: "ناسنامەی تەرخانکراوی بودجە",
     add: "زیادکردنی هێڵ", remove: "لابردن", reference: "بەڵگە", receiptDate: "بەرواری وەرگرتن", evidence: "بەڵگەی وەرگرتن", history: "مێژووی فەرمان", receipts: "وەرگرتنەکان",
+    dirty: "پێش پێشکەشکردنی فەرمانەکە گۆڕانکارییەکانی ڕەشنووسەکە پاشەکەوت بکە یان هەڵیانبوەشێنەوە.", discard: "هەڵوەشاندنەوەی گۆڕانکارییە پاشەکەوت‌نەکراوەکان", saved: "کردارەکە پاشەکەوت کرا.", savedRefresh: "کردارەکە پاشەکەوت کرا، بەڵام نوێکردنەوەی فەرمان سەرکەوتوو نەبوو. پێش کردارێکی تر فەرمانەکە بکەرەوە.",
     actions: { save_lines: "پاشەکەوتکردنی هێڵەکان", submit: "پێشکەشکردن", approve: "پەسەندکردن", reject: "ڕەتکردنەوە", cancel: "هەڵوەشاندنەوەی فەرمان", receive: "تۆمارکردنی وەرگرتن",
       request_close: "داوای داخستنی دارایی", approve_close: "پەسەندکردنی داخستن", reject_close: "ڕەتکردنەوەی داخستن" },
     closeTitle: "داخستنی دارایی", closeHelp: "دوای وەرگرتنی هەموو کاڵاکان و هاوتاکردن و یەکلاییکردنەوەی هەموو پسوولەکان، داوای داخستن بکە. داخستن پابەندیی بەکارنەهاتووی بودجە ئازاد دەکات، بەڵام پارەی پسوولەکان نادات.",
@@ -92,6 +94,7 @@ const words = {
     title: "سير عمل أمر الشراء", purchaseOrder: "أمر الشراء", open: "فتح الأمر", busy: "جارٍ التنفيذ…", description: "الوصف", unit: "الوحدة",
     quantity: "الكمية", price: "سعر الوحدة", remaining: "الكمية المتبقية", total: "الإجمالي", terms: "شروط الدفع", allocation: "معرّف مخصص الموازنة",
     add: "إضافة بند", remove: "إزالة", reference: "المرجع", receiptDate: "تاريخ الاستلام", evidence: "دليل الاستلام", history: "سجل الأمر", receipts: "عمليات الاستلام",
+    dirty: "احفظ تغييرات المسودة أو تراجع عنها قبل تقديم هذا الأمر.", discard: "تجاهل التغييرات غير المحفوظة", saved: "تم حفظ العملية.", savedRefresh: "تم حفظ العملية، لكن تعذر تحديث الأمر. أعد فتح الأمر قبل تنفيذ إجراء آخر.",
     actions: { save_lines: "حفظ البنود", submit: "تقديم", approve: "اعتماد", reject: "رفض", cancel: "إلغاء الأمر", receive: "تسجيل الاستلام",
       request_close: "طلب الإقفال المالي", approve_close: "اعتماد الإقفال", reject_close: "رفض الإقفال" },
     closeTitle: "الإقفال المالي", closeHelp: "اطلب الإقفال بعد استلام جميع الأصناف ومطابقة جميع الفواتير والبتّ فيها. يحرّر الإقفال الالتزام غير المستخدم ولا يسدد الفواتير.",
@@ -127,45 +130,72 @@ const words = {
 const field = "mt-1 block w-full rounded border border-slate-300 p-2 text-sm";
 const button = "rounded border border-slate-300 px-3 py-2 text-sm disabled:opacity-50";
 const blankLine = () => ({ key: crypto.randomUUID(), description: "", unit: "", quantity: "", unit_price: "" });
+const savedLines = (order: Order): EditableLine[] => order.lines.length
+  ? order.lines.map(line => ({ key:line.id,description:line.description,unit:line.unit,quantity:String(line.quantity),unit_price:String(line.unit_price) }))
+  : [blankLine()];
+function lineValues(lines: EditableLine[]) {
+  return lines.map(({description,unit,quantity,unit_price})=>({description,unit,quantity,unit_price}));
+}
+function isDraftDirty(order: Order, lines: EditableLine[], terms: string, allocation: string) {
+  const persisted = order.lines.map(({description,unit,quantity,unit_price})=>({description,unit,quantity:String(quantity),unit_price:String(unit_price)}));
+  const current = lineValues(lines);
+  const placeholder = persisted.length===0&&current.length===1&&Object.values(current[0]).every(value=>value==="");
+  return (terms!== (order.payment_terms??"")) || (allocation!==(order.allocation_id??"")) ||
+    (!placeholder&&JSON.stringify(current)!==JSON.stringify(persisted));
+}
 
 export default function PurchaseOrderWorkflowPanel({ orders, language, permissions, onChange }: {
-  orders: { id: string; po_number: string }[]; language: string; permissions: string[]; onChange: () => Promise<void>;
+  orders: { id: string; po_number: string }[]; language: string; permissions: string[]; onChange: () => Promise<void | boolean>;
 }) {
   const t = words[language as keyof typeof words] ?? words.EN;
   const [selected, select] = useState("");
   const [order, setOrder] = useState<Order>();
   const [lines, setLines] = useState<EditableLine[]>([]);
+  const [terms,setTerms]=useState("");
+  const [allocation,setAllocation]=useState("");
   const [busy, setBusy] = useState(false);
+  const inFlight=useRef(false);
   const [error, setError] = useState("");
+  const [notice,setNotice]=useState<"saved"|"savedRefresh"|"">("");
+  const dirty=!!order&&order.status==="draft"&&order.maker&&permissions.includes("procurement.create")&&isDraftDirty(order,lines,terms,allocation);
+  function restoreDraft(data:Order){
+    setLines(savedLines(data));setTerms(data.payment_terms??"");setAllocation(data.allocation_id??"");
+  }
+  function clearOrder(){
+    setOrder(undefined);setLines([]);setTerms("");setAllocation("");
+  }
 
   async function load(id: string) {
-    setOrder(undefined);setLines([]);
+    clearOrder();
     const response = await fetch(`/api/procurement/purchase-orders/${id}/workflow`, { cache: "no-store" });
     const data: Order & { error?: string } = await response.json();
     if (!response.ok) throw new Error(data.error);
     setOrder(data);
-    setLines(data.lines.length ? data.lines.map((line) => ({ ...line, key: line.id })) : [blankLine()]);
+    restoreDraft(data);
   }
 
   async function run(task: () => Promise<void>) {
-    setBusy(true);
-    setError("");
+    if(inFlight.current)return;
+    inFlight.current=true;setBusy(true);
+    setError("");setNotice("");
     try { await task(); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "procurement_failure"); }
-    finally { setBusy(false); }
+    finally { inFlight.current=false;setBusy(false); }
   }
 
   function transact(event: FormEvent<HTMLFormElement>, action: Action) {
     event.preventDefault();
-    if (!order || busy || order.id!==selected || !orders.some(item=>item.id===order.id)) return;
+    if (!order || busy || inFlight.current || order.id!==selected || !orders.some(item=>item.id===order.id)) return;
     const form = event.currentTarget;
-    const values = new FormData(form);
     const { submitter } = event.nativeEvent as SubmitEvent;
     const decision = submitter instanceof HTMLButtonElement && submitter.value ? submitter.value : action;
+    if(decision==="submit"&&dirty)return;
+    const values = new FormData(form);
     const data: Record<string, unknown> = Object.fromEntries(values);
     if (action === "save_lines") {
-      data.allocation_id = data.allocation_id || null;
-      data.lines = lines.map(({ description, unit, quantity, unit_price }) => ({ description, unit, quantity, unit_price }));
+      data.payment_terms=terms;
+      data.allocation_id=allocation||null;
+      data.lines=lineValues(lines);
     }
     if (action === "receive") data.lines = order.lines.flatMap(({ id }) => {
       const quantity = values.get(id);
@@ -176,9 +206,16 @@ export default function PurchaseOrderWorkflowPanel({ orders, language, permissio
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: decision, data }),
       });
       if (!response.ok) throw new Error((await response.json()).error);
-      await load(order.id);
-      await onChange();
-      form.reset();
+      // An acknowledged write must never be presented as a failed write merely
+      // because follow-up reads failed. Hide old actions until reopened.
+      setNotice("saved");
+      try {
+        await load(order.id);
+        if(await onChange()===false)throw new Error("refresh");
+        if(decision!=="save_lines")form.reset();
+      } catch {
+        clearOrder();setNotice("savedRefresh");
+      }
     });
   }
 
@@ -191,22 +228,24 @@ export default function PurchaseOrderWorkflowPanel({ orders, language, permissio
 
   return <section dir={language === "EN" ? "ltr" : "rtl"} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
     <h3 className="font-semibold text-[#10294b]">{t.title}</h3>
-    <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); if (selected) void run(() => load(selected)); }}>
-      <label>{t.purchaseOrder}<select className={field} value={selected} disabled={busy} onChange={(event) => {select(event.target.value);setOrder(undefined);setLines([]);setError("");}} required>
+    <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); if (selected&&!dirty) void run(() => load(selected)); }}>
+      <label>{t.purchaseOrder}<select className={field} value={selected} disabled={busy||dirty} onChange={(event) => {if(inFlight.current||dirty)return;select(event.target.value);clearOrder();setError("");setNotice("");}} required>
         <option value="" />{orders.map((item) => <option value={item.id} key={item.id}>{item.po_number}</option>)}
       </select></label>
-      <button className={button} disabled={busy}>{busy ? t.busy : t.open}</button>
+      <button className={button} disabled={busy||dirty}>{busy ? t.busy : t.open}</button>
     </form>
+    {notice && <p role="status" className="text-sm text-slate-700">{t[notice]}</p>}
     {error && <p role="alert" className="text-sm text-red-700">{t.errors[error as keyof typeof t.errors] ?? t.errors.procurement_failure}</p>}
     {order && order.id===selected && orders.some(item=>item.id===order.id) && <div className="space-y-4" key={order.id}>
       <p><bdi>{order.number}</bdi> · {t.states[order.status]}{order.total && <> · {t.total} <bdi>{order.total} {order.currency}</bdi></>}</p>
       {order.status === "draft" && <p className="select-all text-xs text-slate-500"><bdi>{order.id}</bdi></p>}
       {order.status === "draft" && order.maker && can("create") && <form className="space-y-3" onSubmit={(event) => transact(event,"save_lines")}>
+        <fieldset disabled={busy} className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
-          <label>{t.terms}<select required name="payment_terms" className={field} defaultValue={order.payment_terms ?? ""}><option value="" />
+          <label>{t.terms}<select required name="payment_terms" className={field} value={terms} onChange={event=>setTerms(event.target.value)}><option value="" />
             {order.terms_options.map((item) => <option key={item.value} value={item.value}>
               {(language === "KU" ? item.label_ku : language === "AR" ? item.label_ar : item.label_en) ?? item.value}</option>)}</select></label>
-          <label>{t.allocation}<input name="allocation_id" defaultValue={order.allocation_id ?? ""} className={field} dir="ltr" /></label>
+          <label>{t.allocation}<input name="allocation_id" value={allocation} onChange={event=>setAllocation(event.target.value)} className={field} dir="ltr" /></label>
         </div>
         {lines.map((line) => <div key={line.key} className="grid items-end gap-2 rounded border p-2 sm:grid-cols-2 lg:grid-cols-5">
           {(Object.keys(lineLabels) as (keyof typeof lineLabels)[]).map((key) => <label key={key}>{lineLabels[key]}
@@ -219,7 +258,10 @@ export default function PurchaseOrderWorkflowPanel({ orders, language, permissio
         <div className="flex gap-2">
           <button type="button" className={button} disabled={lines.length >= 100} onClick={() => setLines([...lines, blankLine()])}>{t.add}</button>
           <button disabled={busy} className={button}>{t.actions.save_lines}</button>
+          {dirty&&<button type="button" className={button} onClick={()=>restoreDraft(order)}>{t.discard}</button>}
         </div>
+        {dirty&&<p role="status" className="text-sm text-amber-800">{t.dirty}</p>}
+        </fieldset>
       </form>}
       {order.status !== "draft" && order.lines.length > 0 && <div className="overflow-x-auto"><table className="w-full text-sm">
         <thead><tr>{[t.description,t.unit,t.quantity,t.remaining,t.price,t.total].map((heading) => <th className="p-2 text-start" key={heading}>{heading}</th>)}</tr></thead>
@@ -228,7 +270,7 @@ export default function PurchaseOrderWorkflowPanel({ orders, language, permissio
       </table></div>}
       {decisionActions.length > 0 && <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => transact(event,decisionActions[0])}>
         <label>{t.reference}<input name="reference" required className={field} maxLength={160} /></label>
-        {decisionActions.map((action) => <button key={action} value={action} className={button} disabled={busy}>{t.actions[action]}</button>)}
+        {decisionActions.map((action) => <button key={action} value={action} className={button} disabled={busy||(action==="submit"&&dirty)}>{t.actions[action]}</button>)}
       </form>}
       {order.status === "approved" && can("receive") && <form className="grid gap-2 rounded border p-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(event) => transact(event,"receive")}>
         <label>{t.reference}<input required name="reference" className={field} maxLength={160} /></label>

@@ -68,7 +68,7 @@ export function periodListReducer(
   switch (action.type) {
     case "request-started":
       return action.requestVersion > state.requestVersion
-        ? { ...state, requestVersion: action.requestVersion, loading: true, error: "" }
+        ? { ...state, pagination: undefined, requestVersion: action.requestVersion, loading: true, error: "" }
         : state;
     case "request-succeeded":
       return action.requestVersion === state.requestVersion
@@ -82,7 +82,7 @@ export function periodListReducer(
         : state;
     case "request-failed":
       return action.requestVersion === state.requestVersion
-        ? { ...state, loading: false, error: action.error }
+        ? { ...state, pagination: undefined, loading: false, error: action.error }
         : state;
     case "period-transition-succeeded":
       return action.requestVersion > state.requestVersion
@@ -486,7 +486,7 @@ export function AccountingPeriodRegister({
         const fields = new FormData(event.currentTarget);
         onFilter({financial_year: String(fields.get("financial_year") ?? ""), status: String(fields.get("status") ?? ""), q: String(fields.get("q") ?? "")});
       }}>
-        <label className="text-sm">{t("Financial Year")}<input name="financial_year" min={1} max={9999} type="number" className="mt-1 block w-full rounded border p-2" /></label>
+        <label className="text-sm">{t("Financial Year")}<input name="financial_year" maxLength={20} type="text" className="mt-1 block w-full rounded border p-2" /></label>
         <label className="text-sm">{t("Status")}<select name="status" className="mt-1 block w-full rounded border p-2">
           <option value="">{t("All statuses")}</option>
           <option value="open">{t("open")}</option><option value="closed">{t("closed")}</option><option value="locked">{t("locked")}</option>
@@ -657,7 +657,7 @@ export function AccountingPeriodRegister({
           </table>
         </div>
       )}
-      {onPage && <OperationalRegistryPager meta={pagination} onPage={onPage} loading={loading || creating || closingPeriodId !== null || lockingPeriodId !== null || reopeningPeriodId !== null} language={language}/>}
+      {onPage && !loading && !error && <OperationalRegistryPager meta={pagination} onPage={onPage} loading={loading || creating || closingPeriodId !== null || lockingPeriodId !== null || reopeningPeriodId !== null} language={language}/>}
     </section>
   );
 }

@@ -14,6 +14,12 @@ describe("Tuition financial form safeguards", () => {
   it("opens each payment with blank amount, method and reference", () => {
     expect(installments).toContain('setPayRow(r);setPayment({amount:"",payment_date:today(),payment_method:"",reference_number:""})');
   });
+  it("keeps decimal payment/adjustment fields editable and avoids mixing dated form contexts",()=>{
+    expect(installments).toContain('type={type==="number"?"text":type} inputMode={type==="number"?"decimal":undefined}');
+    expect(installments).toContain('setAdjustRow(null);setPayRow(r)');
+    expect(installments).toContain('setPayRow(null);setRecovered(null);setAdjustRow(r)');
+    expect(installments).toContain('!canSelectAcademics||payRow||adjustRow');
+  });
   it("opens each adjustment without previous financial values", () => {
     expect(installments).toContain('setAdjustRow(r);setAdjust({type:"",calculation:"",rate:"",effective_from:r.due_date,effective_to:r.due_date,reason:"",policy_reference:""})');
   });

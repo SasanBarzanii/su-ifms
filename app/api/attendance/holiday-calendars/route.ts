@@ -22,7 +22,7 @@ export async function GET(request?:Request){
 export async function POST(request:Request){
  try{
   if(!(await requirePermission("attendance","manage_calendars")))return NextResponse.json({error:"You do not have permission to create holiday calendars."},{status:403});
-  let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
+  let b:Record<string,unknown>;try{b=await request.json();if(!b||typeof b!=="object"||Array.isArray(b))throw new Error("Invalid request body.");}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   if(!text(b.calendar_code,50)||!text(b.name,200)||!dateOk(b.effective_from)||
    !(b.effective_to===null||b.effective_to===undefined||b.effective_to===""||dateOk(b.effective_to))||
    ![b.name_ku,b.name_ar].every(v=>v===undefined||v===null||typeof v==="string"&&v.length<=200))

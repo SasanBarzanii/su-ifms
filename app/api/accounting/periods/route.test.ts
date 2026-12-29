@@ -135,10 +135,28 @@ describe("Accounting periods API", () => {
     createClientMock.mockResolvedValue({from: vi.fn().mockReturnValue(query)});
     const response = await GET(new Request("http://localhost/api/accounting/periods?page=21&financial_year=2026&status=locked&q=Historical"));
     expect(query.range).toHaveBeenCalledWith(1000,1049);
-    expect(query.eq).toHaveBeenCalledWith("financial_year",2026);
+    expect(query.eq).toHaveBeenCalledWith("financial_year","2026");
     expect(query.eq).toHaveBeenCalledWith("status","locked");
     expect(query.ilike).toHaveBeenCalledWith("period_name","%Historical%");
     expect(await response.json()).toEqual({success: true, periods: [period], pagination: {page: 21,page_size: 50,total: 1001,has_more: false}});
+  });
+
+  it("filters an existing historical textual fiscal identifier exactly", async () => {
+    const period = { id: "historical", financial_year: "UAT-OCT26" };
+    const query = { select: vi.fn(), order: vi.fn(), range: vi.fn(), eq: vi.fn() };
+    for (const key of ["select", "order", "range"] as const) query[key].mockReturnValue(query);
+    query.eq.mockResolvedValue({ data: [period], count: 1, error: null });
+    createClientMock.mockResolvedValue({ from: vi.fn().mockReturnValue(query) });
+    const response = await GET(new Request("http://localhost/api/accounting/periods?financial_year=UAT-OCT26"));
+    expect(response.status).toBe(200);
+    expect(query.eq).toHaveBeenCalledWith("financial_year", "UAT-OCT26");
+    expect((await response.json()).periods).toEqual([period]);
+  });
+
+  it("rejects overlong historical fiscal identifier before querying", async () => {
+    const response = await GET(new Request("http://localhost/api/accounting/periods?financial_year=" + "A".repeat(21)));
+    expect(response.status).toBe(400);
+    expect(createClientMock).not.toHaveBeenCalled();
   });
 
   it("rejects invalid filters and does not access data", async () => {

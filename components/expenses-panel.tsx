@@ -74,6 +74,8 @@ export default function ExpensesPanel(p:Props){
  const [payment,setPayment]=useState<{id:string;currency:string;amount:string;date:string;method:string;reference:string}|null>(null);
  const [form,setForm]=useState({reference_number:"",category:"",description:"",expense_date:localCalendarDate(),due_date:"",amount:"",currency_code:"",supplier_id:"",supplier_invoice_number:"",supporting_reference:"",purchase_order_id:"",budget_allocation_id:""});
  const requestId=useRef(0),queryRef=useRef(query),verifiedRows=useRef<Expense[]>([]);
+ const auditGeneration=useRef(0);
+ const [auditStatus,setAuditStatus]=useState<{id:string;page:number;state:"loading"|"ready"|"failed"}|null>(null);
  const load=useCallback(async()=>{
   const id=++requestId.current;
   try{
@@ -113,9 +115,15 @@ export default function ExpensesPanel(p:Props){
   catch(e){setError(e instanceof Error?e.message:"Unable to complete action.");}finally{setBusy("");}
  }
  async function loadAudit(id:string,page=1){
-  try{const r=await fetch("/api/expenses/"+id+"/audit-history?page="+page,{cache:"no-store"}),d=await r.json();if(r.ok&&Array.isArray(d.audit_history)){setAudit(old=>({...old,[id]:d.audit_history}));setAuditPaging(old=>({...old,[id]:d.pagination}));}else setError(d.error||"Unable to load audit history.");}catch{setError("Unable to load audit history.");}
+  const generation=++auditGeneration.current;setAuditStatus({id,page,state:"loading"});
+  setAudit(old=>({...old,[id]:[]}));setAuditPaging(old=>{const next={...old};delete next[id];return next;});
+  try{const r=await fetch("/api/expenses/"+id+"/audit-history?page="+page,{cache:"no-store"}),d=await r.json();
+   if(generation!==auditGeneration.current)return;
+   if(!r.ok||!Array.isArray(d.audit_history))throw new Error("Unable to load audit history.");
+   setAudit(old=>({...old,[id]:d.audit_history}));setAuditPaging(old=>({...old,[id]:d.pagination}));setAuditStatus({id,page,state:"ready"});
+  }catch{if(generation===auditGeneration.current)setAuditStatus({id,page,state:"failed"});}
  }
- async function showAudit(id:string){if(auditOpen===id){setAuditOpen("");return;}setAuditOpen(id);await loadAudit(id);}
+ async function showAudit(id:string){if(auditOpen===id){auditGeneration.current++;setAuditStatus(null);setAuditOpen("");return;}setAuditOpen(id);await loadAudit(id);}
  async function pay(event:React.FormEvent<HTMLFormElement>){
   event.preventDefault();if(busy||loading||!payment||!verifiedRows.current.some(row=>row.id===payment.id)||!canRecordWithPolicy)return;setBusy(payment.id);setError("");setNotice("");
   try{const r=await fetch("/api/expenses/"+payment.id+"/payments",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({amount:payment.amount,currency_code:payment.currency,payment_date:payment.date,payment_method:payment.method,payment_reference:payment.reference})}),d=await r.json();if(!r.ok)throw new Error(d.error||"Unable to record payment.");setNotice("Payment record saved. This does not initiate a bank transfer.");setPayment(current=>current===payment?null:current);await load();}
@@ -182,7 +190,7 @@ export default function ExpensesPanel(p:Props){
      {["draft","submitted","rejected"].includes(row.status)&&p.canCancel&&<button disabled={!!busy} onClick={()=>void act(row.id,"cancel")} className="rounded border px-3 py-1.5 text-xs font-semibold">{opsText(p.language, "Cancel")}</button>}
      {row.status==="approved"&&p.canPay&&<button disabled={!!busy} onClick={()=>{paymentPolicy.invalidate();setPayment({id:row.id,currency:row.currency_code,amount:"",date:today(),method:"",reference:""});}} className="rounded bg-[#10294b] px-3 py-1.5 text-xs font-semibold text-white">{opsText(p.language, "Record payment")}</button>}
     </div>
-    {p.canViewAudit&&<div className="mt-3"><button type="button" onClick={()=>void showAudit(row.id)} className="text-xs font-semibold text-[#10294b] underline">{opsText(p.language, auditOpen === row.id ? "Hide audit history" : "View audit history")}</button>{auditOpen===row.id&&<><ul className="mt-2 space-y-1 text-xs text-slate-500">{(audit[row.id]??[]).map((item,i)=><li key={i}>{new Date(item.created_at).toLocaleString(opsLocale(p.language))} · {item.description}</li>)}</ul><OperationalRegistryPager meta={auditPaging[row.id]} language={p.language} onPage={n=>void loadAudit(row.id,n)}/></>}</div>}
+    {p.canViewAudit&&<div className="mt-3"><button type="button" onClick={()=>void showAudit(row.id)} className="text-xs font-semibold text-[#10294b] underline">{opsText(p.language, auditOpen === row.id ? "Hide audit history" : "View audit history")}</button>{auditOpen===row.id&&<>{auditStatus?.id===row.id&&auditStatus.state==="loading"&&<p role="status" className="text-xs">{p.language==="KU"?"بارکردنی مێژووی وردبینی…":p.language==="AR"?"جارٍ تحميل سجل التدقيق…":"Loading audit history…"}</p>}{auditStatus?.id===row.id&&auditStatus.state==="failed"&&<p role="alert" className="text-xs">{opsText(p.language,"Unable to load audit history.")} <button type="button" className="underline" onClick={()=>void loadAudit(row.id,auditStatus.page)}>{p.language==="KU"?"دووبارە هەوڵ بدە":p.language==="AR"?"إعادة المحاولة":"Retry"}</button></p>}<ul className="mt-2 space-y-1 text-xs text-slate-500">{(auditStatus?.id===row.id&&auditStatus.state==="ready"?audit[row.id]??[]:[]).map((item,i)=><li key={i}>{new Date(item.created_at).toLocaleString(opsLocale(p.language))} · {item.description}</li>)}</ul><OperationalRegistryPager meta={auditStatus?.id===row.id&&auditStatus.state==="ready"?auditPaging[row.id]:undefined} language={p.language} onPage={n=>void loadAudit(row.id,n)}/></>}</div>}
     {row.expense_payments.length>0&&<details className="mt-3 text-xs"><summary className="cursor-pointer font-semibold text-slate-600">{opsText(p.language, "Payment history")} ({row.expense_payments.length})</summary><ul className="mt-2 space-y-1">{row.expense_payments.map(x=><li key={x.id}><bdi>{x.payment_date} · {x.currency_code} {x.amount} · {x.payment_method} · {x.payment_reference}</bdi> · {x.settlement?t[x.settlement.decision]:t.pending}
       {x.settlement&&<span> · <bdi>{x.settlement.reference}</bdi></span>}
       {x.can_decide&&<form onSubmit={event=>decidePayment(event,row.id,x.id)} className="my-2 flex flex-wrap items-end gap-2">

@@ -181,6 +181,36 @@ async function readBody(request: NextRequest): Promise<AccountInput | null> {
   }
 }
 
+// Only the proposed parent path is needed to preflight hierarchy validity.
+async function loadParentPath(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  parentId: string | null,
+): Promise<LifecycleAccount[]> {
+  const path: LifecycleAccount[] = [];
+  const visited = new Set<string>();
+  let currentId = parentId?.toLowerCase() ?? null;
+
+  while (currentId && !visited.has(currentId)) {
+    if (path.length >= 1_000) throw new Error("Account hierarchy depth exceeds preflight limit.");
+    visited.add(currentId);
+    const { data, error } = await supabase
+      .from("chart_of_accounts")
+      .select("id, account_type, normal_balance, parent_id, is_postable, is_active")
+      .eq("id", currentId)
+      .maybeSingle();
+
+    if (error) throw new Error("Unable to validate the account hierarchy.");
+    if (!data) {
+      if (path.length > 0) throw new Error("Unable to validate the account hierarchy.");
+      break;
+    }
+    path.push(data as LifecycleAccount);
+    currentId = data.parent_id?.toLowerCase() ?? null;
+  }
+
+  return path;
+}
+
 // GET: List and filter accounts.
 export async function GET(request: NextRequest) {
   try {
@@ -203,9 +233,13 @@ export async function GET(request: NextRequest) {
     const type = params.get("type");
     const status = params.get("status");
     const scope = params.get("scope");
+    const excludedParentId = params.get("exclude_id");
 
     if (scope !== null && scope !== "summary" && scope !== "parents") {
       return NextResponse.json({ error: "Invalid account query scope." }, { status: 400 });
+    }
+    if (excludedParentId !== null && (scope !== "parents" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(excludedParentId))) {
+      return NextResponse.json({ error: "Invalid account ID." }, { status: 400 });
     }
     if (type && !ACCOUNT_TYPES.includes(type as AccountType)) {
       return NextResponse.json({ error: "Invalid account type filter." }, { status: 400 });
@@ -269,11 +303,13 @@ export async function GET(request: NextRequest) {
 
     if (scope === "parents") {
       query = query.eq("is_active", true).eq("is_postable", false);
+      if (excludedParentId !== null) query = query.neq("id", excludedParentId.toLowerCase());
     }
 
     if (search) {
       query = query.or(
-        `account_code.ilike.%${search}%,account_name.ilike.%${search}%`
+        `account_code.ilike.%${search}%,account_name.ilike.%${search}%` +
+        (scope === "parents" ? `,account_name_ku.ilike.%${search}%,account_name_ar.ilike.%${search}%` : "")
       );
     }
 
@@ -302,6 +338,27 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // Self-referencing PostgREST embeddings may resolve to an inverse relationship.
+    // Fetch only the distinct parent IDs on this bounded page, with the same
+    // authenticated client and its existing account read policy.
+    let accounts = data ?? [];
+    if (scope !== "parents") {
+      const parentIds = [...new Set(accounts.flatMap(account => account.parent_id ? [account.parent_id as string] : []))];
+      if (parentIds.length > 0) {
+        const { data: parents, error: parentError } = await supabase.from("chart_of_accounts")
+          .select("id,account_code,account_name,account_name_ku,account_name_ar,account_type,is_postable,is_active")
+          .in("id", parentIds);
+        if (parentError) {
+          console.error("Chart of Accounts parent label query failed:");
+          return NextResponse.json({ error: "Unable to retrieve accounts." }, { status: 500 });
+        }
+        const parentsById = new Map((parents ?? []).map(parent => [parent.id, parent]));
+        accounts = accounts.map(account => ({ ...account, parent: parentsById.get(account.parent_id) ?? null }));
+      } else {
+        accounts = accounts.map(account => ({ ...account, parent: null }));
+      }
+    }
+
     const totalCount = count ?? 0;
     return NextResponse.json({
       success: true,
@@ -309,7 +366,7 @@ export async function GET(request: NextRequest) {
       page,
       pageSize,
       hasMore: offset + (data?.length ?? 0) < totalCount,
-      accounts: data ?? [],
+      accounts,
     });
   } catch {
     console.error("Chart of Accounts GET API error:");
@@ -371,14 +428,10 @@ export async function POST(request: NextRequest) {
         ? validation.data.parent_id
         : null;
     if (parentId) {
-      const { data: accounts, error: accountsError } = await supabase
-        .from("chart_of_accounts")
-        .select(
-          "id, account_type, normal_balance, parent_id, is_postable, is_active"
-        );
-
-      if (accountsError) {
-        console.error("Account lifecycle lookup failed:");
+      let accounts: LifecycleAccount[];
+      try {
+        accounts = await loadParentPath(supabase, parentId);
+      } catch {
         return NextResponse.json(
           { error: "Unable to validate the account hierarchy." },
           { status: 500 }
@@ -389,7 +442,7 @@ export async function POST(request: NextRequest) {
         null,
         accountType,
         parentId,
-        (accounts ?? []) as LifecycleAccount[]
+        accounts
       );
 
       if (lifecycleError) {
@@ -552,14 +605,10 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
-    const { data: accounts, error: accountsError } = await supabase
-      .from("chart_of_accounts")
-      .select(
-        "id, account_type, normal_balance, parent_id, is_postable, is_active"
-      );
-
-    if (accountsError) {
-      console.error("Account lifecycle lookup failed:");
+    let accounts: LifecycleAccount[];
+    try {
+      accounts = await loadParentPath(supabase, mergedAccount.parent_id);
+    } catch {
       return NextResponse.json(
         { error: "Unable to validate the account hierarchy." },
         { status: 500 }
@@ -570,7 +619,7 @@ export async function PATCH(request: NextRequest) {
       id,
       mergedAccount.account_type,
       mergedAccount.parent_id,
-      (accounts ?? []) as LifecycleAccount[]
+      accounts
     );
 
     if (lifecycleError) {

@@ -5,7 +5,7 @@ const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{
 export async function POST(request:Request){
  try{
   if(!(await requirePermission("attendance","approve_modes")))return NextResponse.json({error:"You do not have permission to approve operating mode changes."},{status:403});
-  let b:Record<string,unknown>;try{b=await request.json();}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
+  let b:Record<string,unknown>;try{b=await request.json();if(!b||typeof b!=="object"||Array.isArray(b))throw new Error("Invalid request body.");}catch{return NextResponse.json({error:"Invalid request body."},{status:400});}
   if(!uuid(b.assignment_id)||!["approved","rejected"].includes(String(b.decision))||
    (b.decision_note!==undefined&&b.decision_note!==null&&(typeof b.decision_note!=="string"||b.decision_note.length>2000)))
    return NextResponse.json({error:"Enter a valid mode change, decision and optional note."},{status:400});

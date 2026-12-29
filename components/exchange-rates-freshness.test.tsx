@@ -79,6 +79,28 @@ afterEach(() => {
 });
 
 describe("Exchange Rates read context", () => {
+  it("serializes rate writes, preserves uncertain evidence, and requires a successful read before retry",async()=>{
+    fetchMock.mockResolvedValueOnce(page("initial"));panel();await tick();
+    const pending=deferred();fetchMock.mockReturnValueOnce(pending.promise);
+    const actualFormData=globalThis.FormData;
+    const reset=vi.fn();
+    vi.stubGlobal("FormData",class { entries(){const data=new actualFormData();data.set("currency_code","USD");return data.entries();} });
+    const event={preventDefault:vi.fn(),currentTarget:{reset}} as unknown as import("react").FormEvent<HTMLFormElement>;
+    const first=panel().onCreate(event);
+    expect(panel().creating).toBe(true);
+    await panel().onCreate(event);
+    expect(fetchMock.mock.calls).toHaveLength(2);
+    pending.reject(new TypeError("Synthetic lost response"));await first;
+    expect(panel().writeUncertain).toBe(true);expect(reset).not.toHaveBeenCalled();
+    await panel().onCreate(event);expect(fetchMock.mock.calls).toHaveLength(2);
+    fetchMock.mockResolvedValueOnce(page("reconciled"));
+    panel().onRefreshAfterWrite!();panel();await tick();
+    expect(panel().writeUncertain).toBe(false);expect(panel().rates[0].id).toBe("reconciled");
+    fetchMock.mockResolvedValueOnce(Response.json({success:true}));
+    await panel().onCreate(event);expect(reset).toHaveBeenCalledOnce();
+    expect(panel().createNotice).toBe("Exchange-rate source recorded.");
+  });
+
   it("clears rows and pager synchronously on edit and retains no unrelated rows on failed search", async () => {
     fetchMock.mockResolvedValueOnce(page("old"));
     panel();

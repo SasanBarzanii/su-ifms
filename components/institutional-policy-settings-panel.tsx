@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/src/lib/supabase-client";
 import { expenseCorrectionPolicyHelp } from "@/src/lib/expense-correction-copy";
 
@@ -138,25 +138,44 @@ export default function InstitutionalPolicySettingsPanel({permissions,language="
  const canManage=permissions.includes("policy_settings.manage");
  const canApprove=permissions.includes("policy_settings.approve");
  const [rows,setRows]=useState<PolicySetting[]>([]);
+ const [listFailed,setListFailed]=useState("");
+ const listGeneration=useRef(0);
+ const currentRows=useRef<PolicySetting[]|null>(null);
+
+ const mutationLock=useRef(false);
+ const importRevision=useRef(0);
+ const importPendingRef=useRef(false);
+ const [importPending,setImportPending]=useState(false);
+ const retryLabel=language==="KU"?"نوێکردنەوە":language==="AR"?"تحديث":"Refresh";
+ const listFailure=language==="KU"?"نەتوانرا لیستی سیاسەتەکان بار بکرێت. نوێی بکەرەوە پێش پەسەندکردن.":language==="AR"?"تعذر تحميل قائمة السياسات. حدّثها قبل الاعتماد.":"Unable to load the policy register. Refresh before approving.";
+ const readingFile=language==="KU"?"فایلی سیاسەت دەخوێندرێتەوە…":language==="AR"?"جارٍ قراءة ملف السياسات…":"Reading policy file…";
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
  const [settingKey,setSettingKey]=useState(""),[category,setCategory]=useState(""),[label,setLabel]=useState(""),[description,setDescription]=useState(""),[valueType,setValueType]=useState<PolicySetting["value_type"]>("text"),[value,setValue]=useState(""),[from,setFrom]=useState(""),[to,setTo]=useState("");
  const [references,setReferences]=useState<Record<string,string>>({});
  const [importText,setImportText]=useState("");
  const [fileName,setFileName]=useState("");
  const supabase=useMemo(()=>createClient(),[]);
+ const invalidateList=useCallback(()=>{listGeneration.current++;currentRows.current=null;},[]);
  const load=useCallback(async()=>{
-  setLoading(true);setError("");
+  const generation=++listGeneration.current;
+  currentRows.current=null;
+  setRows([]);setReferences({});setLoading(true);setListFailed("");
   try{
    const {data,error:rpcError}=await supabase.rpc("policy_settings_list");
-   if(rpcError){setError(rpcError.code==="42501"?f.denied:t.error);return;}
-   setRows((data??[]) as PolicySetting[]);
-  }catch{setError(t.error);}finally{setLoading(false);}
- },[supabase,f.denied,t.error]);
+   if(generation!==listGeneration.current)return;
+   if(rpcError||!Array.isArray(data)){setListFailed(rpcError?.code==="42501"?f.denied:listFailure);return;}
+   const next=data as PolicySetting[];
+   currentRows.current=next;
+   setRows(next);
+  }catch{if(generation===listGeneration.current)setListFailed(listFailure);}
+  finally{if(generation===listGeneration.current)setLoading(false);}
+ },[supabase,f.denied,listFailure]);
  useEffect(()=>{
   if(!canView)return;
   const timer=window.setTimeout(()=>{void load();},0);
-  return ()=>window.clearTimeout(timer);
- },[canView,load]);
+  return ()=>{window.clearTimeout(timer);invalidateList();};
+ },[canView,load,invalidateList]);
+ useEffect(()=>()=>{importRevision.current++;importPendingRef.current=false;},[]);
 
  function policyError(error:{code?:string;message:string}){
   const typed=typedPolicyErrors[language as keyof typeof typedPolicyErrors]??typedPolicyErrors.EN;
@@ -181,23 +200,23 @@ export default function InstitutionalPolicySettingsPanel({permissions,language="
 
  async function createDraft(event:React.FormEvent<HTMLFormElement>){
   event.preventDefault();
-  if(!canManage)return;
-  setBusy(true);setError("");setMessage("");
+  if(!canManage||mutationLock.current)return;
+  mutationLock.current=true;setBusy(true);setError("");setMessage("");
   try{
    const {error:rpcError}=await supabase.rpc("policy_settings_create_draft",{p_setting_key:settingKey.trim(),p_category:category.trim(),p_label:label.trim(),p_description:description.trim()||null,p_value_text:value===""?null:value,p_value_type:valueType,p_effective_from:from||null,p_effective_to:to||null});
    if(rpcError){setError(policyError(rpcError));return;}
    setSettingKey("");setCategory("");setLabel("");setDescription("");setValue("");setFrom("");setTo("");setMessage(t.saved);await load();
-  }catch{setError(t.error);}finally{setBusy(false);}
+  }catch{setError(t.error);}finally{mutationLock.current=false;setBusy(false);}
  }
 
  async function importDrafts(){
-  if(!canManage)return;
+  if(!canManage||mutationLock.current||importPendingRef.current)return;
   setError("");setMessage("");
   let parsed:unknown;
   try{parsed=JSON.parse(importText);}catch{setError(f.invalidJson);return;}
   if(!Array.isArray(parsed)){setError(f.invalidArray);return;}
   if(parsed.length<1||parsed.length>100){setError(f.invalidCount);return;}
-  setBusy(true);
+  mutationLock.current=true;setBusy(true);
   try{
    const {data,error:rpcError}=await supabase.rpc("policy_settings_import_drafts",{p_items:parsed});
    if(rpcError){
@@ -205,17 +224,17 @@ export default function InstitutionalPolicySettingsPanel({permissions,language="
     return;
    }
    setImportText("");setFileName("");setMessage(f.imported(Array.isArray(data)?data.length:0));await load();
-  }catch{setError(t.error);}finally{setBusy(false);}
+  }catch{setError(t.error);}finally{mutationLock.current=false;setBusy(false);}
  }
 
  async function approve(id:string){
-  if(!canApprove)return;
-  setBusy(true);setError("");setMessage("");
+  if(!canApprove||mutationLock.current||currentRows.current!==rows||!currentRows.current?.some(row=>row.id===id&&row.status==="draft")||!(references[id]??"").trim())return;
+  mutationLock.current=true;setBusy(true);setError("");setMessage("");
   try{
    const {error:rpcError}=await supabase.rpc("policy_settings_approve",{p_setting_id:id,p_approval_reference:references[id]??""});
    if(rpcError){setError(policyError(rpcError));return;}
    setMessage(t.activated);await load();
-  }catch{setError(t.error);}finally{setBusy(false);}
+  }catch{setError(t.error);}finally{mutationLock.current=false;setBusy(false);}
  }
  if(!canView)return <section className="rounded-xl border bg-white p-5 text-sm text-slate-600">{f.denied}</section>;
  const drafts=rows.filter(x=>x.status==="draft"),active=rows.filter(x=>x.effective_status==="current");
@@ -232,15 +251,23 @@ export default function InstitutionalPolicySettingsPanel({permissions,language="
      const file=e.currentTarget.files?.[0];
      e.currentTarget.value="";
      if(file){
+      if(mutationLock.current)return;
+      const revision=++importRevision.current;
+      importPendingRef.current=true;setImportPending(true);setImportText("");setFileName("");
       setError("");setMessage("");
-      try{setImportText(await file.text());setFileName(file.name);}catch{setError(t.error);}
+      try{
+       const contents=await file.text();
+       if(revision===importRevision.current){setImportText(contents);setFileName(file.name);}
+      }catch{if(revision===importRevision.current)setError(t.error);}
+      finally{if(revision===importRevision.current){importPendingRef.current=false;setImportPending(false);}}
      }
     }} className="peer sr-only"/>
     <label htmlFor="policy-import-file" className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-slate-300 px-3 text-sm font-semibold text-[#10294b] hover:bg-slate-50 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#10294b] peer-disabled:cursor-default peer-disabled:opacity-50">{t.importFile}</label>
     <span aria-live="polite" className="break-all text-sm text-slate-600">{fileName?<bdi>{fileName}</bdi>:f.noFile}</span>
    </div>
-   <textarea dir="ltr" aria-label={t.importPlaceholder} value={importText} onChange={e=>{setImportText(e.target.value);setFileName("");}} placeholder={t.importPlaceholder} disabled={busy} rows={5} className="w-full rounded-lg border p-3 font-mono text-xs placeholder:[unicode-bidi:plaintext]"/>
-   <div className="flex flex-wrap items-center gap-3"><button type="button" disabled={busy||!importText.trim()} onClick={()=>void importDrafts()} className="min-h-11 rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.importButton}</button><span className="text-xs text-slate-500">{t.importLimit}</span></div>
+   <textarea dir="ltr" aria-label={t.importPlaceholder} value={importText} onChange={e=>{importRevision.current++;importPendingRef.current=false;setImportPending(false);setImportText(e.target.value);setFileName("");}} placeholder={t.importPlaceholder} disabled={busy} rows={5} className="w-full rounded-lg border p-3 font-mono text-xs placeholder:[unicode-bidi:plaintext]"/>
+   {importPending&&<p role="status" className="text-xs text-slate-500">{readingFile}</p>}
+   <div className="flex flex-wrap items-center gap-3"><button type="button" disabled={busy||importPending||!importText.trim()} onClick={()=>void importDrafts()} className="min-h-11 rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.importButton}</button><span className="text-xs text-slate-500">{t.importLimit}</span></div>
   </section>}
   {canManage&&<form onSubmit={createDraft} className="space-y-3 rounded-xl border bg-white p-5">
    <h5 className="font-semibold text-[#10294b]">{t.create}</h5>
@@ -345,7 +372,8 @@ export default function InstitutionalPolicySettingsPanel({permissions,language="
    </div>
    <button disabled={busy} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.create}</button>
   </form>}
-  {loading?<p className="rounded-xl border bg-white p-5 text-sm text-slate-500">{f.loading}</p>:<>
+  <div className="flex justify-end"><button type="button" disabled={busy||loading} onClick={()=>void load()} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">{retryLabel}</button></div>
+  {loading?<p role="status" className="rounded-xl border bg-white p-5 text-sm text-slate-500">{f.loading}</p>:listFailed?<p role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">{listFailed}</p>:<>
    <div className="rounded-xl border bg-white p-5"><h5 className="mb-3 font-semibold text-[#10294b]">{t.drafts}</h5>
     {drafts.length===0?<p className="text-sm text-slate-500">{t.none}</p>:<div className="space-y-3">{drafts.map(row=><article key={row.id} className="rounded-lg border p-4">
      <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">{row.label} <span className="text-xs text-slate-500">v{row.version}</span></p><p className="text-xs text-slate-500">{row.setting_key} · {row.category}</p></div><span className="rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-800">{f.status.draft}</span></div>
