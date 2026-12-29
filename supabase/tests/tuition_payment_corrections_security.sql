@@ -234,6 +234,14 @@ BEGIN
   RAISE EXCEPTION 'Pending refund approval incorrectly changed receipt-register financial totals: %',v_receipts;
  END IF;
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
+ BEGIN
+  PERFORM public.record_tuition_payment_correction_execution(
+   (SELECT id FROM public.tuition_payment_correction_events WHERE request_id=v_req1),
+   'SYNTHETIC-FUTURE-EXECUTION',NULL,clock_timestamp()+interval '1 day');
+  RAISE EXCEPTION 'A future correction execution was accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN
+  IF SQLERRM NOT LIKE 'Tuition correction execution must not be in the future%' THEN RAISE; END IF;
+ END;
  v_self_denied:=false;
  v_execution:=public.record_tuition_payment_correction_execution(
   (SELECT id FROM public.tuition_payment_correction_events WHERE request_id=v_req1),
@@ -270,7 +278,7 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000041',true);
  v_execution:=public.record_tuition_payment_correction_execution(
   (SELECT id FROM public.tuition_payment_correction_events WHERE request_id=v_req2),
-  'SYNTHETIC-REFUND-EXECUTION-2',NULL,now());
+  'SYNTHETIC-REFUND-EXECUTION-2',NULL,now()-interval '1 minute');
  PERFORM set_config('request.jwt.claim.sub','cccccccc-6000-4000-8000-000000000042',true);
  PERFORM public.confirm_tuition_payment_correction_settlement(v_execution,'confirmed','SYNTHETIC-SETTLEMENT-2',NULL);
  v_receipt:=public.get_tuition_receipt(v_payments[1]);

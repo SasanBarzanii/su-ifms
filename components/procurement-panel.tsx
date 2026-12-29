@@ -191,11 +191,13 @@ export default function ProcurementPanel({ canCreate, language = "EN", permissio
       if (!supplierResponse.ok) throw new Error(supplierData.error || "Unable to load suppliers.");
       if (!orderResponse.ok) throw new Error(orderData.error || "Unable to load purchase orders.");
       if(!Array.isArray(supplierData.suppliers)||!Array.isArray(orderData.purchase_orders))throw new Error("Unable to load procurement records.");
-      if(id!==requestId.current)return;
+      if(id!==requestId.current)return false;
       setSuppliers(supplierData.suppliers ?? []);setSupplierPaging(supplierData.pagination);setOrderPaging(orderData.pagination);
       setPurchaseOrders(orderData.purchase_orders ?? []);
+      return true;
     } catch (loadError) {
       if(id===requestId.current){setRegisterFailed(true);setSuppliers([]);setPurchaseOrders([]);setSupplierPaging(undefined);setOrderPaging(undefined);setError(loadError instanceof Error ? loadError.message : "Unable to load procurement records.");}
+      return false;
     } finally {
       if(id===requestId.current)setLoading(false);
     }

@@ -99,9 +99,9 @@ export async function GET(request: Request) {
     }
 
     const paging = registryPage(request);
-    const financialYear = paging?.params.get("financial_year");
+    const financialYear = paging?.params.get("financial_year")?.trim();
     const status = paging?.params.get("status");
-    if (!paging || (financialYear && !/^[1-9][0-9]{0,3}$/.test(financialYear)) ||
+    if (!paging || (financialYear && !/^[\p{L}\p{N}\p{M}][\p{L}\p{N}\p{M} _/-]{0,19}$/u.test(financialYear)) ||
         (status && !["open", "closed", "locked"].includes(status))) {
       return NextResponse.json({ error: "Invalid accounting period filter or page." }, { status: 400 });
     }
@@ -113,7 +113,7 @@ export async function GET(request: Request) {
       .order("start_date", { ascending: false })
       .order("id", { ascending: true })
       .range(paging.offset, paging.end);
-    if (financialYear) query = query.eq("financial_year", Number(financialYear));
+    if (financialYear) query = query.eq("financial_year", financialYear);
     if (status) query = query.eq("status", status);
     if (search) query = query.ilike("period_name", `%${search}%`);
     const { data, error, count } = await query;

@@ -56,27 +56,30 @@ export default function NewJournalEntryPage() {
     { id: 2, account_id: "", description: "", debit: "", credit: "" },
   ]);
   const [loading, setLoading] = useState(true);
+  const [optionsFailed,setOptionsFailed]=useState(false),[optionsRevision,setOptionsRevision]=useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [aiProposal,setAiProposal]=useState<PendingAiProposal|null>(null);
 
   useEffect(() => {
+    const controller=new AbortController();
     const timeoutId = window.setTimeout(() => {
-      setEntryDate(localDate());
+      setEntryDate(current=>current||localDate());
     }, 0);
 
     async function loadOptions() {
       try {
         const response = await fetch(
           "/api/accounting/journal-entry-options",
-          { cache: "no-store" }
+          { cache: "no-store",signal:controller.signal }
         );
 
         const data = await response.json();
+        if(controller.signal.aborted)return;
 
-        if (!response.ok) {
-          throw new Error(data.error || "Unable to load accounts.");
+        if (!response.ok||!Array.isArray(data.accounts)||!Array.isArray(data.periods)) {
+          throw new Error("Unable to load accounting options.");
         }
 
         setAccounts(data.accounts ?? []);
@@ -84,29 +87,25 @@ export default function NewJournalEntryPage() {
         const pending=takePendingAiProposal();
         if(pending){
           const p=pending.proposal;
-          if(await checkPendingAiProposal(pending)&&
+          if(await checkPendingAiProposal(pending)&&!controller.signal.aborted&&
             (data.periods??[]).some((period:Period)=>period.id===p.accounting_period_id&&period.start_date<=p.entry_date&&period.end_date>=p.entry_date)&&
             p.lines.every(line=>(data.accounts??[]).some((account:Account)=>account.id===line.account_id))){
             setEntryDate(p.entry_date);setDescription(p.description);setReference(p.reference_number);setPeriodId(p.accounting_period_id);
             setLines(p.lines.map((line,index)=>({id:index+1,account_id:line.account_id,description:line.description,debit:line.debit,credit:line.credit})));
             setAiProposal(pending);
-          }else setError("AI-S.I.B: "+initialAiCopy.current.policyChanged);
+          }else if(!controller.signal.aborted)setError("AI-S.I.B: "+initialAiCopy.current.policyChanged);
         }
-      } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Unable to load accounting options."
-        );
+      } catch {
+        if(!controller.signal.aborted){setAccounts([]);setPeriods([]);setOptionsFailed(true);}
       } finally {
-        setLoading(false);
+        if(!controller.signal.aborted)setLoading(false);
       }
     }
 
     loadOptions();
 
-    return () => window.clearTimeout(timeoutId);
-  }, []);
+    return () => {window.clearTimeout(timeoutId);controller.abort();};
+  }, [optionsRevision]);
 
   const { totalDebit, totalCredit, balanced } = getJournalDraftTotals(lines);
 
@@ -268,6 +267,11 @@ export default function NewJournalEntryPage() {
         {loading ? (
           <div className="rounded-xl border bg-white p-10 text-center">
             {t("Loading accounts and accounting periods...")}
+          </div>
+        ) : optionsFailed ? (
+          <div role="alert" className="rounded-xl border border-red-300 bg-white p-6">
+            <p>{t("Unable to load accounting options.")}</p>
+            <button type="button" className="mt-3 rounded border px-3 py-2" onClick={()=>{setOptionsFailed(false);setLoading(true);setError("");setOptionsRevision(n=>n+1);}}>{language==="KU"?"دووبارە هەوڵ بدە":language==="AR"?"إعادة المحاولة":"Retry"}</button>
           </div>
         ) : (
           <form onSubmit={saveDraft} className="space-y-6">

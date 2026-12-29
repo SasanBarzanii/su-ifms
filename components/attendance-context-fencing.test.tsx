@@ -20,6 +20,7 @@ import AttendanceCalculationPreviewPanel from "./attendance-calculation-preview-
 import WorkforceEmployeePicker from "./workforce-employee-picker";
 import AttendanceSharedSchedulesPanel from "./attendance-shared-schedules-panel";
 import AttendanceBiometricDevicesPanel from "./attendance-biometric-devices-panel";
+import AttendanceFinancialPoliciesPanel from "./attendance-financial-policies-panel";
 import AttendanceRegisterNav from "./attendance-register-nav";
 import HrEmployeeSeparationPanel from "./hr-employee-separation-panel";
 vi.mock("@/src/lib/use-dated-policy-options",()=>({useDatedPolicyOptions:()=>({options:{separation_types:[{value:"type"}],separation_reasons:[{value:"reason"}],employment_statuses:[{value:"status"}]},loading:false,unavailable:false,invalidate:()=>{}})}));
@@ -161,4 +162,38 @@ describe("Attendance context fencing",()=>{
     expect(nodes(form(),"button").find(x=>x.props.children==="Submit request")?.props.disabled).toBe(false);
   });
 
+});
+
+describe("Attendance financial register freshness",()=>{
+  it("hides stale calculated impacts and rejects captured approvals when paging or refreshing fails",async()=>{
+    const view=()=>draw(()=>AttendanceFinancialPoliciesPanel({language:"EN",permissions:["attendance.view","hr.view","attendance.approve_financial_impacts"]}));
+    const page=(id:string,more:boolean)=>({values:[],valueLabels:[],employees:[],assignments:[],policies:[],impacts:[{id,employee_id:"synthetic",event_type:"lateness",impact_status:"calculated",proposed_amount:10,currency_code:"IQD",quantity:null,breakdown:{},decision:null}],otherEvents:[],currencies:[],impacts_more:more});
+    let fail=false;
+    let release!: (res:Response)=>void;
+    const delayed=new Promise<Response>(r=>release=r);
+    fetchMock.mockImplementation((url:string,init?:RequestInit)=>{
+      if(init?.method==="POST")return Promise.resolve(Response.json({success:true}));
+      if(url.includes("financial-impact-periods"))return Promise.resolve(Response.json({periods:[],employees:[],has_more:false}));
+      if(url.includes("impacts_page=2")&&!fail)return delayed;
+      if(fail)return Promise.resolve(Response.json({error:"network"},{status:503}));
+      return Promise.resolve(Response.json(page("first",true)));
+    });
+    view();await tick();let tree=view();
+    expect(nodes(tree,"td").some(x=>x.props.children==="Calculated")).toBe(true);
+    expect(nodes(tree,"td").some(x=>x.props.children==="Financial impacts calculated.")).toBe(false);
+    const oldApprove=nodes(tree,"button").find(x=>x.props.children==="Approve")!;
+    const impactNav=nodes(tree,AttendanceRegisterNav).find(x=>x.props.page===1&&x.props.onPage)!;
+    impactNav.props.onPage!(2);tree=view();
+    expect(nodes(tree,"button").some(x=>x.props.children==="Approve")).toBe(false);
+    oldApprove.props.onClick!();expect(fetchMock.mock.calls.some(([,init])=>init?.method==="POST")).toBe(false);
+    release(Response.json(page("second",false)));await tick();
+    tree=view();expect(nodes(tree,"button").some(x=>x.props.children==="Approve")).toBe(true);
+    fail=true;
+    nodes(tree,AttendanceRegisterNav).find(x=>x.props.page===2)!.props.onPage!(1);view();await tick();
+    tree=view();expect(nodes(tree,"button").some(x=>x.props.children==="Approve")).toBe(false);
+    expect(nodes(tree,"button").some(x=>x.props.children==="Refresh")).toBe(true);
+    expect(nodes(tree,"td").some(x=>x.props.children==="No records.")).toBe(false);
+    fail=false;nodes(tree,"button").find(x=>x.props.children==="Refresh")!.props.onClick!();view();await tick();
+    expect(nodes(view(),"button").some(x=>x.props.children==="Approve")).toBe(true);
+  });
 });

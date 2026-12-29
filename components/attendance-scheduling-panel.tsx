@@ -43,7 +43,9 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
  const pageLabels=language==="KU"?["پێشوو","دواتر","پاڵاوتن بە بەروار"]:language==="AR"?["السابق","التالي","التصفية حسب التاريخ"]:["Previous","Next","Filter by date"];
  const [recordEmployees,setRecordEmployees]=useState<Employee[]>([]);
  const [policy,setPolicy]=useState<Policy>({});
- const [recordPolicy,setRecordPolicy]=useState<Policy>({});
+ const [recordPolicySnapshot,setRecordPolicySnapshot]=useState<{date:string;options:Policy;failed?:boolean}|null>(null);
+ const [recordPolicyRetry,retryRecordPolicy]=useState(0);
+ const recordPolicyGeneration=useRef(0);
  const [correctionPolicy,setCorrectionPolicy]=useState<{date:string;options:Policy}>({date:"",options:{}});
  const [readKey,setReadKey]=useState("");
  const readGeneration=useRef(0);
@@ -56,13 +58,23 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
   AR:{select:"اختر الموظف وتاريخ الحضور لتحديد الجدول.",loading:"جارٍ تحديد الجدول المعتمد…",none:"لا يوجد جدول معتمد واحد واضح لهذا التاريخ. تسجيل الجلسات يتطلب جدولاً؛ يمكن تسجيل حالة الغياب للمراجعة.",failed:"تعذر تحديد جدول عمل الموظف.",individual:"فردي",department:"القسم",group:"المجموعة"},
  }[language];
  const [recordDate,setRecordDate]=useState(""),[recordEmployeeId,setRecordEmployeeId]=useState(""),[recordScheduleAssignmentId,setRecordScheduleAssignmentId]=useState(""),[recordStatus,setRecordStatus]=useState(""),[recordSessions,setRecordSessions]=useState<SessionDraft[]>([]),[recordNotes,setRecordNotes]=useState("");
+ const [correctionEmployee,setCorrectionEmployee]=useState("");
  const [correctionRecordId,setCorrectionRecordId]=useState(""),[correctionDate,setCorrectionDate]=useState(""),[correctionStatus,setCorrectionStatus]=useState(""),[correctionSessions,setCorrectionSessions]=useState<SessionDraft[]>([]),[correctionNotes,setCorrectionNotes]=useState(""),[correctionReason,setCorrectionReason]=useState("");
  const [code,setCode]=useState(""),[name,setName]=useState(""),[nameKu,setNameKu]=useState(""),[nameAr,setNameAr]=useState(""),[scheduleType,setScheduleType]=useState(""),[zone,setZone]=useState(""),[from,setFrom]=useState(""),[to,setTo]=useState(""),[pattern,setPattern]=useState(blankWeek());
  const [employeeId,setEmployeeId]=useState(""),[scheduleId,setScheduleId]=useState(""),[assignmentFrom,setAssignmentFrom]=useState(""),[assignmentTo,setAssignmentTo]=useState(""),[assignmentNote,setAssignmentNote]=useState("");
  const canView=permissions.includes("attendance.view"),canManageSchedules=permissions.includes("attendance.manage_schedules"),canApproveSchedules=permissions.includes("attendance.approve_schedules"),canManageAssignments=permissions.includes("attendance.manage_assignments"),canApproveAssignments=permissions.includes("attendance.approve_assignments"),canRecord=permissions.includes("attendance.record"),canReview=permissions.includes("attendance.review"),canCorrect=permissions.includes("attendance.correct"),canApproveCorrections=permissions.includes("attendance.approve_corrections"),canAssignWithEmployeeAccess=canManageAssignments&&permissions.includes("hr.view"),canRecordWithEmployeeAccess=canRecord&&permissions.includes("hr.view"),canViewEmployees=canView&&permissions.includes("hr.view");
  const readContext=JSON.stringify([from,schedulePage,assignmentPage,recordPage,historyDate,language,canAssignWithEmployeeAccess,canViewEmployees]);
  const readSucceeded=readKey===readContext;
+ const currentRecordPolicy=recordPolicySnapshot?.date===recordDate?recordPolicySnapshot:null;
+ const recordPolicy=currentRecordPolicy&&!currentRecordPolicy.failed?currentRecordPolicy.options:{};
  const scheduleOptions=policy.schedule_types??[],zoneOptions=policy.time_zones??[],recordStatusOptions=recordPolicy.attendance_statuses??[];
+ const recordPolicyReady=!!currentRecordPolicy&&!currentRecordPolicy.failed&&recordPolicy.manual_attendance_allowed===true&&typeof recordPolicy.attendance_approval_required==="boolean"&&recordStatusOptions.some(x=>x.value===recordStatus);
+ function resetRecordContext(){
+  setRecordStatus("");setRecordNotes("");setRecordSessions([]);setRecordSchedule(null);setRecordScheduleAssignmentId("");
+ }
+ function invalidateRecordPolicy(){
+  recordPolicyGeneration.current++;setRecordPolicySnapshot(null);
+ }
  const load=useCallback(async()=>{
   const generation=++readGeneration.current;
   setLoading(true);setReadKey("");setError("");
@@ -98,19 +110,21 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
  useEffect(()=>{const id=window.setTimeout(()=>void load(),0);return()=>{window.clearTimeout(id);invalidateRead();};},[load,invalidateRead]);
  useEffect(()=>{
   if(!recordDate)return;
-  let cancelled=false;
+  const controller=new AbortController();
+  const generation=++recordPolicyGeneration.current;
   const run=async()=>{
    try{
-    const policyResponse=await fetch("/api/attendance/policy-options?date="+recordDate,{cache:"no-store"});
+    const policyResponse=await fetch("/api/attendance/policy-options?date="+encodeURIComponent(recordDate),{cache:"no-store",signal:controller.signal});
     const policyData=await policyResponse.json();
     if(!policyResponse.ok)throw new Error(policyData.error||t.error);
-    if(!cancelled)setRecordPolicy(policyData.policyOptions??{});
-
-   }catch(e){if(!cancelled)setError(e instanceof Error?e.message:t.error);}
+    if(!controller.signal.aborted&&generation===recordPolicyGeneration.current)setRecordPolicySnapshot({date:recordDate,options:policyData.policyOptions??{}});
+   }catch{
+    if(!controller.signal.aborted&&generation===recordPolicyGeneration.current)setRecordPolicySnapshot({date:recordDate,options:{},failed:true});
+   }
   };
   void run();
-  return()=>{cancelled=true;};
- },[recordDate,t.error]);
+  return()=>controller.abort();
+ },[recordDate,recordPolicyRetry,t.error]);
  const recordResolutionKey=recordEmployeeId+"|"+recordDate;
  const effectiveRecordSchedule=recordSchedule?.key===recordResolutionKey?recordSchedule:null;
  useEffect(()=>{
@@ -168,7 +182,7 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
   }catch(e){setError(e instanceof Error?e.message:t.failed);}finally{setBusy(false);}
  }
  async function submitRecord(e:React.FormEvent<HTMLFormElement>){
-  e.preventDefault();setBusy(true);setError("");setNotice("");
+  e.preventDefault();if(busy||!canRecordWithEmployeeAccess||!recordDate||!recordEmployeeId||!recordPolicyReady||!effectiveRecordSchedule||effectiveRecordSchedule.resolution.status==="failed")return;setBusy(true);setError("");setNotice("");
   let sessions:unknown;try{sessions=sessionPayload(recordSessions,recordStatusOptions.find(x=>x.value===recordStatus)?.session_requirement);}catch(e){setError(e instanceof Error?e.message:t.failed);setBusy(false);return;}
   try{
    const r=await fetch("/api/attendance/records",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({employee_id:recordEmployeeId,attendance_date:recordDate,schedule_assignment_id:recordScheduleAssignmentId||null,attendance_status:recordStatus,sessions,notes:recordNotes||null})});
@@ -177,12 +191,15 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
   }catch(e){setError(e instanceof Error?e.message:t.failed);}finally{setBusy(false);}
  }
  function startCorrection(record:AttendanceRecord){
-  const effective=record.effective;if(!effective)return;
+  const effective=record.effective;if(!effective||busy)return;
+  const person=record.employee??recordEmployees.find(e=>e.id===record.employee_id)??employees.find(e=>e.id===record.employee_id);
+  setCorrectionEmployee(person?person.employee_number+" · "+person.full_name:record.employee_id);
+  setCorrectionPolicy({date:"",options:{}});
   setCorrectionDate(record.attendance_date);setCorrectionRecordId(record.id);setCorrectionStatus(effective.attendance_status);
   setCorrectionSessions(sessionDrafts(effective.sessions??[]));setCorrectionNotes(effective.notes??"");setCorrectionReason("");
  }
  async function submitCorrection(e:React.FormEvent<HTMLFormElement>){
-  e.preventDefault();setBusy(true);setError("");setNotice("");
+  e.preventDefault();if(busy||!canCorrect||!correctionRecordId||!correctionStatusOptions.some(x=>x.value===correctionStatus)||!correctionReason.trim())return;setBusy(true);setError("");setNotice("");
   let sessions:unknown;try{sessions=sessionPayload(correctionSessions,correctionStatusOptions.find(x=>x.value===correctionStatus)?.session_requirement);}catch(e){setError(e instanceof Error?e.message:t.failed);setBusy(false);return;}
   try{
    const r=await fetch("/api/attendance/corrections",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({record_id:correctionRecordId,proposed_status:correctionStatus,proposed_sessions:sessions,proposed_notes:correctionNotes||null,reason:correctionReason})});
@@ -257,19 +274,25 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
    {canRecord&&!permissions.includes("hr.view")?<p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{t.recordEmployeeAccess}</p>:null}
    {canRecordWithEmployeeAccess&&<form onSubmit={submitRecord} className="space-y-3 rounded-xl border bg-white p-5">
     <h4 className="font-semibold text-[#10294b]">{t.recordTitle}</h4>
-    {recordPolicy.manual_attendance_allowed!==true||typeof recordPolicy.attendance_approval_required!=="boolean"||recordStatusOptions.length===0?<p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t.recordPolicyMissing}</p>:null}
+    {recordDate&&!currentRecordPolicy?<p role="status" className="text-sm text-slate-500">{t.loading}</p>:null}
+    {currentRecordPolicy?.failed?<div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{t.error} <button type="button" disabled={busy} onClick={()=>{invalidateRecordPolicy();retryRecordPolicy(n=>n+1);}} className="rounded border px-2 py-1">{t.refresh}</button></div>:null}
+    {currentRecordPolicy&&!currentRecordPolicy.failed&&(recordPolicy.manual_attendance_allowed!==true||typeof recordPolicy.attendance_approval_required!=="boolean"||recordStatusOptions.length===0)?<p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t.recordPolicyMissing}</p>:null}
+    <fieldset disabled={busy} className="space-y-3">
     <div className="grid gap-3 sm:grid-cols-2">
-     <label className="text-xs font-medium text-slate-600">{t.attendanceDate}<input required type="date" value={recordDate} onChange={e=>{setRecordDate(e.target.value);setRecordSessions([]);setRecordEmployeeId("");setRecordSchedule(null);setRecordScheduleAssignmentId("");}} className={input}/></label>
-     <label className="text-xs font-medium text-slate-600">{t.employee}<WorkforceEmployeePicker language={language} value={recordEmployeeId} onChange={id=>{setRecordEmployeeId(id);setRecordSessions([]);setRecordSchedule(null);setRecordScheduleAssignmentId("");}} className={input} date={recordDate} fallback={recordEmployees.find(e=>e.id===recordEmployeeId)} /></label>
-     <label className="text-xs font-medium text-slate-600">{t.attendanceStatus}<select required value={recordStatus} onChange={e=>setRecordStatus(e.target.value)} className={input}><option value="">—</option>{recordStatusOptions.map(o=><option key={o.value} value={o.value}>{optionLabel(o,language)}</option>)}</select></label>
+     <label className="text-xs font-medium text-slate-600">{t.attendanceDate}<input required type="date" value={recordDate} onChange={e=>{invalidateRecordPolicy();setRecordDate(e.target.value);setRecordEmployeeId("");resetRecordContext();}} className={input}/></label>
+     <label className="text-xs font-medium text-slate-600">{t.employee}<WorkforceEmployeePicker language={language} value={recordEmployeeId} onChange={id=>{if(id!==recordEmployeeId){setRecordEmployeeId(id);resetRecordContext();}}} className={input} date={recordDate} fallback={recordEmployees.find(e=>e.id===recordEmployeeId)} /></label>
+     <label className="text-xs font-medium text-slate-600">{t.attendanceStatus}<select required disabled={!currentRecordPolicy||currentRecordPolicy.failed||!recordEmployeeId} value={recordStatus} onChange={e=>setRecordStatus(e.target.value)} className={input}><option value="">—</option>{recordStatusOptions.map(o=><option key={o.value} value={o.value}>{optionLabel(o,language)}</option>)}</select></label>
      <div className="text-xs font-medium text-slate-600">{t.schedule}<p className={input+" min-h-10"} role="status">{!recordDate||!recordEmployeeId?resolutionCopy.select:!effectiveRecordSchedule?resolutionCopy.loading:effectiveRecordSchedule.resolution.status==="failed"?resolutionCopy.failed:effectiveRecordSchedule.resolution.status!=="assigned"?resolutionCopy.none:[effectiveRecordSchedule.schedule?.schedule_code??effectiveRecordSchedule.resolution.schedule_id,effectiveRecordSchedule.schedule?(language==="KU"?(effectiveRecordSchedule.schedule.name_ku||effectiveRecordSchedule.schedule.name):language==="AR"?(effectiveRecordSchedule.schedule.name_ar||effectiveRecordSchedule.schedule.name):effectiveRecordSchedule.schedule.name):"",effectiveRecordSchedule.resolution.scope?resolutionCopy[effectiveRecordSchedule.resolution.scope as "individual"|"department"|"group"]:""].filter(Boolean).join(" · ")}</p></div>
     </div>
     <AttendanceSessionsEditor language={language} value={recordSessions} onChange={setRecordSessions} date={recordDate} zone={effectiveRecordSchedule?.schedule?.time_zone} requirement={recordStatusOptions.find(x=>x.value===recordStatus)?.session_requirement} allowSplit={recordPolicy.allow_split_shifts===true}/>
     <label className="block text-xs font-medium text-slate-600">{t.note}<input maxLength={2000} value={recordNotes} onChange={e=>setRecordNotes(e.target.value)} className={input}/></label>
-    <button disabled={busy||!recordDate||!recordEmployeeId||!effectiveRecordSchedule||effectiveRecordSchedule.resolution.status==="failed"||!recordStatus||recordPolicy.manual_attendance_allowed!==true||typeof recordPolicy.attendance_approval_required!=="boolean"||recordStatusOptions.length===0} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.createRecord}</button>
+    <button disabled={busy||!recordDate||!recordEmployeeId||!effectiveRecordSchedule||effectiveRecordSchedule.resolution.status==="failed"||!recordPolicyReady} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.createRecord}</button>
+    </fieldset>
    </form>}
    {canCorrect&&correctionRecordId&&<form onSubmit={submitCorrection} className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-5">
     <h4 className="font-semibold text-[#10294b]">{t.correctionTitle}</h4>
+    <p className="text-sm text-slate-700">{t.employee}: {correctionEmployee} · {t.attendanceDate}: {correctionDate}</p>
+    <fieldset disabled={busy} className="space-y-3">
     <div className="grid gap-3 sm:grid-cols-2">
      <label className="text-xs font-medium text-slate-600">{t.proposedStatus}<select required value={correctionStatus} onChange={e=>setCorrectionStatus(e.target.value)} className={input}><option value="">—</option>{correctionStatusOptions.map(o=><option key={o.value} value={o.value}>{optionLabel(o,language)}</option>)}</select></label>
      <label className="text-xs font-medium text-slate-600">{t.proposedNotes}<input maxLength={2000} value={correctionNotes} onChange={e=>setCorrectionNotes(e.target.value)} className={input}/></label>
@@ -277,6 +300,7 @@ export default function AttendanceSchedulingPanel({permissions,language}:{permis
     <AttendanceSessionsEditor language={language} value={correctionSessions} onChange={setCorrectionSessions} date={correctionDate} requirement={correctionStatusOptions.find(x=>x.value===correctionStatus)?.session_requirement} allowSplit={effectiveCorrectionPolicy.allow_split_shifts===true}/>
     <label className="block text-xs font-medium text-slate-600">{t.correctionReason}<textarea required maxLength={2000} rows={2} value={correctionReason} onChange={e=>setCorrectionReason(e.target.value)} className={input}/></label>
     <div className="flex flex-wrap gap-2"><button disabled={busy||!correctionStatusOptions.some(x=>x.value===correctionStatus)||!correctionReason.trim()} className="rounded-lg bg-[#10294b] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t.submitCorrection}</button><button type="button" disabled={busy} onClick={()=>setCorrectionRecordId("")} className="rounded-lg border px-4 py-2 text-sm">{t.cancel}</button></div>
+    </fieldset>
    </form>}
    <div className="overflow-x-auto rounded-xl border bg-white">
     <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">

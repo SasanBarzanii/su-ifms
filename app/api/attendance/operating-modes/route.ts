@@ -14,7 +14,7 @@ export async function GET(request?:Request){
   const rows=(a.data??[]).slice(0,attendanceRegisterPageSize);
   const units=[...new Set(rows.flatMap(x=>x.organisational_unit_id?[x.organisational_unit_id]:[]))],groups=[...new Set(rows.flatMap(x=>x.group_id?[x.group_id]:[]))],employees=[...new Set(rows.flatMap(x=>x.employee_id?[x.employee_id]:[]))];
   const [d,u,g,e]=await Promise.all([
-   rows.length?s.from("attendance_operating_mode_decisions").select("assignment_id,decision,decision_note,decided_by,decided_at").in("assignment_id",rows.map(x=>x.id)):{data:[],error:null},
+   rows.length?s.from("attendance_operating_mode_decisions").select("assignment_id,decision,decision_note,decided_by,decided_at,supersedes_assignment_id").in("assignment_id",rows.map(x=>x.id)):{data:[],error:null},
    units.length?s.from("hr_organisational_units").select("id,unit_code,name,name_ku,name_ar").in("id",units):{data:[],error:null},
    groups.length?s.from("attendance_schedule_groups").select("id,group_code,name,name_ku,name_ar").in("id",groups):{data:[],error:null},
    employees.length?s.from("hr_employees").select("id,employee_number,full_name").in("id",employees):{data:[],error:null}
