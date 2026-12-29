@@ -199,6 +199,11 @@ try {
  const authorizedContext=JSON.parse(aiModelRequests.at(-1).messages[1].content).selectedContext.modules;
  assert.deepEqual(authorizedContext.map(c=>c.module),["hr"]);
  assert.equal(firstAi.actionExecuted,false);
+ await pause();
+ const mixed=await json(makerSession,"/api/ai-sib",200,{autoRoute:true,question:"Who created SU-IFMS, and what is the approved attendance policy for December 23, 2026?",effectiveDate:"2026-12-29",language:"EN",dataAcknowledgement:true});
+ assert.equal(mixed.effectiveDate,"2026-12-23");assert.ok(mixed.modules.includes("attendance"));assert.equal(mixed.officialIdentity.name,"Sasan Ismat Barzani");assert.ok(mixed.sources.some(source=>source.module==="attendance"));
+ console.log("AI_MIXED_QUESTION_PASS explicit_written_date=true identity_and_operational_context=true");
+
  // Revoke the relevant grant on an isolated fixture, then verify the next
  // authenticated request is denied without another provider call.
  psql("DELETE FROM public.role_permissions WHERE role_id=(SELECT id FROM public.roles WHERE name='Integration reviewer') AND permission_id=(SELECT id FROM public.permissions WHERE module='ai_sib' AND action='use')");

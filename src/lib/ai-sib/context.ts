@@ -124,6 +124,27 @@ export function makeJournalProposal(raw:unknown,question:AiQuestion,options:Jour
   return proposal;
 }
 
+/** Scoped compensation and attendance rules are not institution-wide. A
+ * general question gets scope/version metadata, not a specific rate. Share
+ * the value only when an exact authorized scope identifier was referenced. */
+function scopedPolicyRequested(question:AiQuestion,policy:PolicySource):boolean{
+  if(!policy.scope)return true;
+  const parts=policy.scope.split("/").map(x=>x.trim()).filter(Boolean);
+  const terms=policy.key==="attendance.scoped_financial_rules"?parts.slice(1):policy.key==="payroll.scoped_configuration"?parts.slice(0,1):[policy.scope];
+  const text=[question.question,...question.history.filter(t=>t.role==="user").slice(-1).map(t=>t.text)].join(" ").toLocaleLowerCase("en");
+  return terms.some(term=>{
+    const value=term.toLocaleLowerCase("en");
+    if(value.length<2)return false;
+    let start=text.indexOf(value);
+    while(start!==-1){
+      const end=start+value.length;
+      if((start===0||!/[\p{L}\p{N}_-]/u.test(text[start-1]))&&(end===text.length||!/[\p{L}\p{N}_-]/u.test(text[end])))return true;
+      start=text.indexOf(value,start+1);
+    }
+    return false;
+  });
+}
+
 export function modelContext(question:AiQuestion,contexts:Context[],options:JournalOptions|null){
   // Keep entire entries or omit them explicitly. Never truncate policy JSON into an apparent valid rule.
   let remaining=5200;
@@ -131,6 +152,10 @@ export function modelContext(question:AiQuestion,contexts:Context[],options:Jour
     const policies=c.policies.map(p=>{
       const value=p.value;
       if(typeof value!=="string")return p;
+      if(p.scope&&!scopedPolicyRequested(question,p)){
+        const {value:_,...meta}=p;void _;
+        return {...meta,state:"withheld" as const};
+      }
       if(value.length<=remaining){remaining-=value.length;return p;}
       const {value:_,...meta}=p;void _;
       return {...meta,state:"too_large" as const};

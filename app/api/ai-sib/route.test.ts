@@ -126,6 +126,22 @@ describe("AI-S.I.B authenticated HTTP boundaries",()=>{
   expect(context.mock.calls[0][1].modules).toEqual([]);
   expect(generate).toHaveBeenCalledTimes(1);
  });
+ it("answers a mixed identity and attendance question using the actual selected date",async()=>{
+  auth.mockResolvedValue({...actor,permissions:["ai_sib.use","attendance.view","policy_settings.view"]});
+  rpc.mockResolvedValueOnce({data:"request-id",error:null}).mockResolvedValueOnce({data:true,error:null});
+  generate.mockResolvedValueOnce({modules:[],effectiveDate:null,intent:"general"}).mockResolvedValueOnce({answer:"Sasan Ismat Barzani is the creator; attendance.options version 2 applies.",journal_proposal:null});
+  context.mockResolvedValue([{module:"attendance",policyAvailability:"available",policies:[{key:"attendance.options",state:"approved_effective",version:2,effective_from:"2026-09-01",value:"synthetic fixture"}],facts:[]}]);
+  const res=await POST(request({autoRoute:true,question:"Who created SU-IFMS, and what is the approved attendance policy for December 23, 2026?",effectiveDate:"2026-12-29",language:"EN",syntheticAcknowledgement:true}));
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({effectiveDate:"2026-12-23",modules:["attendance"],officialIdentity:{name:"Sasan Ismat Barzani"},sources:[{module:"attendance",policies:[{key:"attendance.options",version:2}]}]});
+  expect(rpc.mock.calls[1][1].p_on_date).toBe("2026-12-23");
+  expect(context.mock.calls[0][1].effectiveDate).toBe("2026-12-23");
+ });
+ it("asks for a valid unambiguous effective date before reserving inference",async()=>{
+  const result=await POST(request({autoRoute:true,question:"Which policy applied on 12/11/2026?",effectiveDate:"2026-12-29",language:"EN",syntheticAcknowledgement:true}));
+  expect(result.status).toBe(400);expect(await result.json()).toEqual({error:"ambiguous_date"});
+  expect(rpc).not.toHaveBeenCalled();expect(generate).not.toHaveBeenCalled();
+ });
  it("anchors multilingual creator identity and motto to official brand values",async()=>{
   rpc.mockResolvedValueOnce({data:"request-id",error:null}).mockResolvedValueOnce({data:true,error:null});
   generate.mockResolvedValueOnce({answer:"ساسان ئیسماعت بارزانی",journal_proposal:null});context.mockResolvedValueOnce([]);
