@@ -73,6 +73,7 @@ export default function AiSibPanel({status,active}:{status:AiSibStatus;active:bo
    </header>
    <div className="space-y-4 px-4 sm:px-7">
     <p className="text-sm text-slate-600">{t.quotaUser} <bdi>{status.capacity.user_requests_hour}</bdi> · {t.quotaShared} <bdi>{status.capacity.shared_requests_day}</bdi>. {t.quotaCaveat}</p>
+    <p className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs text-slate-700">{t.permissionBoundary}</p>
     <div className="space-y-5" aria-live="polite" aria-label={t.conversation}>
      {!items.length&&<div className="py-7 text-center sm:py-12"><h3 className="text-xl font-semibold text-[#10294b]">{t.welcome}</h3><p className="mx-auto mt-3 max-w-lg text-sm text-slate-600">{t.chatIntro}</p></div>}
      {items.map(item=><div key={item.id} className="space-y-3">

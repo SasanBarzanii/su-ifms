@@ -12,7 +12,7 @@ describe("AI-S.I.B read-only diagnostic projections",()=>{
    throw Error("Unexpected RPC");
   });
   const from=vi.fn();
-  const result=await getContext({rpc,from} as unknown as Db,question(["budget","procurement"]),["budget.view","purchase_requisitions.view_own"]);
+  const result=await getContext({rpc,from} as unknown as Db,question(["budget","procurement"]),["ai_sib.use","budget.view","purchase_requisitions.view_own"]);
   expect(rpc).toHaveBeenCalledWith("read_budget_workflow",{p_year:2026,p_offset:0});
   expect(rpc).toHaveBeenCalledWith("read_purchase_requisitions",{p_offset:0});
   expect(result[0].facts).toEqual([
@@ -25,7 +25,7 @@ describe("AI-S.I.B read-only diagnostic projections",()=>{
  });
  it("describes incomplete paginated results as lower bounds rather than complete totals",async()=>{
   const rpc=vi.fn(async(name:string)=>name==="ai_sib_policy_context"?{data:[],error:null}:{data:{allocations:Array.from({length:51},()=>({closed:false}))},error:null});
-  const result=await getContext({rpc} as unknown as Db,question(["budget"]),["budget.view"]);
+  const result=await getContext({rpc} as unknown as Db,question(["budget"]),["ai_sib.use","budget.view"]);
   expect(result[0].facts).toEqual([{label:"First-page budget allocations (at least; use full register)",state:"available",count:50}]);
  });
  it("uses only selected date and allowed RLS count-only queries",async()=>{
@@ -33,10 +33,17 @@ describe("AI-S.I.B read-only diagnostic projections",()=>{
   const select=vi.fn(()=>({eq}));
   const from=vi.fn(()=>({select}));
   const rpc=vi.fn().mockResolvedValue({data:[],error:null});
-  const result=await getContext({from,rpc} as unknown as Db,question(["ledger"]),["accounting.view"]);
+  const result=await getContext({from,rpc} as unknown as Db,question(["ledger"]),["ai_sib.use","accounting.view"]);
   expect(select).toHaveBeenCalledWith("id",{head:true,count:"exact"});
   expect(eq).toHaveBeenCalledWith("entry_date","2026-12-23");
   expect(eq).toHaveBeenCalledWith("status","posted");
   expect(result[0].facts.every(f=>f.count===7)).toBe(true);
  });
+});
+
+it("refuses context when an assistant or module permission is absent before any database read",async()=>{
+ const rpc=vi.fn(),from=vi.fn(),db={rpc,from} as unknown as Db;
+ await expect(getContext(db,question(["payroll"]),["ai_sib.use","hr.view"],"live")).rejects.toThrow("not authorized");
+ await expect(getContext(db,question(["hr"]),["hr.view"],"live")).rejects.toThrow("not authorized");
+ expect(rpc).not.toHaveBeenCalled();expect(from).not.toHaveBeenCalled();
 });

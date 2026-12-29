@@ -35,3 +35,8 @@ describe("Human journal proposal review",()=>{
   expect(await(await POST(request())).json()).toEqual({current:false});
  });
 });
+
+it("denies a proposal check if the actor's creation permission is removed during review",async()=>{
+ auth.mockResolvedValueOnce(actor).mockResolvedValueOnce({...actor,permissions:["ai_sib.use","accounting.view"]});
+ expect((await POST(request())).status).toBe(403);
+});

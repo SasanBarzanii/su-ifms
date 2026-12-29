@@ -11,6 +11,7 @@ vi.mock("@/src/lib/ai-sib/provider",async(importOriginal)=>{
  return {...actual,generateAiResponse:generate};
 });
 import { GET, POST } from "./route";
+import { AI_MODULES } from "@/src/lib/ai-sib/catalog";
 import { AiProviderError } from "@/src/lib/ai-sib/provider";
 const userId="abcdefab-3000-4000-8000-000000000001";
 const actor={userId,permissions:["ai_sib.use","hr.view"]};
@@ -35,6 +36,41 @@ describe("AI-S.I.B authenticated HTTP boundaries",()=>{
   expect((await POST(request({...valid,syntheticAcknowledgement:false}))).status).toBe(400);
   expect(rpc).not.toHaveBeenCalled();expect(generate).not.toHaveBeenCalled();
  });
+ it.each(AI_MODULES.map(m=>m.id))("denies restricted module %s before context or inference",async(module)=>{
+  auth.mockResolvedValue({...actor,permissions:["ai_sib.use",module==="hr"?"dashboard.view":"hr.view"]});
+  const response=await POST(request({...valid,modules:[module]}));
+  expect(response.status).toBe(403);
+  expect(rpc).not.toHaveBeenCalled();expect(context).not.toHaveBeenCalled();expect(generate).not.toHaveBeenCalled();
+ });
+ it.each(AI_MODULES.map(m=>[m.id,[...m.permissions]] as const))("permits only authorized read guidance for %s",async(module,permissions)=>{
+  auth.mockResolvedValue({...actor,permissions:["ai_sib.use",...permissions]});
+  context.mockResolvedValue([{module,policyAvailability:"available",policies:[],facts:[]}]);
+  const response=await POST(request({...valid,question:"Please explain the permitted workflow.",modules:[module]}));
+  expect(response.status).toBe(200);
+  const result=await response.json();
+  expect(result.journalProposal).toBeNull();expect(result.modules).toEqual([module]);
+  expect(rpc.mock.calls.map(c=>c[0])).toEqual(["ai_sib_reserve"]);
+ });
+ it("rejects an explicit journal draft request without creation permission",async()=>{
+  auth.mockResolvedValue({...actor,permissions:["ai_sib.use","accounting.view"]});
+  expect((await POST(request({...valid,modules:["journals"],allowJournalProposal:true}))).status).toBe(403);
+  expect(context).not.toHaveBeenCalled();expect(generate).not.toHaveBeenCalled();
+ });
+ it("never executes any system action returned by a model",async()=>{
+  auth.mockResolvedValue({...actor,permissions:["ai_sib.use","accounting.view","accounting.create","accounting.approve"]});
+  context.mockResolvedValue([{module:"journals",policyAvailability:"available",policies:[],facts:[]}]);
+  generate.mockResolvedValue({answer:"The normal journal workflow requires independent human review.",journal_proposal:null,action:{kind:"post_journal"}});
+  const result=await POST(request({...valid,modules:["journals"],question:"Post a journal entry."}));
+  expect(result.status).toBe(200);
+  const response=await result.json();
+  expect(response.action).toBeUndefined();expect(response.actionExecuted).toBe(false);expect(response.journalProposal).toBeNull();
+  expect(rpc.mock.calls.map(c=>c[0])).toEqual(["ai_sib_reserve"]);
+ });
+ it("withholds an answer when scoped evidence changes during inference",async()=>{
+  context.mockResolvedValueOnce([{module:"hr",policyAvailability:"available",policies:[],facts:[{label:"Authorized register",state:"available",count:1}]}]).mockResolvedValueOnce([{module:"hr",policyAvailability:"available",policies:[],facts:[{label:"Authorized register",state:"available",count:0}]}]);
+  const result=await POST(request());
+  expect(result.status).toBe(409);expect((await result.json()).answer).toBeUndefined();
+ });
  it("uses live context and normal role authorization in an independently hosted installation",async()=>{
   vi.stubEnv("AI_SIB_DEPLOYMENT_CLASS","production");
   vi.stubEnv("AI_SIB_SYNTHETIC_ONLY","false");
@@ -58,7 +94,7 @@ describe("AI-S.I.B authenticated HTTP boundaries",()=>{
   const first=await POST(request());expect(first.status).toBe(200);
   expect(await first.json()).toMatchObject({sources:[{module:"hr",policies:[{key:"hr.options",version:1}]}],journalProposal:null});
   expect(generate.mock.calls[0][2]).toContain("synthetic policy");
-  context.mockResolvedValueOnce([{module:"hr",policyAvailability:"available",policies:[{key:"hr.options",state:"approved_effective",version:2,effective_from:"2026-12-02",value:"replacement synthetic policy"}],facts:[]}]);
+  context.mockResolvedValue([{module:"hr",policyAvailability:"available",policies:[{key:"hr.options",state:"approved_effective",version:2,effective_from:"2026-12-02",value:"replacement synthetic policy"}],facts:[]}]);
   const next=await POST(request());expect(await next.json()).toMatchObject({sources:[{policies:[{version:2}]}]});
   expect(generate.mock.calls[1][2]).toContain("replacement synthetic policy");
   expect(rpc).toHaveBeenCalledTimes(2);
