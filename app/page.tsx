@@ -271,7 +271,7 @@ export default function Home() {
               </span>
             </div>
 
-            {(permissions?.includes("exchange_rates.view") ||
+            {displayedActive!=="AI-S.I.B"&&(permissions?.includes("exchange_rates.view") ||
               permissions?.includes("exchange_rates.manage")) && (
               <details className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <summary className="cursor-pointer font-semibold text-[#10294b]">

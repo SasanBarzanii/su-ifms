@@ -5,6 +5,7 @@ describe("Verified SU-IFMS workflow controls",()=>{
   expect(contradictsWorkflow("Update the employee’s schedule in the HR module using the approved HR options.",["hr","attendance"])).toBe(true);
   expect(contradictsWorkflow("The approved attendance record now generates a financial-impact handoff.",["attendance","payroll"])).toBe(true);
   expect(contradictsWorkflow("Approval updates the attendance financial-impact period records.",["attendance"])).toBe(true);
+  expect(contradictsWorkflow("The mapping policy is withheld, so the mapping check will block finalization.",["payroll"])).toBe(true);
   expect(contradictsWorkflow("The system shows 0 records for the selected date, so a new record must be added. You should create an attendance record.",["attendance"])).toBe(true);
  });
  it("does not reject correct negative guidance",()=>{

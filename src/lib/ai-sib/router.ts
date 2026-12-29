@@ -30,7 +30,7 @@ const manualLanguage=/(?:\bmanual\b|\btreasury\b|bank.to.cash|cash.to.bank|bank 
 const sourceModuleLanguage=/(?:\btuition\b|\bstudent fee\b|\bpayroll\b|\bsalary\b|\bgrant\b|\bexpense\b|\binvoice\b|\bdepreciation\b|کرێی خوێندن|مووچە|بەخشین|خەرجی|رسوم دراسية|الرواتب|منحة|مصروف|فاتورة|إهلاك)/iu;
 /** Clear identity questions need only the official product identity: no
  * operational register or departmental policy reads and no router model call. */
-const identityQuestion=/(?:\bwho\s+(?:made|created|developed|built)\s+(?:this|the|su.ifms)|\b(?:creator|founder|developer)\s+of\s+(?:this|the|su.ifms)|کێ.*(?:دروست|دامەزراند)|من.*(?:أنشأ|صمم|طور|طوّر).*(?:النظام|SU.IFMS)|من هو.*(?:المؤسس|المطور))/iu;
+const identityQuestion=/(?:\bwho\s+(?:made|created|developed|built)\s+(?:this|the|su.ifms)|\b(?:creator|founder|developer)\s+of\s+(?:this|the|su.ifms)|کێ.*(?:دروست|دامەزراند)|من.*(?:أنشأ|صمم|طور|طوّر).*(?:النظام|SU.IFMS)|من هو.*(?:المؤسس|المطور|مؤسس|مطوّر|مطور|مصمم))/iu;
 function fallbackModules(q:AiAutoQuestion,authorized:readonly AiModule[]):AiModuleId[]{
  const words=[q.question,...q.history.filter(x=>x.role==="user").slice(-1).map(x=>x.text)].join(" ").toLocaleLowerCase("en");
  const ranked=authorized.map(m=>({id:m.id,score:aliases[m.id].reduce((n,x)=>n+(words.includes(x.toLocaleLowerCase("en"))?x.length:0),0)})).sort((a,b)=>b.score-a.score);

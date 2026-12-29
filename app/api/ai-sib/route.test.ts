@@ -66,8 +66,15 @@ describe("AI-S.I.B authenticated HTTP boundaries",()=>{
   generate.mockResolvedValueOnce({answer:"Sasan Ismat Barzani, Founder & Lead Developer.",journal_proposal:null});
   context.mockResolvedValueOnce([]);
   const res=await POST(request({autoRoute:true,question:"Who made this system?",effectiveDate:valid.effectiveDate,language:"EN",syntheticAcknowledgement:true}));
-  expect(res.status).toBe(200);expect(await res.json()).toMatchObject({modules:[],sources:[],answer:"Sasan Ismat Barzani, Founder & Lead Developer."});
+  expect(res.status).toBe(200);expect(await res.json()).toMatchObject({modules:[],sources:[],answer:"Sasan Ismat Barzani, Founder & Lead Developer.",officialIdentity:{name:"Sasan Ismat Barzani",role:"Founder & Lead Developer"}});
   expect(context.mock.calls[0][1].modules).toEqual([]);
+  expect(generate).toHaveBeenCalledTimes(1);
+ });
+ it("anchors multilingual creator identity and motto to official brand values",async()=>{
+  rpc.mockResolvedValueOnce({data:"request-id",error:null}).mockResolvedValueOnce({data:true,error:null});
+  generate.mockResolvedValueOnce({answer:"ساسان ئیسماعت بارزانی",journal_proposal:null});context.mockResolvedValueOnce([]);
+  const res=await POST(request({autoRoute:true,question:"کێ ئەم سیستەمەی دروست کردووە؟",effectiveDate:valid.effectiveDate,language:"KU",syntheticAcknowledgement:true}));
+  expect(await res.json()).toMatchObject({officialIdentity:{name:"Sasan Ismat Barzani",motto:"لە مرۆڤسازییەوە بەرەو نیشتیمانسازی"}});
   expect(generate).toHaveBeenCalledTimes(1);
  });
  it("does not perform even the routing inference when capacity is exhausted",async()=>{
