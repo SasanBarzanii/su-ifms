@@ -89,7 +89,7 @@ export default function AiSibPanel({status,active}:{status:AiSibStatus;active:bo
           {item.result.sources.map(s=><div key={s.module} className="mt-2 border-t pt-2"><strong>{label(s.module,language)}</strong>
             {s.policyAvailability!=="available"||!s.policies.length?<p>{t.noSources}</p>:s.policies.map(p=><p key={p.key+":"+(p.scope??"")+":"+(p.version??"")} className="break-words"><bdi>{p.key}{p.scope?" ("+p.scope+")":""}</bdi> · {stateLabel(p.state)}{p.version?" · "+t.version+" "+p.version:""}{p.effective_from?" · "+p.effective_from:""}</p>)}
             {s.facts.map(f=><p key={f.label}>{localizedFactLabel(f.label,language)}: {f.state==="available"&&typeof f.count==="number"?f.count:t.unavailable}</p>)}
-            {s.records?.map(r=><p key={r.reference+":"+r.kind}>{status.dataMode==="live"?t.liveRecordReference:t.recordReference}: <bdi>{r.reference}</bdi> · {r.state==="found"?t.recordFound:r.state==="ambiguous"?t.recordAmbiguous:t.unavailable}</p>)}</div>)}
+            {s.records?.map((r,index)=><p key={r.reference+":"+r.kind+":"+index}>{status.dataMode==="live"?t.liveRecordReference:t.recordReference}: <bdi>{r.reference}</bdi> · {r.state==="found"?t.recordFound:r.state==="ambiguous"?t.recordAmbiguous:t.unavailable}</p>)}</div>)}
           {item.result.routingMethod&&<p className="mt-2">{t.contextMethod}: {item.result.routingMethod==="model"?t.modelContext:item.result.routingMethod==="identity"?t.generalContext:t.localContext}</p>}
           <p className="mt-2 break-all">{t.request}: <bdi>{item.result.requestId}</bdi></p>
          </details>

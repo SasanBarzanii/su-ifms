@@ -46,3 +46,16 @@ describe("Live exact record retrieval",()=>{
   expect(await getDemoRecordEvidence(db,"procurement",q,[],"live")).toEqual([]);
  });
 });
+
+it("uses live correction-aware tuition totals only with both module permissions",async()=>{
+ const limit=vi.fn().mockResolvedValue({data:[],error:null});
+ const from=vi.fn(()=>({select:()=>({eq:()=>({limit})})}));
+ const rpc=vi.fn().mockResolvedValue({data:[{academic_year:"2026-2027",currency:"IQD",assessed:"250000.00",net_paid:"125000.00",outstanding:"125000.00",full_name:"Do not disclose"}],error:null});
+ const db={from,rpc} as unknown as Db,q=question("Balance of student number ST-2026-001?");
+ await getDemoRecordEvidence(db,"tuition",q,["tuition.view"],"live");
+ expect(rpc).not.toHaveBeenCalled();
+ const evidence=await getDemoRecordEvidence(db,"tuition",q,["tuition.view","student_finance.view"],"live");
+ expect(rpc).toHaveBeenCalledWith("ai_sib_live_tuition_totals",{p_reference:"ST-2026-001"});
+ expect(evidence.find(r=>r.state==="found")?.fields).toMatchObject({currency:"IQD",outstanding:"125000.00"});
+ expect(JSON.stringify(evidence)).not.toContain("Do not disclose");
+});
