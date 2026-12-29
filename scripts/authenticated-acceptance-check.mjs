@@ -107,7 +107,10 @@ try {
  ('tuition.options','Student Finance','Synthetic Tuition options','{"currencies":[{"value":"IQD"}],"payment_methods":[{"value":"cash"}]}','json','2026-01-01',1,'active','${maker.id}','${reviewer.id}',now(),'SYN-TUITION');
  `);
  app=spawn("node",["node_modules/next/dist/bin/next","dev","--hostname","127.0.0.1","--port","3137"],{
-  env:{...process.env,NEXT_TELEMETRY_DISABLED:"1",NEXT_PUBLIC_SUPABASE_URL:apiUrl,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:publicKey},
+  env:{...process.env,NEXT_TELEMETRY_DISABLED:"1",NEXT_PUBLIC_SUPABASE_URL:apiUrl,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:publicKey,
+   // Synthetic browser fixture only; no real provider credential or requests.
+   AI_SIB_ENABLED:"true",AI_SIB_SYNTHETIC_ONLY:"true",AI_SIB_ALLOWED_SUPABASE_URL:apiUrl,AI_SIB_ALLOWED_USER_IDS:tester.id,
+   VERCEL_ENV:"preview",AI_SIB_PROVIDER:"groq-free",AI_SIB_FREE_PLAN_CONFIRMED:"true",AI_SIB_MODEL:"openai/gpt-oss-120b",GROQ_API_KEY:"synthetic-browser-fixture-not-a-key"},
   stdio:["ignore","pipe","pipe"],
  });
  for(const stream of [app.stdout,app.stderr])stream.on("data",chunk=>{appOutput=(appOutput+chunk.toString()).slice(-4000);});

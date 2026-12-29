@@ -1,0 +1,63 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const {auth,rpc,context,options,generate}=vi.hoisted(()=>({auth:vi.fn(),rpc:vi.fn(),context:vi.fn(),options:vi.fn(),generate:vi.fn()}));
+vi.mock("@/src/lib/authorization",()=>({getUserAuthorization:auth}));
+vi.mock("@/src/lib/supabase-server",()=>({createClient:async()=>({rpc})}));
+vi.mock("@/src/lib/ai-sib/context",async(importOriginal)=>{
+ const actual=await importOriginal<typeof import("@/src/lib/ai-sib/context")>();
+ return {...actual,getContext:context,getJournalOptions:options};
+});
+vi.mock("@/src/lib/ai-sib/provider",async(importOriginal)=>{
+ const actual=await importOriginal<typeof import("@/src/lib/ai-sib/provider")>();
+ return {...actual,generateAiResponse:generate};
+});
+import { GET, POST } from "./route";
+import { AiProviderError } from "@/src/lib/ai-sib/provider";
+const userId="abcdefab-3000-4000-8000-000000000001";
+const actor={userId,permissions:["ai_sib.use","hr.view"]};
+const valid={question:"What is the demo HR rule?",modules:["hr"],effectiveDate:"2026-12-20",language:"EN",syntheticAcknowledgement:true};
+const request=(body:unknown=valid,origin="https://demo.invalid")=>new Request("https://demo.invalid/api/ai-sib",{method:"POST",headers:{"Content-Type":"application/json",origin},body:JSON.stringify(body)});
+beforeEach(()=>{
+ vi.resetAllMocks();vi.unstubAllEnvs();
+ for(const [k,v] of Object.entries({AI_SIB_ENABLED:"true",AI_SIB_SYNTHETIC_ONLY:"true",AI_SIB_ALLOWED_SUPABASE_URL:"https://demo.invalid",NEXT_PUBLIC_SUPABASE_URL:"https://demo.invalid",AI_SIB_ALLOWED_USER_IDS:userId,AI_SIB_MODEL:"openai/gpt-oss-120b",AI_SIB_PROVIDER:"groq-free",AI_SIB_FREE_PLAN_CONFIRMED:"true",GROQ_API_KEY:"fixture-key",VERCEL_ENV:"preview"}))vi.stubEnv(k,v);
+ auth.mockResolvedValue(actor);rpc.mockResolvedValue({data:"request-id",error:null});
+ context.mockResolvedValue([{module:"hr",policyAvailability:"available",policies:[{key:"hr.options",state:"approved_effective",version:1,effective_from:"2026-01-01",value:"synthetic policy"}],facts:[]}]);options.mockResolvedValue(null);
+ generate.mockResolvedValue({answer:"Use the approved HR policy.",journal_proposal:null});
+});
+describe("AI-S.I.B authenticated HTTP boundaries",()=>{
+ it("does not expose the assistant when disabled",async()=>{
+  vi.stubEnv("AI_SIB_ENABLED","false");expect(await(await GET()).json()).toEqual({enabled:false});expect((await POST(request())).status).toBe(503);expect(auth).not.toHaveBeenCalled();
+ });
+ it("requires same origin, allowed pilot account, permission and authorized module",async()=>{
+  expect((await POST(request(valid,"https://other.invalid"))).status).toBe(403);
+  auth.mockResolvedValueOnce(null);expect((await POST(request())).status).toBe(401);
+  auth.mockResolvedValueOnce({...actor,permissions:["hr.view"]});expect((await POST(request())).status).toBe(403);
+  expect((await POST(request({...valid,modules:["payroll"]}))).status).toBe(403);
+  expect((await POST(request({...valid,syntheticAcknowledgement:false}))).status).toBe(400);
+  expect(rpc).not.toHaveBeenCalled();expect(generate).not.toHaveBeenCalled();
+ });
+ it("returns only authorized modules and no-store status",async()=>{
+  const res=await GET();expect(res.headers.get("Cache-Control")).toMatch(/no-store/);
+  expect(await res.json()).toMatchObject({enabled:true,modules:["hr"],actorId:userId});
+ });
+ it("refetches effective policy on every question; returns reference metadata, not raw value",async()=>{
+  const first=await POST(request());expect(first.status).toBe(200);
+  expect(await first.json()).toMatchObject({sources:[{module:"hr",policies:[{key:"hr.options",version:1}]}],journalProposal:null});
+  expect(generate.mock.calls[0][2]).toContain("synthetic policy");
+  context.mockResolvedValueOnce([{module:"hr",policyAvailability:"available",policies:[{key:"hr.options",state:"approved_effective",version:2,effective_from:"2026-12-02",value:"replacement synthetic policy"}],facts:[]}]);
+  const next=await POST(request());expect(await next.json()).toMatchObject({sources:[{policies:[{version:2}]}]});
+  expect(generate.mock.calls[1][2]).toContain("replacement synthetic policy");
+  expect(rpc).toHaveBeenCalledTimes(2);
+  expect(rpc.mock.calls.every(call=>call[0]==="ai_sib_reserve")).toBe(true);
+ });
+ it("does not infer when the database quota or authorization fails",async()=>{
+  rpc.mockResolvedValueOnce({data:null,error:{code:"P0001"}});expect((await POST(request())).status).toBe(429);
+  rpc.mockResolvedValueOnce({data:null,error:{code:"42501"}});expect((await POST(request())).status).toBe(403);
+  expect(generate).not.toHaveBeenCalled();
+ });
+ it("rejects quota, malformed output and revoked permissions without fallback or writes",async()=>{
+  generate.mockRejectedValueOnce(new AiProviderError("rate_limit"));expect((await POST(request())).status).toBe(429);
+  generate.mockResolvedValueOnce({answer:""});expect((await POST(request())).status).toBe(502);
+  auth.mockResolvedValueOnce(actor).mockResolvedValueOnce({...actor,permissions:["ai_sib.use"]});expect((await POST(request())).status).toBe(403);
+  expect(generate).toHaveBeenCalledTimes(3);
+ });
+});

@@ -1,0 +1,80 @@
+\set ON_ERROR_STOP on
+BEGIN;
+INSERT INTO auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) VALUES
+('abcdefab-3000-4000-8000-000000000001','authenticated','authenticated','ai-sib-maker@example.invalid','','{}','{}',now(),now()),
+('abcdefab-3000-4000-8000-000000000002','authenticated','authenticated','ai-sib-reviewer@example.invalid','','{}','{}',now(),now()),
+('abcdefab-3000-4000-8000-000000000003','authenticated','authenticated','ai-sib-limited@example.invalid','','{}','{}',now(),now()),
+('abcdefab-3000-4000-8000-000000000004','authenticated','authenticated','ai-sib-second@example.invalid','','{}','{}',now(),now());
+INSERT INTO public.roles(name,description,is_system_role) VALUES('ai-sib-test-hr','synthetic HR pilot role',false),('ai-sib-test-limited','assistant without HR access',false);
+INSERT INTO public.role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
+WHERE (r.name='ai-sib-test-hr' AND ((p.module='ai_sib' AND p.action='use') OR (p.module='hr' AND p.action='view')))
+OR (r.name='ai-sib-test-limited' AND p.module='ai_sib' AND p.action='use');
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT actor,id FROM public.roles CROSS JOIN (VALUES ('abcdefab-3000-4000-8000-000000000001'::uuid),('abcdefab-3000-4000-8000-000000000004'::uuid)) AS actors(actor) WHERE name='ai-sib-test-hr';
+INSERT INTO public.user_roles(user_id,role_id)
+SELECT 'abcdefab-3000-4000-8000-000000000003',id FROM public.roles WHERE name='ai-sib-test-limited';
+
+INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,effective_to,version,status,created_by,approved_by,approved_at,approval_reference)
+VALUES
+('hr.options','HR','Synthetic old options','{"employment_types":[{"value":"synthetic-employment"}],"employment_statuses":[{"value":"synthetic-status"}],"job_titles":[{"value":"synthetic-title"}],"contract_types":[{"value":"synthetic-contract"}],"contract_statuses":[{"value":"synthetic-status"}],"organisational_unit_types":[{"value":"synthetic-unit"}],"assignment_types":[{"value":"synthetic-assignment"}],"leave_types":[{"value":"Old"}]}','json','2026-01-01',NULL,1,'superseded','abcdefab-3000-4000-8000-000000000001','abcdefab-3000-4000-8000-000000000002','2026-01-01','TEST-old'),
+('hr.options','HR','Synthetic new options','{"employment_types":[{"value":"synthetic-employment"}],"employment_statuses":[{"value":"synthetic-status"}],"job_titles":[{"value":"synthetic-title"}],"contract_types":[{"value":"synthetic-contract"}],"contract_statuses":[{"value":"synthetic-status"}],"organisational_unit_types":[{"value":"synthetic-unit"}],"assignment_types":[{"value":"synthetic-assignment"}],"leave_types":[{"value":"New"}]}','json','2026-02-01','2026-02-28',2,'active','abcdefab-3000-4000-8000-000000000001','abcdefab-3000-4000-8000-000000000002','2026-01-31','TEST-new'),
+('hr.options','HR','Unapproved options','{"employment_types":[{"value":"synthetic-employment"}],"employment_statuses":[{"value":"synthetic-status"}],"job_titles":[{"value":"synthetic-title"}],"contract_types":[{"value":"synthetic-contract"}],"contract_statuses":[{"value":"synthetic-status"}],"organisational_unit_types":[{"value":"synthetic-unit"}],"assignment_types":[{"value":"synthetic-assignment"}],"leave_types":[{"value":"Draft"}]}','json','2026-03-01',NULL,3,'draft','abcdefab-3000-4000-8000-000000000001',NULL,NULL,NULL);
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','abcdefab-3000-4000-8000-000000000001',true);
+DO $test$
+DECLARE old_context jsonb; new_context jsonb; expired jsonb; request_id uuid; denied boolean:=false;
+BEGIN
+ old_context:=public.ai_sib_policy_context('hr','2026-01-10');
+ new_context:=public.ai_sib_policy_context('hr','2026-02-10');
+ expired:=public.ai_sib_policy_context('hr','2026-03-10');
+ IF old_context->0->>'version'<>'1' OR old_context->0->>'state'<>'approved_effective' OR old_context->0->>'value' NOT LIKE '%Old%' THEN RAISE EXCEPTION 'AI history used wrong effective policy'; END IF;
+ IF new_context->0->>'version'<>'2' OR new_context->0->>'value' NOT LIKE '%New%' THEN RAISE EXCEPTION 'AI ignored newly effective approved version'; END IF;
+ IF expired->0->>'state'<>'not_configured' OR expired->0 ? 'value' THEN RAISE EXCEPTION 'AI resurrected expired or unapproved policy'; END IF;
+ BEGIN PERFORM public.ai_sib_policy_context('payroll','2026-02-10'); EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+ IF NOT denied THEN RAISE EXCEPTION 'Cross-module policy access allowed'; END IF;
+ denied:=false;
+ BEGIN PERFORM public.ai_sib_reserve(ARRAY['hr','payroll'],'2026-02-10'); EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+ IF NOT denied THEN RAISE EXCEPTION 'Unauthorized multi-module reservation allowed'; END IF;
+ request_id:=public.ai_sib_reserve(ARRAY['hr'],'2026-02-10');
+ IF request_id IS NULL THEN RAISE EXCEPTION 'AI reservation not recorded'; END IF;
+ denied:=false;
+ BEGIN PERFORM public.ai_sib_reserve(ARRAY['hr'],'2026-02-10'); EXCEPTION WHEN raise_exception THEN denied:=true; END;
+ IF NOT denied THEN RAISE EXCEPTION 'Concurrent/burst request limit not applied'; END IF;
+ denied:=false;
+ BEGIN PERFORM * FROM private.ai_sib_request_events; EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+ IF NOT denied THEN RAISE EXCEPTION 'Private AI ledger readable'; END IF;
+END $test$;
+SELECT set_config('request.jwt.claim.sub','abcdefab-3000-4000-8000-000000000003',true);
+DO $limited$
+DECLARE denied boolean:=false;
+BEGIN
+ BEGIN PERFORM public.ai_sib_policy_context('hr','2026-02-10'); EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+ IF NOT denied THEN RAISE EXCEPTION 'AI use permission alone exposed HR policy'; END IF;
+END $limited$;
+SELECT set_config('request.jwt.claim.sub','abcdefab-3000-4000-8000-000000000002',true);
+DO $no_ai$
+DECLARE denied boolean:=false;
+BEGIN
+ BEGIN PERFORM public.ai_sib_reserve(ARRAY['hr'],'2026-02-10'); EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+ IF NOT denied THEN RAISE EXCEPTION 'Account without pilot permission reserved an inference'; END IF;
+END $no_ai$;
+
+SELECT set_config('request.jwt.claim.sub','abcdefab-3000-4000-8000-000000000004',true);
+DO $independent_quota$
+BEGIN
+ IF public.ai_sib_reserve(ARRAY['hr'],'2026-02-10') IS NULL THEN RAISE EXCEPTION 'Another user exhausted the individual quota'; END IF;
+END $independent_quota$;
+RESET ROLE;
+DO $audit$
+BEGIN
+ IF has_function_privilege('anon','public.ai_sib_reserve(text[],date)','EXECUTE') OR has_function_privilege('anon','public.ai_sib_policy_context(text,date)','EXECUTE') THEN
+  RAISE EXCEPTION 'Anonymous AI pilot access';
+ END IF;
+ IF (SELECT count(*) FROM private.ai_sib_request_events WHERE actor='abcdefab-3000-4000-8000-000000000001')<>1 THEN RAISE EXCEPTION 'Invalid request ledger count'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.audit_logs WHERE module='ai_sib' AND action='assistant_request' AND user_id='abcdefab-3000-4000-8000-000000000001' AND new_values->>'effective_date'='2026-02-10') THEN
+  RAISE EXCEPTION 'AI request audit evidence missing';
+ END IF;
+END $audit$;
+ROLLBACK;

@@ -4,6 +4,8 @@
 import { accountingAccountName, useAccountingUi } from "@/components/accounting-ui-language";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { checkPendingAiProposal,takePendingAiProposal,type PendingAiProposal } from "@/src/lib/ai-sib/pending-proposal";
+import { aiCopy } from "@/src/lib/ai-sib/copy";
 
 type Account = {
   id: string;
@@ -47,6 +49,7 @@ function money(value: number) {
 
 export default function NewJournalEntryPage() {
   const { t, dir, lang, language } = useAccountingUi();
+  const initialAiCopy=useRef(aiCopy[language]);
   const pendingRequest = useRef<{ fingerprint: string; key: string } | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [periods, setPeriods] = useState<Period[]>([]);
@@ -62,6 +65,7 @@ export default function NewJournalEntryPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [aiProposal,setAiProposal]=useState<PendingAiProposal|null>(null);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -83,6 +87,17 @@ export default function NewJournalEntryPage() {
 
         setAccounts(data.accounts ?? []);
         setPeriods(data.periods ?? []);
+        const pending=takePendingAiProposal();
+        if(pending){
+          const p=pending.proposal;
+          if(await checkPendingAiProposal(pending)&&
+            (data.periods??[]).some((period:Period)=>period.id===p.accounting_period_id&&period.start_date<=p.entry_date&&period.end_date>=p.entry_date)&&
+            p.lines.every(line=>(data.accounts??[]).some((account:Account)=>account.id===line.account_id))){
+            setEntryDate(p.entry_date);setDescription(p.description);setReference(p.reference_number);setPeriodId(p.accounting_period_id);
+            setLines(p.lines.map((line,index)=>({id:index+1,account_id:line.account_id,description:line.description,debit:line.debit,credit:line.credit})));
+            setAiProposal(pending);
+          }else setError("AI-S.I.B: "+initialAiCopy.current.policyChanged);
+        }
       } catch (err) {
         setError(
           err instanceof Error
@@ -202,6 +217,9 @@ export default function NewJournalEntryPage() {
     setSaving(true);
 
     try {
+      if(aiProposal&&(entryDate!==aiProposal.effectiveDate||!(await checkPendingAiProposal(aiProposal)))) {
+        throw new Error(aiCopy[language].policyChanged);
+      }
       const payload = JSON.stringify({
         entry_date: entryDate,
         description: description.trim(),
@@ -245,6 +263,7 @@ export default function NewJournalEntryPage() {
         { id: 2, account_id: "", description: "", debit: "", credit: "" },
       ]);
       pendingRequest.current = null;
+      setAiProposal(null);
     } catch (err) {
       setError(
         err instanceof Error
@@ -286,6 +305,11 @@ export default function NewJournalEntryPage() {
           </div>
         ) : (
           <form onSubmit={saveDraft} className="space-y-6">
+            {aiProposal&&<section role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+              <h2 className="font-semibold">{aiCopy[language].proposal}</h2>
+              <p>{aiCopy[language].proposalNotice}</p>
+              <button type="button" disabled={saving} onClick={()=>{setAiProposal(null);setDescription("");setReference("");setPeriodId("");setEntryDate(localDate());setLines([{id:1,account_id:"",description:"",debit:"",credit:""},{id:2,account_id:"",description:"",debit:"",credit:""}]);setError("");pendingRequest.current=null;}} className="mt-2 rounded-lg border border-amber-400 px-3 py-2">{aiCopy[language].clear}</button>
+            </section>}
             <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
               <h2 className="mb-5 text-lg font-bold text-[#10294b]">
                 {t("Journal Information")}
