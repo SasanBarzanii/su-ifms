@@ -26,6 +26,20 @@ describe("AI-S.I.B pilot boundaries",()=>{
     expect(pilotAllowsUser(userId,env)).toBe(true);
     expect(pilotAllowsUser(options.period.id,env)).toBe(false);
   });
+  it("supports a portable live installation only under explicit data-processing configuration",()=>{
+    const live={...env,AI_SIB_DEPLOYMENT_CLASS:"live-development",AI_SIB_SYNTHETIC_ONLY:"false",AI_SIB_LIVE_PROCESSING_AUTHORIZED:"true"};
+    expect(pilotProvider(live)?.dataMode).toBe("live");
+    expect(pilotAllowsUser(options.period.id,live)).toBe(false);
+    expect(pilotProvider({...live,AI_SIB_LIVE_PROCESSING_AUTHORIZED:"false"})).toBeNull();
+    const production={...live,AI_SIB_DEPLOYMENT_CLASS:"production",VERCEL_ENV:undefined,AI_SIB_ALLOWED_USER_IDS:undefined};
+    expect(pilotProvider(production)?.dataMode).toBe("live");
+    expect(pilotAllowsUser(options.period.id,production)).toBe(true);
+    expect(pilotProvider({...production,VERCEL_ENV:"preview"})).toBeNull();
+    expect(pilotProvider({...production,NEXT_PUBLIC_SUPABASE_URL:"https://other.invalid"})).toBeNull();
+    expect(pilotProvider({...production,AI_SIB_LIVE_PROCESSING_AUTHORIZED:undefined})).toBeNull();
+    expect(parseQuestion(q,"live")).toBeNull();
+    expect(parseQuestion({...q,dataAcknowledgement:true},"live")).not.toBeNull();
+  });
   it("supports a separately configured university-owned model with strict server-side endpoint configuration",()=>{
     const server={...env,AI_SIB_PROVIDER:"self-hosted",AI_SIB_SELF_HOSTED_CONFIRMED:"true",AI_SIB_SELF_HOSTED_API_KEY:"synthetic-server-credential",AI_SIB_SELF_HOSTED_ENDPOINT:"https://inference.example.invalid/v1/chat/completions"};
     expect(pilotProvider(server)).toMatchObject({kind:"self-hosted",profile:"university-hosted"});

@@ -63,10 +63,10 @@ async function privateRegisterFacts(db:Database,module:AiModuleId,question:AiQue
 
 /** The authenticated user's own client applies all existing RLS. No names, IDs,
  * salaries, student balances or unrestricted table rows are returned to the model. */
-export async function getContext(db:Database,question:AiQuestion,permissions:readonly string[]):Promise<Context[]> {
+export async function getContext(db:Database,question:AiQuestion,permissions:readonly string[],mode:"synthetic"|"live"="synthetic"):Promise<Context[]> {
   return Promise.all(question.modules.map(async module=>{
     const [policies,facts,privateFacts,records]=await Promise.all([
-      db.rpc("ai_sib_policy_context",{p_module:module,p_on_date:question.effectiveDate}),
+      db.rpc(mode==="live"?"ai_sib_live_policy_context":"ai_sib_policy_context",{p_module:module,p_on_date:question.effectiveDate}),
       Promise.all((factsByModule[module]??[]).filter(f=>permissions.includes(f.permission)).map(async f=>{
         try{
           let query=db.from(f.table).select("id",{head:true,count:"exact"});
@@ -77,7 +77,7 @@ export async function getContext(db:Database,question:AiQuestion,permissions:rea
         }catch{return {label:f.label,state:"unavailable" as const};}
       })),
       privateRegisterFacts(db,module,question,permissions),
-      getDemoRecordEvidence(db,module,question,permissions)
+      getDemoRecordEvidence(db,module,question,permissions,mode)
     ]);
     const rows=policies.error?null:readPolicies(policies.data);
     return {module,policies:rows??[],policyAvailability:rows?"available":"unavailable",facts:[...facts,...privateFacts],...(records.length?{records}:{})};

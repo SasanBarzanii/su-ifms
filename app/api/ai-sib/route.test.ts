@@ -35,6 +35,20 @@ describe("AI-S.I.B authenticated HTTP boundaries",()=>{
   expect((await POST(request({...valid,syntheticAcknowledgement:false}))).status).toBe(400);
   expect(rpc).not.toHaveBeenCalled();expect(generate).not.toHaveBeenCalled();
  });
+ it("uses live context and normal role authorization in an independently hosted installation",async()=>{
+  vi.stubEnv("AI_SIB_DEPLOYMENT_CLASS","production");
+  vi.stubEnv("AI_SIB_SYNTHETIC_ONLY","false");
+  vi.stubEnv("AI_SIB_LIVE_PROCESSING_AUTHORIZED","true");
+  vi.stubEnv("VERCEL_ENV",undefined);
+  vi.stubEnv("AI_SIB_ALLOWED_USER_IDS",undefined);
+  expect((await POST(request())).status).toBe(400);
+  const live={...valid,question:"Which HR policy currently applies?",dataAcknowledgement:true};
+  expect((await POST(request(live))).status).toBe(200);
+  expect(context.mock.calls[0][3]).toBe("live");
+  expect(generate.mock.calls[0][1]).toContain("current authorized source records");
+  auth.mockResolvedValueOnce({...actor,permissions:["hr.view"]});
+  expect((await POST(request(live))).status).toBe(403);
+ });
  it("returns only authorized modules and no-store status",async()=>{
   rpc.mockResolvedValueOnce({data:{profile:"free-cloud",user_requests_hour:20,shared_requests_day:80,user_spacing_seconds:10,shared_requests_minute:3},error:null});
   const res=await GET();expect(res.headers.get("Cache-Control")).toMatch(/no-store/);

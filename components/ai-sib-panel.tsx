@@ -10,8 +10,8 @@ import { localizedFactLabel } from "@/src/lib/ai-sib/fact-copy";
 import { containsObviousSensitiveText,parseJournalProposal,MAX_QUESTION_CHARS,type AiCapacity,type AiTurn,type JournalProposal } from "@/src/lib/ai-sib/contract";
 import { checkPendingAiProposal,setPendingAiProposal,type PendingAiProposal } from "@/src/lib/ai-sib/pending-proposal";
 
-export type AiSibStatus={enabled:true;actorId:string;model:string;capacity:AiCapacity;modules:AiModuleId[]};
-type Source={module:AiModuleId;policyAvailability:string;policies:{key:string;state:string;version?:number;effective_from?:string;effective_to?:string|null}[];facts:{label:string;state:string;count?:number}[];records?:{reference:string;kind:string;state:string}[]};
+export type AiSibStatus={enabled:true;actorId:string;model:string;capacity:AiCapacity;modules:AiModuleId[];dataMode?:"synthetic"|"live"};
+type Source={module:AiModuleId;policyAvailability:string;policies:{key:string;scope?:string;state:string;version?:number;effective_from?:string;effective_to?:string|null}[];facts:{label:string;state:string;count?:number}[];records?:{reference:string;kind:string;state:string}[]};
 type Result={answer:string;requestId:string;effectiveDate:string;actorId:string;routingMethod?:string;officialIdentity?:{name:string;role:string;institution:string;system:string;motto:string}|null;workflowControls?:string[];workflowConflict?:boolean;proposal:JournalProposal|null;fingerprint:string|null;proposalUnavailable:boolean;sources:Source[];modules:AiModuleId[]};
 type ChatItem={id:number;question:string;result?:Result;error?:string};
 const today=()=>{const x=new Date();return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0");};
@@ -43,7 +43,7 @@ export default function AiSibPanel({status,active}:{status:AiSibStatus;active:bo
   setBusy(true);setError("");setItems(prev=>[...prev.slice(-11),{id,question:written}]);setQuestion("");
   try{
    const response=await fetch("/api/ai-sib",{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",signal:controller.signal,
-    body:JSON.stringify({autoRoute:true,question:written,effectiveDate:today(),language,syntheticAcknowledgement:true,history})});
+    body:JSON.stringify({autoRoute:true,question:written,effectiveDate:today(),language,...(status.dataMode==="live"?{dataAcknowledgement:true}:{syntheticAcknowledgement:true}),history})});
    const data=await response.json();
    if(generation.current!==current||controller.signal.aborted)return;
    if(!response.ok)throw Error(t.errors[data.error as keyof typeof t.errors]??t.errors.unavailable);
@@ -68,7 +68,7 @@ export default function AiSibPanel({status,active}:{status:AiSibStatus;active:bo
  const stateLabel=(s:string)=>s==="approved_effective"?t.configured:s==="not_configured"?t.missing:s==="too_large"?t.large:s==="authoritative_ledger"?t.ledger:t.withheld;
  return <section aria-label={t.title} dir={language==="EN"?"ltr":"rtl"} lang={language==="EN"?"en":language==="KU"?"ckb":"ar"} className="mx-auto flex min-h-[65vh] max-w-4xl flex-col gap-4 rounded-2xl border border-slate-200 bg-white shadow-sm">
    <header className="flex flex-wrap items-center justify-between gap-3 rounded-t-2xl bg-gradient-to-br from-[#10294b] to-[#173f66] p-5 text-white sm:p-7">
-    <div className="flex items-start gap-3"><span aria-hidden="true" className="mt-1 rounded-xl bg-[#e4c66e] p-3 font-bold text-[#10294b]">AI</span><div><h2 className="text-2xl font-bold tracking-wide">{t.title}</h2><p className="text-sm text-blue-100">{t.subtitle}</p><p className="mt-2 text-xs font-medium text-[#e4c66e]">{t.pilot}</p></div></div>
+    <div className="flex items-start gap-3"><span aria-hidden="true" className="mt-1 rounded-xl bg-[#e4c66e] p-3 font-bold text-[#10294b]">AI</span><div><h2 className="text-2xl font-bold tracking-wide">{t.title}</h2><p className="text-sm text-blue-100">{t.subtitle}</p><p className="mt-2 text-xs font-medium text-[#e4c66e]">{status.dataMode==="live"?t.liveMode:t.pilot}</p></div></div>
     <button type="button" disabled={busy} onClick={clear} className="min-h-11 rounded-lg border border-white/40 px-4 text-sm text-white disabled:opacity-40">{t.clear}</button>
    </header>
    <div className="space-y-4 px-4 sm:px-7">
@@ -87,9 +87,9 @@ export default function AiSibPanel({status,active}:{status:AiSibStatus;active:bo
           <summary className="cursor-pointer font-semibold">{t.sources} ({item.result.effectiveDate})</summary>
           {!item.result.sources.length&&<p>{t.generalSources}</p>}
           {item.result.sources.map(s=><div key={s.module} className="mt-2 border-t pt-2"><strong>{label(s.module,language)}</strong>
-            {s.policyAvailability!=="available"||!s.policies.length?<p>{t.noSources}</p>:s.policies.map(p=><p key={p.key} className="break-words"><bdi>{p.key}</bdi> · {stateLabel(p.state)}{p.version?" · "+t.version+" "+p.version:""}{p.effective_from?" · "+p.effective_from:""}</p>)}
+            {s.policyAvailability!=="available"||!s.policies.length?<p>{t.noSources}</p>:s.policies.map(p=><p key={p.key+":"+(p.scope??"")+":"+(p.version??"")} className="break-words"><bdi>{p.key}{p.scope?" ("+p.scope+")":""}</bdi> · {stateLabel(p.state)}{p.version?" · "+t.version+" "+p.version:""}{p.effective_from?" · "+p.effective_from:""}</p>)}
             {s.facts.map(f=><p key={f.label}>{localizedFactLabel(f.label,language)}: {f.state==="available"&&typeof f.count==="number"?f.count:t.unavailable}</p>)}
-            {s.records?.map(r=><p key={r.reference+":"+r.kind}>{t.recordReference}: <bdi>{r.reference}</bdi> · {r.state==="found"?t.recordFound:r.state==="ambiguous"?t.recordAmbiguous:t.unavailable}</p>)}</div>)}
+            {s.records?.map((r,index)=><p key={r.reference+":"+r.kind+":"+index}>{status.dataMode==="live"?t.liveRecordReference:t.recordReference}: <bdi>{r.reference}</bdi> · {r.state==="found"?t.recordFound:r.state==="ambiguous"?t.recordAmbiguous:t.unavailable}</p>)}</div>)}
           {item.result.routingMethod&&<p className="mt-2">{t.contextMethod}: {item.result.routingMethod==="model"?t.modelContext:item.result.routingMethod==="identity"?t.generalContext:t.localContext}</p>}
           <p className="mt-2 break-all">{t.request}: <bdi>{item.result.requestId}</bdi></p>
          </details>
@@ -105,7 +105,7 @@ export default function AiSibPanel({status,active}:{status:AiSibStatus;active:bo
     </div>
    </div>
    <form onSubmit={ask} className="mt-auto space-y-3 border-t border-slate-200 px-4 pb-5 pt-4 sm:px-7">
-    <label className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-900"><input type="checkbox" required disabled={busy} checked={ack} onChange={e=>setAck(e.target.checked)}/><span>{t.ack}</span></label>
+    <label className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-900"><input type="checkbox" required disabled={busy} checked={ack} onChange={e=>setAck(e.target.checked)}/><span>{status.dataMode==="live"?t.liveAck:t.ack}</span></label>
     <label className="block text-sm font-medium sr-only" htmlFor="ai-sib-question">{t.question}</label>
     <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
       <textarea id="ai-sib-question" rows={3} required maxLength={MAX_QUESTION_CHARS} disabled={busy} value={question} onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(!busy&&ack&&question.trim())e.currentTarget.form?.requestSubmit();}}} placeholder={t.chatPlaceholder} className="w-full min-w-0 rounded-xl border border-slate-300 p-3 text-sm focus:border-[#a48b45] focus:outline-none" />

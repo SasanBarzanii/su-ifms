@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { demoReferences,getDemoRecordEvidence } from "./records";
+import { demoReferences,liveReferences,getDemoRecordEvidence } from "./records";
 import { parseQuestion } from "./contract";
 type Db=Parameters<typeof getDemoRecordEvidence>[0];
 const question=(query:string)=>parseQuestion({question:query,modules:["procurement"],effectiveDate:"2026-12-23",language:"EN",syntheticAcknowledgement:true})!;
@@ -31,4 +31,31 @@ describe("Explicit synthetic record lookup",()=>{
   expect(r.map(x=>x.state)).toEqual(["not_visible","ambiguous"]);
   expect(r.every(x=>!x.fields)).toBe(true);
  });
+});
+
+describe("Live exact record retrieval",()=>{
+ it("uses institutional identifiers without a demo prefix and re-reads changed records",async()=>{
+  expect(liveReferences("Status of purchase order PO-2027-015?")).toEqual(["PO-2027-015"]);
+  expect(liveReferences("Show account code 101")).toEqual(["101"]);
+  const limit=vi.fn().mockResolvedValueOnce({data:[{status:"approved"}],error:null}).mockResolvedValueOnce({data:[{status:"completed"}],error:null});
+  const eq=vi.fn(()=>({limit})),from=vi.fn(()=>({select:()=>({eq})}));
+  const db={from} as unknown as Db,q=question("Status of purchase order PO-2027-015?");
+  expect((await getDemoRecordEvidence(db,"procurement",q,["procurement.view"],"live"))[0].fields?.status).toBe("approved");
+  expect((await getDemoRecordEvidence(db,"procurement",q,["procurement.view"],"live"))[0].fields?.status).toBe("completed");
+  expect(eq).toHaveBeenCalledWith("po_number","PO-2027-015");
+  expect(await getDemoRecordEvidence(db,"procurement",q,[],"live")).toEqual([]);
+ });
+});
+
+it("uses live correction-aware tuition totals only with both module permissions",async()=>{
+ const limit=vi.fn().mockResolvedValue({data:[],error:null});
+ const from=vi.fn(()=>({select:()=>({eq:()=>({limit})})}));
+ const rpc=vi.fn().mockResolvedValue({data:[{academic_year:"2026-2027",currency:"IQD",assessed:"250000.00",net_paid:"125000.00",outstanding:"125000.00",full_name:"Do not disclose"}],error:null});
+ const db={from,rpc} as unknown as Db,q=question("Balance of student number ST-2026-001?");
+ await getDemoRecordEvidence(db,"tuition",q,["tuition.view"],"live");
+ expect(rpc).not.toHaveBeenCalled();
+ const evidence=await getDemoRecordEvidence(db,"tuition",q,["tuition.view","student_finance.view"],"live");
+ expect(rpc).toHaveBeenCalledWith("ai_sib_live_tuition_totals",{p_reference:"ST-2026-001"});
+ expect(evidence.find(r=>r.state==="found")?.fields).toMatchObject({currency:"IQD",outstanding:"125000.00"});
+ expect(JSON.stringify(evidence)).not.toContain("Do not disclose");
 });

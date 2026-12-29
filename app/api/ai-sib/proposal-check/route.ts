@@ -9,7 +9,7 @@ const headers={"Cache-Control":"private, no-store"};
 const deny=(status:number)=>Response.json({current:false},{status,headers});
 export async function POST(request:Request){
   try{
-    if(!pilotProvider()||request.headers.get("origin")!==new URL(request.url).origin)return deny(403);
+    const provider=pilotProvider();if(!provider||request.headers.get("origin")!==new URL(request.url).origin)return deny(403);
     const actor=await getUserAuthorization();
     if(!actor||!pilotAllowsUser(actor.userId)||!actor.permissions.includes("ai_sib.use")||!actor.permissions.includes("accounting.create"))return deny(403);
     const raw=await readBoundedJson(request);
@@ -17,9 +17,9 @@ export async function POST(request:Request){
     const body=raw as Record<string,unknown>;
     if(body.actorId!==actor.userId||typeof body.fingerprint!=="string"||!(/^[a-f0-9]{64}$/.test(body.fingerprint)))return deny(403);
     const reference=typeof body.reference==="string"&&body.reference.length<=100?body.reference:"";
-    const q=parseQuestion({question:"Verify proposed journal context "+reference,modules:body.modules,effectiveDate:body.effectiveDate,language:"EN",allowJournalProposal:true,syntheticAcknowledgement:true});
+    const q=parseQuestion({question:"Verify proposed journal context "+reference,modules:body.modules,effectiveDate:body.effectiveDate,language:"EN",allowJournalProposal:true,syntheticAcknowledgement:true,dataAcknowledgement:true},provider.dataMode??"synthetic");
     if(!q||!q.modules.includes("journals")||q.modules.some(id=>!authorizedAiModules(actor.permissions).some(m=>m.id===id)))return deny(400);
-    const db=await createClient(),context=await getContext(db,q,actor.permissions);
+    const db=await createClient(),context=await getContext(db,q,actor.permissions,provider.dataMode??"synthetic");
     const options=await getJournalOptions(db,q,context,actor.permissions);
     const current=proposalFingerprint(context,options);
     return Response.json({current:!!current&&current===body.fingerprint},{headers});
