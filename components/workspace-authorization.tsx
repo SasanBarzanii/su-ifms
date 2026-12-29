@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { clearPendingAiProposal } from "@/src/lib/ai-sib/pending-proposal";
+import { createClient } from "@/src/lib/supabase-client";
 import { fetchWorkspaceAuthorization, type PermissionLoad } from "@/src/lib/workspace-authorization";
 import { shellLabels } from "@/src/lib/workspace-navigation";
 import { tReport } from "@/src/lib/reporting-workspace";
@@ -9,12 +11,36 @@ import { tReport } from "@/src/lib/reporting-workspace";
 export function useWorkspaceAuthorization() {
   const [authorization, setAuthorization] = useState<PermissionLoad>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const lastAuthorization=useRef("");
   useEffect(() => {
-    const controller = new AbortController();
-    void fetchWorkspaceAuthorization(controller.signal).then(result => {
-      if (!controller.signal.aborted) setAuthorization(result);
+    let controller:AbortController|null=null;
+    let refreshTimer:ReturnType<typeof setTimeout>|undefined;
+    const refresh=()=>{
+      controller?.abort();
+      const next=new AbortController();controller=next;
+      void fetchWorkspaceAuthorization(next.signal).then(result=>{
+        if(!next.signal.aborted){
+          const key=result.status==="ready"?JSON.stringify([result.identity.userId,[...result.identity.permissions].sort()]):"";
+          if(lastAuthorization.current&&lastAuthorization.current!==key)clearPendingAiProposal();
+          lastAuthorization.current=key;
+          setAuthorization(result);
+        }
+      });
+    };
+    refresh();
+    const onVisible=()=>{if(document.visibilityState==="visible")refresh();};
+    const {data:{subscription}}=createClient().auth.onAuthStateChange(event=>{
+      if(event==="SIGNED_OUT"){
+        controller?.abort();clearTimeout(refreshTimer);
+        lastAuthorization.current="";clearPendingAiProposal();setAuthorization({status:"unauthenticated"});
+      }else if(event==="SIGNED_IN"||event==="TOKEN_REFRESHED"||event==="USER_UPDATED"){
+        clearTimeout(refreshTimer);refreshTimer=setTimeout(refresh,0);
+      }
     });
-    return () => controller.abort();
+    window.addEventListener("focus",onVisible);
+    document.addEventListener("visibilitychange",onVisible);
+    const interval=setInterval(onVisible,30_000);
+    return ()=>{controller?.abort();clearTimeout(refreshTimer);clearInterval(interval);subscription.unsubscribe();window.removeEventListener("focus",onVisible);document.removeEventListener("visibilitychange",onVisible);};
   }, [attempt]);
 
   function retry() {

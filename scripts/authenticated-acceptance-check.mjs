@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync, copyFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +17,7 @@ const container = "supabase_db_" + project;
 const appUrl = "http://127.0.0.1:3137";
 const baseLast = "20261224070020";
 const files = readdirSync("supabase/migrations").filter(file => /^\d{14}_.+\.sql$/.test(file)).sort();
-let app;
+let app, aiFixture;
 let started = false;
 let appOutput = "";
 function run(cmd,args,input) {
@@ -87,9 +88,9 @@ try {
   assert.match(id,/^[0-9a-f-]{36}$/);
   return {email,id};
  }
- const maker=await actor("fixture-maker"), reviewer=await actor("fixture-reviewer"), outsider=await actor("fixture-outsider"), tester=await actor("fixture-test-administrator");
+ const maker=await actor("fixture-maker"), reviewer=await actor("fixture-reviewer"), outsider=await actor("fixture-outsider"), tester=await actor("fixture-test-administrator"), aiReader=await actor("fixture-ai-reader");
  psql(`
- INSERT INTO public.roles(name,description) VALUES ('Integration maker','Synthetic runner'),('Integration reviewer','Synthetic runner'),('Integration smoke administrator','Synthetic runner');
+ INSERT INTO public.roles(name,description) VALUES ('Integration maker','Synthetic runner'),('Integration reviewer','Synthetic runner'),('Integration smoke administrator','Synthetic runner'),('Integration AI reader','Synthetic runner');
  INSERT INTO public.role_permissions(role_id,permission_id)
  SELECT r.id,p.id FROM public.roles r CROSS JOIN public.permissions p
  WHERE (r.name='Integration maker' AND (p.module,p.action) IN (
@@ -98,19 +99,41 @@ try {
  ('reports','view'),('reports','view_student_finance'),('reports','export_student_finance'),('attendance','view'),('attendance','manage_modes'),('attendance','approve_modes'),('attendance','record'),('attendance','calculate'),('attendance','confirm_evidence'),('attendance','manage_schedules'),('attendance','manage_assignments'),('hr','view'),('hr','create'),('hr','manage_employment'),('hr','manage_org_structure'),('hr','manage_assignments'),('policy_settings','view'),('policy_settings','manage')))
  OR (r.name='Integration reviewer' AND (p.module,p.action) IN (
  ('student_finance','view'),('tuition','view'),('tuition','approve_schedules'),('tuition','approve_plans'),('reports','view'),('reports','view_student_finance'),('attendance','view'),('attendance','approve_modes'),('attendance','review'),('attendance','approve_schedules'),('attendance','approve_assignments'),('hr','view'),('policy_settings','view'),('policy_settings','approve')))
+ OR (r.name='Integration AI reader' AND ((p.module='ai_sib' AND p.action='use') OR (p.action='view' AND p.module IN ('dashboard','accounting','student_finance','tuition','student_grants','hr','attendance','payroll','procurement','expenses','budget','assets','reports','audit','policy_settings'))))
+ OR (r.name IN ('Integration maker','Integration reviewer') AND p.module='ai_sib' AND p.action='use')
  OR r.name='Integration smoke administrator';
  INSERT INTO public.user_roles(user_id,role_id) SELECT '${maker.id}',id FROM public.roles WHERE name='Integration maker';
  INSERT INTO public.user_roles(user_id,role_id) SELECT '${reviewer.id}',id FROM public.roles WHERE name='Integration reviewer';
  INSERT INTO public.user_roles(user_id,role_id) SELECT '${tester.id}',id FROM public.roles WHERE name='Integration smoke administrator';
+ INSERT INTO public.user_roles(user_id,role_id) SELECT '${aiReader.id}',id FROM public.roles WHERE name='Integration AI reader';
+ UPDATE private.ai_sib_capacity_settings SET profile='university-hosted',user_spacing_seconds=1,user_requests_hour=120,shared_requests_minute=100,shared_requests_day=1000;
  INSERT INTO public.institutional_policy_settings(setting_key,category,label,value_text,value_type,effective_from,version,status,created_by,approved_by,approved_at,approval_reference) VALUES
  ('student_finance.academic_options','Student Finance','Synthetic academic test options','{"study_levels":[{"value":"Bachelor"}],"study_modes":[{"value":"morning"}]}','json','2026-01-01',1,'active','${maker.id}','${reviewer.id}',now(),'SYN-ACADEMIC'),
  ('tuition.options','Student Finance','Synthetic Tuition options','{"currencies":[{"value":"IQD"}],"payment_methods":[{"value":"cash"}]}','json','2026-01-01',1,'active','${maker.id}','${reviewer.id}',now(),'SYN-TUITION');
  `);
+ // The isolated server simulates only the inference transport. Real session,
+ // authorization, context retrieval, quotas and audit all run in the app/DB.
+ const aiModelRequests=[];
+ let aiFixtureStatus=200;
+ aiFixture=createServer(async(req,res)=>{
+   if(req.method!=="POST"||req.url!=="/v1/chat/completions"){res.writeHead(404).end();return;}
+   try{
+     let raw="";for await(const chunk of req){raw+=chunk;if(raw.length>24000)throw Error("fixture request limit");}
+     const payload=JSON.parse(raw);
+     aiModelRequests.push(payload);
+     if(aiFixtureStatus!==200){res.writeHead(aiFixtureStatus).end();return;}
+     const router=payload.messages[0].content.startsWith("You route SU-IFMS questions");
+     const result=router?{modules:["hr"],effectiveDate:null,intent:"guidance"}:{answer:"Synthetic local model: review the authorized record.",journal_proposal:null};
+     res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify({choices:[{finish_reason:"stop",message:{content:JSON.stringify(result)}}]}));
+   }catch{res.writeHead(400).end();}
+ });
+ await new Promise((resolve,reject)=>{aiFixture.once("error",reject);aiFixture.listen(0,"127.0.0.1",resolve);});
+ const aiEndpoint="http://127.0.0.1:"+aiFixture.address().port+"/v1/chat/completions";
  app=spawn("node",["node_modules/next/dist/bin/next","dev","--hostname","127.0.0.1","--port","3137"],{
   env:{...process.env,NEXT_TELEMETRY_DISABLED:"1",NEXT_PUBLIC_SUPABASE_URL:apiUrl,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:publicKey,
-   // Synthetic browser fixture only; no real provider credential or requests.
-   AI_SIB_ENABLED:"true",AI_SIB_SYNTHETIC_ONLY:"true",AI_SIB_DEPLOYMENT_CLASS:"synthetic-development",AI_SIB_ALLOWED_SUPABASE_URL:apiUrl,AI_SIB_ALLOWED_USER_IDS:tester.id,
-   VERCEL_ENV:"preview",AI_SIB_PROVIDER:"groq-free",AI_SIB_FREE_PLAN_CONFIRMED:"true",AI_SIB_MODEL:"openai/gpt-oss-120b",GROQ_API_KEY:"synthetic-browser-fixture-not-a-key"},
+   // Isolated synthetic fixture model; never any external AI credential.
+   AI_SIB_ENABLED:"true",AI_SIB_SYNTHETIC_ONLY:"false",AI_SIB_DEPLOYMENT_CLASS:"live-development",AI_SIB_LIVE_PROCESSING_AUTHORIZED:"true",AI_SIB_ALLOWED_SUPABASE_URL:apiUrl,AI_SIB_ALLOWED_USER_IDS:[tester.id,maker.id,reviewer.id,outsider.id,aiReader.id].join(","),
+   VERCEL_ENV:"",AI_SIB_PROVIDER:"self-hosted",AI_SIB_SELF_HOSTED_CONFIRMED:"true",AI_SIB_SELF_HOSTED_API_KEY:"synthetic-local-fixture",AI_SIB_SELF_HOSTED_ENDPOINT:aiEndpoint,AI_SIB_MODEL:"fixture-model"},
   stdio:["ignore","pipe","pipe"],
  });
  for(const stream of [app.stdout,app.stderr])stream.on("data",chunk=>{appOutput=(appOutput+chunk.toString()).slice(-4000);});
@@ -133,7 +156,7 @@ try {
  }
  async function call(jar,endpoint,expected,body){
   const response=await fetch(appUrl+endpoint,{signal:AbortSignal.timeout(45000),redirect:"manual",method:body?"POST":"GET",
-   headers:{cookie:Array.from(jar,([k,v])=>k+"="+encodeURIComponent(v)).join("; "),...(body?{"content-type":"application/json"}:{})},
+   headers:{cookie:Array.from(jar,([k,v])=>k+"="+encodeURIComponent(v)).join("; "),...(body?{"content-type":"application/json",origin:appUrl}:{})},
    ...(body?{body:JSON.stringify(body)}:{})});
   if(response.status!==expected) throw new Error(endpoint+" returned "+response.status+" expected "+expected+": "+(await response.text()).slice(0,350));
   return response;
@@ -146,6 +169,46 @@ try {
  await call(outsiderSession,"/api/tuition",403);
  console.log("AUTH_PASS login=true authenticated_cookie=true unauthenticated_and_unprivileged_denied=true");
  const json=async(...args)=>(await call(...args)).json();
+ // Actual authenticated API acceptance with local synthetic inference only.
+ const aiReaderSession=await login(aiReader);
+ const aiRequest=(module,question="Explain the authorized module.")=>({question,modules:[module],effectiveDate:"2026-12-20",language:"EN",dataAcknowledgement:true});
+ const pause=()=>new Promise(resolve=>setTimeout(resolve,1100));
+ const beforeJournals=psql("select count(*) from public.journal_entries");
+ const beforePolicies=psql("select count(*) from public.institutional_policy_settings");
+ assert.equal((await json(outsiderSession,"/api/ai-sib",200)).enabled,false);
+ await call(outsiderSession,"/api/ai-sib",403,aiRequest("hr"));
+ await call(makerSession,"/api/ai-sib",403,aiRequest("payroll"));
+ assert.equal(aiModelRequests.length,0);
+ const allowed=(await json(aiReaderSession,"/api/ai-sib",200)).modules;
+ assert.equal(allowed.length,19);
+ for(const module of allowed){
+   const answer=await json(aiReaderSession,"/api/ai-sib",200,aiRequest(module));
+   assert.deepEqual(answer.modules,[module]);assert.equal(answer.actorId,aiReader.id);assert.equal(answer.actionExecuted,false);assert.equal(answer.journalProposal,null);
+   await pause();
+ }
+ assert.equal(aiModelRequests.length,19);
+ await call(aiReaderSession,"/api/ai-sib",403,{...aiRequest("journals"),allowJournalProposal:true});
+ assert.equal(aiModelRequests.length,19);
+ const firstAi=await json(makerSession,"/api/ai-sib",200,{autoRoute:true,question:"Which HR policy applies?",effectiveDate:"2026-12-20",language:"EN",dataAcknowledgement:true,history:[{role:"assistant",text:"Prior synthetic generated evidence"}]});
+ assert.deepEqual(firstAi.modules,["hr"]);
+ assert.ok(!JSON.stringify(aiModelRequests.slice(-2)).includes("Prior synthetic generated evidence"));
+ const authorizedContext=JSON.parse(aiModelRequests.at(-1).messages[1].content).selectedContext.modules;
+ assert.deepEqual(authorizedContext.map(c=>c.module),["hr"]);
+ assert.equal(firstAi.actionExecuted,false);
+ // Revoke the relevant grant on an isolated fixture, then verify the next
+ // authenticated request is denied without another provider call.
+ psql("DELETE FROM public.role_permissions WHERE role_id=(SELECT id FROM public.roles WHERE name='Integration reviewer') AND permission_id=(SELECT id FROM public.permissions WHERE module='ai_sib' AND action='use')");
+ const n=aiModelRequests.length;await call(reviewerSession,"/api/ai-sib",403,aiRequest("hr"));assert.equal(aiModelRequests.length,n);
+ // A service failure is bounded; a later valid request succeeds.
+ aiFixtureStatus=503;await pause();await call(makerSession,"/api/ai-sib",503,aiRequest("hr"));aiFixtureStatus=200;
+ await pause();const recovered=await json(makerSession,"/api/ai-sib",200,aiRequest("hr"));assert.equal(recovered.actionExecuted,false);
+ psql("UPDATE private.ai_sib_capacity_settings SET user_requests_hour=1");
+ const beforeLimit=aiModelRequests.length;await call(makerSession,"/api/ai-sib",429,aiRequest("hr"));assert.equal(aiModelRequests.length,beforeLimit);
+ psql("UPDATE private.ai_sib_capacity_settings SET user_requests_hour=120");
+ assert.equal(psql("select count(*) from public.journal_entries"),beforeJournals);
+ assert.equal(psql("select count(*) from public.institutional_policy_settings"),beforePolicies);
+ assert.ok(Number(psql("select count(*) from public.audit_logs where module='ai_sib' and action='assistant_request'"))>=22);
+ console.log("AI_SECURITY_HTTP_PASS contexts=19 real_role_sessions=true permission_revocation=true local_transport=true no_operational_mutations=true history_minimized=true provider_recovery=true quota=true audit=true");
  // Exercise real authenticated, server-side read entry points from the main portal.
  // This smoke check verifies loading and permission denial, not populated arithmetic.
  const routes = [
@@ -312,13 +375,14 @@ try {
  // stack. Its network-failure fixtures are local browser intercepts only; no
  // hosted credentials or data are accepted. Failure is never a silent skip.
  if (!process.env.SU_IFMS_BROWSER_PYTHON) throw new Error("Required isolated browser runtime was not prepared.");
- const browserEvidence=run(process.env.SU_IFMS_BROWSER_PYTHON,["scripts/browser-acceptance-check.py"],JSON.stringify({app:appUrl,api:apiUrl,email:tester.email,password}));
+ const browserEvidence=run(process.env.SU_IFMS_BROWSER_PYTHON,["scripts/browser-acceptance-check.py"],JSON.stringify({app:appUrl,api:apiUrl,email:tester.email,limitedEmail:maker.email,password}));
  console.log(browserEvidence);
- for(const marker of ["BROWSER_RUNTIME_PASS","BROWSER_LOGIN_PASS","BROWSER_BUDGET_PASS","BROWSER_BUDGET_LOCALIZATION_PASS","BROWSER_STUDENT_PASS","BROWSER_EXCHANGE_PASS","BROWSER_HR_HISTORY_PASS","BROWSER_HR_PICKER_PASS","BROWSER_HR_POLICY_PASS","BROWSER_REQUISITION_PASS"]) {
+ for(const marker of ["BROWSER_RUNTIME_PASS","BROWSER_LOGIN_PASS","BROWSER_BUDGET_PASS","BROWSER_BUDGET_LOCALIZATION_PASS","BROWSER_STUDENT_PASS","BROWSER_EXCHANGE_PASS","BROWSER_HR_HISTORY_PASS","BROWSER_HR_PICKER_PASS","BROWSER_HR_POLICY_PASS","BROWSER_REQUISITION_PASS","BROWSER_AI_SIB_PASS","BROWSER_AI_ACCOUNT_SWITCH_PASS"]) {
    assert.ok(browserEvidence.split("\n").some(line=>line.startsWith(marker)), "Missing browser evidence: "+marker);
  }
 } finally {
  if(app)app.kill("SIGTERM");
+ if(aiFixture){aiFixture.closeAllConnections();aiFixture.close();}
  if(started)try{cli("stop","--no-backup");}catch(error){console.warn("Runner cleanup deferred:",error.message);}
  rmSync(root,{recursive:true,force:true});
 }

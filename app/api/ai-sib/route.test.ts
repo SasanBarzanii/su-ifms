@@ -66,13 +66,19 @@ describe("AI-S.I.B authenticated HTTP boundaries",()=>{
   expect(response.action).toBeUndefined();expect(response.actionExecuted).toBe(false);expect(response.journalProposal).toBeNull();
   expect(rpc.mock.calls.map(c=>c[0])).toEqual(["ai_sib_reserve"]);
  });
+ it("does not transmit scoped context after permission revalidation fails",async()=>{
+  auth.mockResolvedValueOnce(actor).mockResolvedValueOnce({...actor,permissions:["ai_sib.use"]});
+  expect((await POST(request())).status).toBe(403);
+  expect(generate).not.toHaveBeenCalled();
+ });
  it("withholds an answer when scoped evidence changes during inference",async()=>{
-  context.mockResolvedValueOnce([{module:"hr",policyAvailability:"available",policies:[],facts:[{label:"Authorized register",state:"available",count:1}]}]).mockResolvedValueOnce([{module:"hr",policyAvailability:"available",policies:[],facts:[{label:"Authorized register",state:"available",count:0}]}]);
+  context.mockResolvedValueOnce([{module:"hr",policyAvailability:"available",policies:[],facts:[{label:"Authorized register",state:"available",count:1}]}]).mockResolvedValueOnce([{module:"hr",policyAvailability:"available",policies:[],facts:[{label:"Authorized register",state:"available",count:1}]}]).mockResolvedValueOnce([{module:"hr",policyAvailability:"available",policies:[],facts:[{label:"Authorized register",state:"available",count:0}]}]);
   const result=await POST(request());
-  expect(result.status).toBe(409);expect((await result.json()).answer).toBeUndefined();
+  expect(result.status).toBe(409);expect((await result.json()).answer).toBeUndefined();expect(generate).toHaveBeenCalledTimes(1);
  });
  it("uses live context and normal role authorization in an independently hosted installation",async()=>{
   vi.stubEnv("AI_SIB_DEPLOYMENT_CLASS","production");
+  vi.stubEnv("AI_SIB_CLOUD_DATA_CONTROLS_CONFIRMED","true");
   vi.stubEnv("AI_SIB_SYNTHETIC_ONLY","false");
   vi.stubEnv("AI_SIB_LIVE_PROCESSING_AUTHORIZED","true");
   vi.stubEnv("VERCEL_ENV",undefined);
@@ -149,7 +155,7 @@ describe("AI-S.I.B authenticated HTTP boundaries",()=>{
  it("rejects quota, malformed output and revoked permissions without fallback or writes",async()=>{
   generate.mockRejectedValueOnce(new AiProviderError("rate_limit"));expect((await POST(request())).status).toBe(429);
   generate.mockResolvedValueOnce({answer:""});expect((await POST(request())).status).toBe(502);
-  auth.mockResolvedValueOnce(actor).mockResolvedValueOnce({...actor,permissions:["ai_sib.use"]});expect((await POST(request())).status).toBe(403);
+  auth.mockResolvedValueOnce(actor).mockResolvedValueOnce(actor).mockResolvedValueOnce({...actor,permissions:["ai_sib.use"]});expect((await POST(request())).status).toBe(403);
   expect(generate).toHaveBeenCalledTimes(3);
  });
 });

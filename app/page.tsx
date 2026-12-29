@@ -82,9 +82,10 @@ export default function Home() {
   const { authorization, retry } = useWorkspaceAuthorization();
   const permissions = authorization.status === "ready" ? authorization.identity.permissions : null;
 
-  const [aiStatus,setAiStatus]=useState<AiSibStatus|null>(null);
+  const [aiStatus,setAiStatus]=useState<(AiSibStatus&{authorizationKey:string})|null>(null);
   const aiActor=authorization.status==="ready"?authorization.identity.userId:null;
   const aiPermitted=permissions?.includes("ai_sib.use")??false;
+  const aiAuthorizationKey=aiActor&&permissions?JSON.stringify([aiActor,[...permissions].sort()]):"";
   useEffect(()=>{
     if(!aiActor||!aiPermitted)return;
     const controller=new AbortController();
@@ -93,12 +94,12 @@ export default function Home() {
       if(controller.signal.aborted)return;
       const capacity=readCapacity(data.capacity);
       const allowed=Array.isArray(data.modules)?AI_MODULES.filter(m=>data.modules.includes(m.id)).map(m=>m.id):[];
-      if(response.ok&&data.enabled===true&&data.actorId===aiActor&&capacity&&allowed.length)setAiStatus({...data,capacity,modules:allowed});
+      if(response.ok&&data.enabled===true&&data.actorId===aiActor&&capacity&&allowed.length)setAiStatus({...data,capacity,modules:allowed,authorizationKey:aiAuthorizationKey});
       else setAiStatus(null);
     }).catch(()=>{if(!controller.signal.aborted)setAiStatus(null);});
     return ()=>controller.abort();
-  },[aiActor,aiPermitted]);
-  const visibleAi=aiPermitted&&aiActor&&aiStatus?.actorId===aiActor?aiStatus:null;
+  },[aiActor,aiPermitted,aiAuthorizationKey]);
+  const visibleAi=aiPermitted&&aiActor&&aiStatus?.actorId===aiActor&&aiStatus.authorizationKey===aiAuthorizationKey?aiStatus:null;
   const current = translations[language];
   const moduleName = (name: string) => moduleLabel(name,language);
   const shell=(label:keyof typeof shellLabels)=>tReport(shellLabels[label],language);
@@ -404,7 +405,7 @@ export default function Home() {
               <ExecutiveDashboardPanel language={language} permissions={permissions} onNavigate={(target) => { if (canAccessModule(target, permissions)) { setActive(target); setMenuOpen(false); window.scrollTo(0, 0); } }} />
             ) : null}
 
-            {visibleAi&&<div hidden={displayedActive!=="AI-S.I.B"}><AiSibPanel key={visibleAi.actorId} status={visibleAi} active={displayedActive==="AI-S.I.B"}/></div>}
+            {visibleAi&&<div hidden={displayedActive!=="AI-S.I.B"}><AiSibPanel key={visibleAi.authorizationKey} status={visibleAi} active={displayedActive==="AI-S.I.B"}/></div>}
             <footer className="mt-8 border-t border-slate-200 pt-5 text-center text-xs text-slate-400">
               {shell("university")} · SU-IFMS · {shell("development")}
               <br />

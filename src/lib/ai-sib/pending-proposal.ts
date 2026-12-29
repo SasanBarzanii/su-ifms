@@ -5,6 +5,7 @@ export type PendingAiProposal={proposal:JournalProposal;actorId:string;modules:A
 let pending:PendingAiProposal|null=null;
 /** In-memory handoff only. Never persists chat, data or a proposal to local storage. */
 export function setPendingAiProposal(proposal:PendingAiProposal){pending=proposal;}
+export function clearPendingAiProposal(){pending=null;}
 export function takePendingAiProposal(){const value=pending;pending=null;return value;}
 export async function checkPendingAiProposal(p:PendingAiProposal):Promise<boolean>{
   try {

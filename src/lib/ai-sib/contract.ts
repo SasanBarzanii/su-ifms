@@ -60,9 +60,10 @@ export function parseQuestion(raw:unknown,mode:"synthetic"|"live"="synthetic"):A
     if(!turn||(turn.role!=="user"&&turn.role!=="assistant"))return null;
     const text=boundedText(turn.text,1200);
     if(!text||containsObviousSensitiveText(text))return null;
-    history.push({role:turn.role,text});
+    // Never resend previous generated operational evidence to the provider.
+    if(turn.role==="user")history.push({role:"user",text});
   }
-  return {question,modules:body.modules as AiModuleId[],effectiveDate:body.effectiveDate,language:body.language,history,allowJournalProposal:manualJournal,...(mode==="live"?{dataAcknowledgement:true as const}:{syntheticAcknowledgement:true as const})};
+  return {question,modules:body.modules as AiModuleId[],effectiveDate:body.effectiveDate,language:body.language,history:history.slice(-2),allowJournalProposal:manualJournal,...(mode==="live"?{dataAcknowledgement:true as const}:{syntheticAcknowledgement:true as const})};
 }
 
 export async function readBoundedJson(request:Request):Promise<unknown> {

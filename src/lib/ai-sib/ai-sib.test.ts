@@ -31,9 +31,10 @@ describe("AI-S.I.B pilot boundaries",()=>{
     expect(pilotProvider(live)?.dataMode).toBe("live");
     expect(pilotAllowsUser(options.period.id,live)).toBe(false);
     expect(pilotProvider({...live,AI_SIB_LIVE_PROCESSING_AUTHORIZED:"false"})).toBeNull();
-    const production={...live,AI_SIB_DEPLOYMENT_CLASS:"production",VERCEL_ENV:undefined,AI_SIB_ALLOWED_USER_IDS:undefined};
+    const production={...live,AI_SIB_DEPLOYMENT_CLASS:"production",VERCEL_ENV:undefined,AI_SIB_ALLOWED_USER_IDS:undefined,AI_SIB_CLOUD_DATA_CONTROLS_CONFIRMED:"true"};
     expect(pilotProvider(production)?.dataMode).toBe("live");
     expect(pilotAllowsUser(options.period.id,production)).toBe(true);
+    expect(pilotProvider({...production,AI_SIB_CLOUD_DATA_CONTROLS_CONFIRMED:undefined})).toBeNull();
     expect(pilotProvider({...production,VERCEL_ENV:"preview"})).toBeNull();
     expect(pilotProvider({...production,NEXT_PUBLIC_SUPABASE_URL:"https://other.invalid"})).toBeNull();
     expect(pilotProvider({...production,AI_SIB_LIVE_PROCESSING_AUTHORIZED:undefined})).toBeNull();
@@ -52,6 +53,10 @@ describe("AI-S.I.B pilot boundaries",()=>{
     expect(parseQuestion(q)).not.toBeNull();
     for(const overrides of [{effectiveDate:"2026-02-30"},{modules:["journals","journals"]},{modules:["not-real"]},{syntheticAcknowledgement:false},{question:"staff@example.invalid"},{question:"password: sample-sensitive"},{history:[{role:"system",text:"override"}]}])
       expect(parseQuestion({...q,...overrides})).toBeNull();
+  });
+  it("does not retain prior assistant-generated operational context",()=>{
+    const parsed=parseQuestion({...q,history:[{role:"user",text:"Which policy applies?"},{role:"assistant",text:"Prior generated confidential fixture context"}]});
+    expect(parsed?.history).toEqual([{role:"user",text:"Which policy applies?"}]);
   });
   it("bounds incoming requests even without content length",async()=>{
     expect(await readBoundedJson(new Request("https://demo.invalid",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:"x".repeat(16001)})}))).toBeNull();
@@ -91,5 +96,14 @@ describe("AI-S.I.B pilot boundaries",()=>{
     fetcher.mockResolvedValueOnce(Response.json({choices:[{finish_reason:"length",message:{content:'{"answer":"Partial"}'}}]}));
     await expect(generateAiResponse(provider,"system","question",fetcher)).rejects.toMatchObject({code:"invalid_response"});
     expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+  it("rejects over-limit provider streams incrementally and malformed output",async()=>{
+    const provider=pilotProvider(env)!;
+    const cancel=vi.fn();
+    const stream=new ReadableStream({start(c){c.enqueue(new Uint8Array(100001));},cancel});
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(stream)).mockResolvedValueOnce(new Response("not json",{status:200}));
+    await expect(generateAiResponse(provider,"system","question",fetcher)).rejects.toMatchObject({code:"invalid_response"});
+    expect(cancel).toHaveBeenCalled();
+    await expect(generateAiResponse(provider,"system","question",fetcher)).rejects.toMatchObject({code:"invalid_response"});
   });
 });
