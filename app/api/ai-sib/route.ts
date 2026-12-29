@@ -6,6 +6,7 @@ import { boundedText, containsObviousSensitiveText, MAX_ANSWER_CHARS, parseQuest
 import { AiProviderError, aiOriginAllowed, generateAiResponse, pilotAllowsUser, pilotProvider } from "@/src/lib/ai-sib/provider";
 import { contradictsWorkflow,workflowControls } from "@/src/lib/ai-sib/workflow-guardrails";
 import { aiCopy } from "@/src/lib/ai-sib/copy";
+import { explicitQuestionDates } from "@/src/lib/ai-sib/question-date";
 import { resolveAutoQuestion } from "@/src/lib/ai-sib/router";
 import { getContext, getJournalOptions, makeJournalProposal, modelContext, proposalFingerprint } from "@/src/lib/ai-sib/context";
 
@@ -44,6 +45,7 @@ export async function POST(request:Request){
     const mode=provider.dataMode??"synthetic";
     const auto=parseAutoQuestion(body,mode),manual=auto?null:parseQuestion(body,mode);
     if(!auto&&!manual)return fail("invalid_request",400);
+    if(auto){const date=explicitQuestionDates(auto.question);if(date.invalid||date.dates.length>1)return fail("ambiguous_date",400);}
     const modules=authorizedAiModules(actor.permissions);
     if(!modules.length||manual?.modules.some(id=>!modules.some(m=>m.id===id))||(manual?.allowJournalProposal&&!canPrepareJournalProposal(actor.permissions)))return fail("forbidden",403);
     const db=await createClient();
@@ -64,7 +66,8 @@ export async function POST(request:Request){
     const selected=modelContext(question,context,options);
     const language=question.language==="KU"?"Sorani Kurdish":question.language==="AR"?"Arabic":"English";
     const verifiedControls=workflowControls(question.modules,"EN");
-    const identityRequest="routingMethod" in question&&question.routingMethod==="identity";
+    const identityRequest="identityRequested" in question&&question.identityRequested;
+    const identityOnly="routingMethod" in question&&question.routingMethod==="identity";
     const localBrand=brandCopy(question.language);
     const officialIdentity=identityRequest?{name:BRAND.creator,role:localBrand.creatorTitle,institution:localBrand.institution,system:localBrand.systemName,motto:localBrand.motto}:null;
     const system=[
@@ -100,7 +103,7 @@ export async function POST(request:Request){
     // Official identity is anchored directly to existing brand metadata rather
     // than accepting the model's invented spelling or translated motto.
     const mottoMention=/(?:motto|slogan|شعار|دروشم|from human building|لە .*نیشتمان)/iu.test(answer);
-    if(officialIdentity&&(!answer.includes(BRAND.creator)||(mottoMention&&!answer.includes(localBrand.motto))))
+    if(identityOnly&&officialIdentity&&(!answer.includes(BRAND.creator)||(mottoMention&&!answer.includes(localBrand.motto))))
       answer=aiCopy[question.language].identityVerified;
     if(workflowConflict)answer=aiCopy[question.language].workflowConflict;
     // Re-check role and authenticated identity after inference before returning

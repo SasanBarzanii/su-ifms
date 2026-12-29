@@ -11,6 +11,27 @@ describe("Automatic authorized AI context",()=>{
   const r=await resolveAutoQuestion(provider,parseAutoQuestion({...base,question:"Who made this system?"})!,authorizedAiModules(["hr.view"]),generate);
   expect(r.modules).toEqual([]);expect(r.routingMethod).toBe("identity");expect(generate).not.toHaveBeenCalled();
  });
+ it("routes mixed creator plus attendance questions at the written historical date",async()=>{
+  const question="Who created SU-IFMS, and what is the approved attendance policy for December 23, 2026?";
+  const generate=vi.fn().mockResolvedValue({modules:[],effectiveDate:null,intent:"general"});
+  const r=await resolveAutoQuestion(provider,parseAutoQuestion({...base,question})!,authorizedAiModules(["attendance.view","policy_settings.view"]),generate);
+  expect(r).toMatchObject({modules:["attendance"],effectiveDate:"2026-12-23",identityRequested:true,routingMethod:"local",allowJournalProposal:false});
+  expect(generate).toHaveBeenCalledTimes(1);
+ });
+ it("preserves authorized operational subjects of a mixed question across other modules",async()=>{
+  const generate=vi.fn().mockResolvedValue({modules:["settings"],effectiveDate:null,intent:"guidance"});
+  const question="Who created SU-IFMS, and what payroll and attendance policy applies on 23 December 2026?";
+  const r=await resolveAutoQuestion(provider,parseAutoQuestion({...base,question})!,authorizedAiModules(["payroll.view","attendance.view","policy_settings.view"]),generate);
+  expect(r.modules).toEqual(expect.arrayContaining(["payroll","attendance"]));
+  expect(r.effectiveDate).toBe("2026-12-23");
+ });
+ it("never adds an unauthorized operational subject even to a mixed question",async()=>{
+  const generate=vi.fn().mockResolvedValue({modules:[],intent:"general"});
+  const question="Who created SU-IFMS, and what payroll policy applies on December 23, 2026?";
+  const r=await resolveAutoQuestion(provider,parseAutoQuestion({...base,question})!,authorizedAiModules(["hr.view"]),generate);
+  expect(r.modules).not.toContain("payroll");
+  expect(r.identityRequested).toBe(true);
+ });
  it("ignores caller scope and lets the real routing model identify relevant authorized modules",async()=>{
   const q=parseAutoQuestion({...base,modules:["payroll"],allowJournalProposal:true})!;
   expect(q).not.toHaveProperty("modules");
