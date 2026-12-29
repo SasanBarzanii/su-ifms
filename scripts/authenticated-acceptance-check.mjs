@@ -311,7 +311,7 @@ try {
  if (!process.env.SU_IFMS_BROWSER_PYTHON) throw new Error("Required isolated browser runtime was not prepared.");
  const browserEvidence=run(process.env.SU_IFMS_BROWSER_PYTHON,["scripts/browser-acceptance-check.py"],JSON.stringify({app:appUrl,api:apiUrl,email:tester.email,password}));
  console.log(browserEvidence);
- for(const marker of ["BROWSER_RUNTIME_PASS","BROWSER_LOGIN_PASS","BROWSER_BUDGET_PASS","BROWSER_BUDGET_LOCALIZATION_PASS","BROWSER_STUDENT_PASS","BROWSER_EXCHANGE_PASS"]) {
+ for(const marker of ["BROWSER_RUNTIME_PASS","BROWSER_LOGIN_PASS","BROWSER_BUDGET_PASS","BROWSER_BUDGET_LOCALIZATION_PASS","BROWSER_STUDENT_PASS","BROWSER_EXCHANGE_PASS","BROWSER_HR_HISTORY_PASS","BROWSER_HR_PICKER_PASS","BROWSER_HR_POLICY_PASS","BROWSER_REQUISITION_PASS"]) {
    assert.ok(browserEvidence.split("\n").some(line=>line.startsWith(marker)), "Missing browser evidence: "+marker);
  }
 } finally {

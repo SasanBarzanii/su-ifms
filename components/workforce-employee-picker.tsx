@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRegisterRevision } from "@/src/lib/use-register-revision";
 
 type Employee = { id: string; employee_number: string; full_name: string; full_name_ku?: string | null; full_name_ar?: string | null };
 type Language = "EN" | "KU" | "AR";
@@ -24,7 +25,8 @@ export default function WorkforceEmployeePicker({
   const [hasMore, setHasMore] = useState(false);
   const [readState, setReadState] = useState<{key:string;status:"ready"|"failed"} | null>(null);
   const [searchLabel, previous, next, empty, failed, choose, loadingLabel] = copy[language];
-  const key=JSON.stringify([query,page,date,value,unseparated,includeArchived]);
+  const {revision,invalidate,isCurrent}=useRegisterRevision();
+  const key=JSON.stringify([query,page,date,value,unseparated,includeArchived,revision]);
   const ready=readState?.key===key&&readState.status==="ready";
   const error=readState?.key===key&&readState.status==="failed";
   const visibleOptions=ready?options:[];
@@ -43,24 +45,24 @@ export default function WorkforceEmployeePicker({
         const res = await fetch("/api/hr/employee-picker?" + params, { cache: "no-store", signal: controller.signal });
         if (!res.ok) throw new Error();
         const data = await res.json();
-        if(controller.signal.aborted)return;
+        if(controller.signal.aborted||!isCurrent(revision))return;
         setOptions(data.employees ?? []);
         setCurrent(data.selected ?? null);
         setHasMore(data.has_more === true);
         setReadState({key,status:"ready"});
       } catch {
-        if (!controller.signal.aborted) { setReadState({key,status:"failed"}); setHasMore(false); }
+        if (!controller.signal.aborted&&isCurrent(revision)) { setReadState({key,status:"failed"}); setHasMore(false); }
       }
     }, delay);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [query, page, date, value, unseparated, includeArchived, key]);
+  }, [query, page, date, value, unseparated, includeArchived, key,revision,isCurrent]);
 
   const selected = [current, fallback].find(e => e?.id === value);
   return <div className="grid gap-2">
     <input aria-label={searchLabel} placeholder={searchLabel} className={className ?? "rounded border bg-white p-2"}
-      maxLength={200} value={query} onChange={e => { setQuery(e.target.value); setPage(1); }} />
-    <select aria-label={choose} required className={className ?? "rounded border bg-white p-2"} value={value}
-      onChange={e => onChange(e.target.value)}>
+      maxLength={200} value={query} onChange={e => { invalidate();setQuery(e.target.value); setPage(1); }} />
+    <select aria-label={choose} required className={className ?? "rounded border bg-white p-2"} value={value} disabled={!ready}
+      onChange={e => {if(ready&&isCurrent(revision)){invalidate();onChange(e.target.value);}}}>
       <option value="">—</option>
       {value && !visibleOptions.some(e => e.id === value) && <option value={value}>{selected ? display(selected) : value}</option>}
       {visibleOptions.map(e => <option key={e.id} value={e.id}>{display(e)}</option>)}
@@ -68,9 +70,9 @@ export default function WorkforceEmployeePicker({
     {error ? <p role="alert" className="text-xs text-red-700">{failed}</p> : !ready ? <p role="status" className="text-xs text-slate-500">{loadingLabel}</p> : visibleOptions.length === 0 && <p className="text-xs text-slate-500">{empty}</p>}
     {(page > 1 || hasMore) && <div className="flex gap-2 text-xs">
       <button type="button" className="rounded border px-2 py-1 disabled:opacity-50" disabled={!ready||page === 1}
-        onClick={() => setPage(p => p - 1)}>{previous}</button>
+        onClick={() => {invalidate();setPage(p => p - 1);}}>{previous}</button>
       <button type="button" className="rounded border px-2 py-1 disabled:opacity-50" disabled={!ready||!hasMore}
-        onClick={() => setPage(p => p + 1)}>{next}</button>
+        onClick={() => {invalidate();setPage(p => p + 1);}}>{next}</button>
     </div>}
   </div>;
 }
