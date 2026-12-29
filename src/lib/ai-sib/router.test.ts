@@ -9,14 +9,14 @@ describe("Automatic authorized AI context",()=>{
  it("uses no departmental scope for a simple creator question",async()=>{
   const generate=vi.fn();
   const r=await resolveAutoQuestion(provider,parseAutoQuestion({...base,question:"Who made this system?"})!,authorizedAiModules(["hr.view"]),generate);
-  expect(r.modules).toEqual([]);expect(generate).not.toHaveBeenCalled();
+  expect(r.modules).toEqual([]);expect(r.routingMethod).toBe("identity");expect(generate).not.toHaveBeenCalled();
  });
  it("ignores caller scope and lets the real routing model identify relevant authorized modules",async()=>{
   const q=parseAutoQuestion({...base,modules:["payroll"],allowJournalProposal:true})!;
   expect(q).not.toHaveProperty("modules");
   const generate=vi.fn().mockResolvedValue({modules:["hr"],effectiveDate:"2026-12-23",intent:"guidance"});
   const r=await resolveAutoQuestion(provider,q,authorizedAiModules(["hr.view","accounting.view"]),generate);
-  expect(r).toMatchObject({modules:["hr"],allowJournalProposal:false,effectiveDate:"2026-12-23"});
+  expect(r).toMatchObject({modules:["hr"],allowJournalProposal:false,effectiveDate:"2026-12-23",routingMethod:"model"});
   expect(generate.mock.calls[0][0].model).toBe("openai/gpt-oss-20b");
   expect(generate.mock.calls[0][2]).not.toContain('"id":"payroll"');
  });

@@ -9,7 +9,7 @@ export function takePendingAiProposal(){const value=pending;pending=null;return 
 export async function checkPendingAiProposal(p:PendingAiProposal):Promise<boolean>{
   try {
     const status=await fetch("/api/ai-sib/proposal-check",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({actorId:p.actorId,modules:p.modules,fingerprint:p.fingerprint,effectiveDate:p.effectiveDate})});
+      body:JSON.stringify({actorId:p.actorId,modules:p.modules,fingerprint:p.fingerprint,effectiveDate:p.effectiveDate,reference:p.proposal.reference_number})});
     const data=await status.json();return status.ok&&data.current===true;
   }catch{return false;}
 }

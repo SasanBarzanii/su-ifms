@@ -1,3 +1,4 @@
+import { getDemoRecordEvidence,type DemoRecordEvidence } from "./records";
 import { createHash } from "node:crypto";
 import type { createClient } from "@/src/lib/supabase-server";
 import { UUID_REGEX, validateJournalEntryBody } from "@/src/lib/journal-entry-validation";
@@ -6,7 +7,7 @@ import { boundedText, containsObviousSensitiveText, parseJournalProposal, readPo
 
 type Database=Awaited<ReturnType<typeof createClient>>;
 type Fact={label:string;count?:number;state:"available"|"unavailable"};
-export type Context={module:AiModuleId;policies:PolicySource[];policyAvailability:"available"|"unavailable";facts:Fact[]};
+export type Context={module:AiModuleId;policies:PolicySource[];policyAvailability:"available"|"unavailable";facts:Fact[];records?:DemoRecordEvidence[]};
 type Account={id:string;account_code:string;account_name:string};
 export type JournalOptions={currency:string;period:{id:string;start_date:string;end_date:string};accounts:Account[]};
 
@@ -64,7 +65,7 @@ async function privateRegisterFacts(db:Database,module:AiModuleId,question:AiQue
  * salaries, student balances or unrestricted table rows are returned to the model. */
 export async function getContext(db:Database,question:AiQuestion,permissions:readonly string[]):Promise<Context[]> {
   return Promise.all(question.modules.map(async module=>{
-    const [policies,facts,privateFacts]=await Promise.all([
+    const [policies,facts,privateFacts,records]=await Promise.all([
       db.rpc("ai_sib_policy_context",{p_module:module,p_on_date:question.effectiveDate}),
       Promise.all((factsByModule[module]??[]).filter(f=>permissions.includes(f.permission)).map(async f=>{
         try{
@@ -75,16 +76,20 @@ export async function getContext(db:Database,question:AiQuestion,permissions:rea
             ?{label:f.label,count,state:"available" as const}:{label:f.label,state:"unavailable" as const};
         }catch{return {label:f.label,state:"unavailable" as const};}
       })),
-      privateRegisterFacts(db,module,question,permissions)
+      privateRegisterFacts(db,module,question,permissions),
+      getDemoRecordEvidence(db,module,question,permissions)
     ]);
     const rows=policies.error?null:readPolicies(policies.data);
-    return {module,policies:rows??[],policyAvailability:rows?"available":"unavailable",facts:[...facts,...privateFacts]};
+    return {module,policies:rows??[],policyAvailability:rows?"available":"unavailable",facts:[...facts,...privateFacts],...(records.length?{records}:{})};
   }));
 }
 
 export async function getJournalOptions(db:Database,question:AiQuestion,contexts:Context[],permissions:readonly string[]):Promise<JournalOptions|null>{
   if(!question.allowJournalProposal||!question.modules.includes("journals")||!permissions.includes("accounting.create")||!permissions.includes("accounting.view"))return null;
-  const currency=contexts.find(c=>c.module==="journals")?.policies.find(p=>p.key==="ledger.currency"&&p.state==="authoritative_ledger")?.value;
+  const journalContext=contexts.find(c=>c.module==="journals");
+  // An existing exact reference is a source/correction investigation, not a new manual proposal.
+  if(journalContext?.records?.some(r=>r.state==="found"||r.state==="ambiguous"))return null;
+  const currency=journalContext?.policies.find(p=>p.key==="ledger.currency"&&p.state==="authoritative_ledger")?.value;
   if(typeof currency!=="string"||!(/^[A-Z]{3}$/.test(currency)))return null;
   const [accounts,periods]=await Promise.all([
     db.from("chart_of_accounts").select("id,account_code,account_name",{count:"exact"}).eq("is_active",true).eq("is_postable",true).order("account_code").limit(60),

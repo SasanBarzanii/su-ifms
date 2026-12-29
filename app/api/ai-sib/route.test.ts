@@ -75,6 +75,15 @@ describe("AI-S.I.B authenticated HTTP boundaries",()=>{
   expect((await POST(request({autoRoute:true,question:valid.question,effectiveDate:valid.effectiveDate,language:"EN",syntheticAcknowledgement:true}))).status).toBe(429);
   expect(generate).not.toHaveBeenCalled();
  });
+ it("suppresses contradictory workflow advice and supplies verified controls",async()=>{
+  generate.mockResolvedValueOnce({answer:"Update the employee’s schedule in the HR module.",journal_proposal:null});
+  const res=await POST(request());
+  expect(res.status).toBe(200);
+  const payload=await res.json();
+  expect(payload.workflowConflict).toBe(true);
+  expect(payload.answer).not.toContain("Update the employee’s schedule in the HR module");
+  expect(payload.workflowControls.join(" ")).toContain("Attendance & Scheduling");
+ });
  it("does not infer when the database quota or authorization fails",async()=>{
   rpc.mockResolvedValueOnce({data:null,error:{code:"P0001"}});expect((await POST(request())).status).toBe(429);
   rpc.mockResolvedValueOnce({data:null,error:{code:"42501"}});expect((await POST(request())).status).toBe(403);

@@ -11,8 +11,8 @@ import { containsObviousSensitiveText,parseJournalProposal,MAX_QUESTION_CHARS,ty
 import { checkPendingAiProposal,setPendingAiProposal,type PendingAiProposal } from "@/src/lib/ai-sib/pending-proposal";
 
 export type AiSibStatus={enabled:true;actorId:string;model:string;capacity:AiCapacity;modules:AiModuleId[]};
-type Source={module:AiModuleId;policyAvailability:string;policies:{key:string;state:string;version?:number;effective_from?:string;effective_to?:string|null}[];facts:{label:string;state:string;count?:number}[]};
-type Result={answer:string;requestId:string;effectiveDate:string;actorId:string;proposal:JournalProposal|null;fingerprint:string|null;proposalUnavailable:boolean;sources:Source[];modules:AiModuleId[]};
+type Source={module:AiModuleId;policyAvailability:string;policies:{key:string;state:string;version?:number;effective_from?:string;effective_to?:string|null}[];facts:{label:string;state:string;count?:number}[];records?:{reference:string;kind:string;state:string}[]};
+type Result={answer:string;requestId:string;effectiveDate:string;actorId:string;routingMethod?:string;workflowControls?:string[];workflowConflict?:boolean;proposal:JournalProposal|null;fingerprint:string|null;proposalUnavailable:boolean;sources:Source[];modules:AiModuleId[]};
 type ChatItem={id:number;question:string;result?:Result;error?:string};
 const today=()=>{const x=new Date();return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0");};
 function label(id:AiModuleId,language:AiLanguage){
@@ -49,7 +49,7 @@ export default function AiSibPanel({status,active}:{status:AiSibStatus;active:bo
    if(!response.ok)throw Error(t.errors[data.error as keyof typeof t.errors]??t.errors.unavailable);
    if(typeof data.answer!=="string"||data.actorId!==status.actorId||!Array.isArray(data.modules)||data.modules.some((m:unknown)=>!status.modules.includes(m as AiModuleId)))throw Error(t.errors.invalid_response);
    const proposal=parseJournalProposal(data.journalProposal),fingerprint=typeof data.proposalFingerprint==="string"&&/^[a-f0-9]{64}$/.test(data.proposalFingerprint)?data.proposalFingerprint:null;
-   const result:Result={answer:data.answer,requestId:data.requestId,effectiveDate:data.effectiveDate,actorId:data.actorId,modules:data.modules,
+   const result:Result={answer:data.answer,requestId:data.requestId,effectiveDate:data.effectiveDate,actorId:data.actorId,modules:data.modules,routingMethod:typeof data.routingMethod==="string"?data.routingMethod:undefined,workflowControls:Array.isArray(data.workflowControls)?data.workflowControls.filter((x:unknown)=>typeof x==="string"):[],workflowConflict:data.workflowConflict===true,
       proposal:proposal&&fingerprint?proposal:null,fingerprint,proposalUnavailable:data.proposalUnavailable===true,sources:Array.isArray(data.sources)?data.sources:[]};
    setItems(prev=>prev.map(item=>item.id===id?{...item,result}:item));
   }catch(err){if(!controller.signal.aborted&&generation.current===current)setItems(prev=>prev.map(item=>item.id===id?{...item,error:err instanceof Error?err.message:t.errors.unavailable}:item));}
@@ -80,13 +80,16 @@ export default function AiSibPanel({status,active}:{status:AiSibStatus;active:bo
        {item.error?<p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">{item.error}</p>:item.result?<article className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
          <div className="flex items-center gap-2 text-xs font-semibold text-[#10294b]"><span aria-hidden="true" className="rounded bg-[#e4c66e] px-2 py-1">AI</span>{t.title}</div>
          <p className="whitespace-pre-wrap break-words text-sm leading-7">{item.result.answer.split(/(\*\*[^*\n]+\*\*)/g).map((part,index)=>part.startsWith("**")&&part.endsWith("**")?<strong key={index}>{part.slice(2,-2)}</strong>:part)}</p>
-         <p className="text-xs text-slate-500">{t.answerNotice}</p>
+         {item.result.workflowControls&&item.result.workflowControls.length>0&&<details open={item.result.workflowConflict||undefined} className={item.result.workflowConflict?"rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs":"rounded-lg border border-slate-200 bg-white p-3 text-xs"}><summary className="cursor-pointer font-semibold text-[#10294b]">{t.verifiedControls}</summary><ul className="mt-2 list-disc space-y-1 ps-5">{item.result.workflowControls.map(control=><li key={control}>{control}</li>)}</ul></details>}
+         {item.result.sources.length>0&&<p className="text-xs text-slate-500">{t.answerNotice}</p>}
          <details className="rounded-lg bg-white p-3 text-xs">
           <summary className="cursor-pointer font-semibold">{t.sources} ({item.result.effectiveDate})</summary>
           {!item.result.sources.length&&<p>{t.generalSources}</p>}
           {item.result.sources.map(s=><div key={s.module} className="mt-2 border-t pt-2"><strong>{label(s.module,language)}</strong>
             {s.policyAvailability!=="available"||!s.policies.length?<p>{t.noSources}</p>:s.policies.map(p=><p key={p.key} className="break-words"><bdi>{p.key}</bdi> · {stateLabel(p.state)}{p.version?" · "+t.version+" "+p.version:""}{p.effective_from?" · "+p.effective_from:""}</p>)}
-            {s.facts.map(f=><p key={f.label}>{localizedFactLabel(f.label,language)}: {f.state==="available"&&typeof f.count==="number"?f.count:t.unavailable}</p>)}</div>)}
+            {s.facts.map(f=><p key={f.label}>{localizedFactLabel(f.label,language)}: {f.state==="available"&&typeof f.count==="number"?f.count:t.unavailable}</p>)}
+            {s.records?.map(r=><p key={r.reference+":"+r.kind}>{t.recordReference}: <bdi>{r.reference}</bdi> · {r.state==="found"?t.recordFound:r.state==="ambiguous"?t.recordAmbiguous:t.unavailable}</p>)}</div>)}
+          {item.result.routingMethod&&<p className="mt-2">{t.contextMethod}: {item.result.routingMethod==="model"?t.modelContext:item.result.routingMethod==="identity"?t.generalContext:t.localContext}</p>}
           <p className="mt-2 break-all">{t.request}: <bdi>{item.result.requestId}</bdi></p>
          </details>
          {item.result.proposalUnavailable&&<p className="rounded-lg bg-amber-50 p-3 text-xs">{t.proposalUnavailable}</p>}
